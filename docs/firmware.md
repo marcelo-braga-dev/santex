@@ -255,6 +255,42 @@ não conhece, então o app antigo continua funcionando com o firmware novo.
 Gravação: Arduino IDE, placa **ESP32 Dev Module**, esquema de partição padrão (o firmware usa
 ~84% da área de programa). A versão anterior fica em `firmware/_backup/controle_producao_horimetro_v1.ino`.
 
+## Firmware 4.0 (versão 2.0 do sistema — em desenvolvimento)
+
+O firmware em produção continua o **3.2** (Enfestadeiras, 4 máquinas, sem
+mudança). O **4.0** é o do coletor de **uma máquina** (fase 3 do
+[plano da 2.0](plano-2.0.md), seções 7 e 8). O lado do servidor já está
+pronto e testado pelo simulador (`ferramentas/simulador_coletores.py`),
+então o firmware precisa seguir este contrato:
+
+- **Envio**: `POST http://<servidor local>/api/v2/coletor`, corpo JSON
+  `{"v": 2, "dispositivo": "esp-<MAC 12 hex>", "firmware", "perfil":
+  "unitario", "seq", "hora", "hora_valida", "estado": [{canal, ligado,
+  segundos}], "ciclos": [[id, canal, ciclo, inicio, fim, duracao_s, obs]],
+  "saude": {...}}` — no máximo 200 ciclos por pedido (o plano sugere 50).
+  `inicio`/`fim` como `"AAAA-MM-DD HH:MM:SS"` (com `T` também vale); sem
+  hora válida, `obs` com `SEM_HORA`.
+- **Assinatura**: a chave do aparelho é o texto hex de
+  `HMAC-SHA256(COLETOR_CHAVE_MESTRA, id)` (64 caracteres, gravado na NVS no
+  provisionamento — a mestra nunca vai para o firmware). Cabeçalhos
+  `X-Ts: <epoch>` e `X-Assinatura: <hex de HMAC-SHA256(chave, X-Ts + "." +
+  corpo)>`.
+- **Respostas**:
+  - `200 {"adotado": true, "ack_ate": N, "hora": <epoch>, "config": {...},
+    "comando": null}` → apagar da flash **só até `ack_ate`** e acertar o RTC
+    se a diferença passar de 3 s;
+  - `200 {"adotado": false, "ack_ate": 0}` → aparelho ainda não adotado:
+    **guardar tudo**, não apagar nada;
+  - `401 {"erro": "relogio", "hora": <epoch>}` → acertar o relógio com essa
+    hora e reenviar logo;
+  - `401 {"erro": "assinatura"}` → chave errada (provisionar de novo);
+    `403` bloqueado; `429` muitas tentativas; `503` servidor sem a mestra →
+    esperar dobrando (2 s → 60 s), com atraso aleatório.
+- **Saúde** (usada nos alertas do servidor): `rssi`, `bssid` (AP em uso —
+  é o que acusa "repetidor fora"), `heap`, `uptime_s`, `reset` (motivo do
+  último), `flash_uso_pct`, `quedas_wifi`, `ip`, `rtc` e **`resets_1h`**
+  (reinícios na última hora — sem ele, o alerta de reinícios não funciona).
+
 ## Firmware 3.2: atualização pelo Wi-Fi e VPS sem ciclos "sem hora"
 
 **Atualizar o firmware pelo Wi-Fi (OTA)** — a partir do 3.2 (o 3.2 em si

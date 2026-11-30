@@ -2,7 +2,42 @@
 
 > Diário de execução do [plano da 2.0](plano-2.0.md). Atualize ao fim de
 > cada sessão: o que ficou pronto, o que falta e onde parou.
-> Última atualização: **27/11/2026** (revisão + etapas 1.3, 1.4 e 1.5).
+> Última atualização: **30/11/2026** (preparação do deploy de teste da
+> `2.0.0-alfa.2` — ver "Deploy de teste" logo abaixo).
+
+## Deploy de teste da `2.0.0-alfa.2` (pedido pelo usuário em 30/11/2026)
+
+Feito no notebook em 30/11:
+- 96 testes OK.
+- `gerar_segredos.py` rodou: a `COLETOR_CHAVE_MESTRA` foi criada no `.env`
+  (só acrescentada; as outras chaves continuam iguais) e entrou no
+  `app/segredos_app.json`. O `segredos.h` do firmware foi regravado com os
+  mesmos valores de antes (a mestra não vai para ele).
+- `.exe` gerado: `distribuir/PainelProducaoSantex-2.0.0-alfa.2.exe`.
+  Conferido por dentro (sem abrir): leva `setores.py`, `dispositivos.py`,
+  `receptor_push.py`, `painel/js/setores.js`, `unicodedata.pyd` e as chaves
+  (`coletor_chave_mestra` inclusive). **Não foi aberto** (regra: o `.exe`
+  da fábrica não roda em testes) — a primeira abertura é a instalação.
+- Commit + push da `main` (com a documentação pendente).
+
+Falta (nessa ordem):
+1. **VPS** — no Claude Code da VPS: "faça o deploy de teste da 2.0 alfa"
+   (bloco "2.0 alfa" do `vps/CLAUDE_VPS.md`: cópia do banco, `git pull`,
+   `sudo bash vps/instalar.sh`, verificações; `ping` →
+   `versaoCompleta: 2.0.0-alfa.2`). O notebook 1.7.5 continua funcionando
+   com ela.
+2. **Notebook** — fechar o app 1.7.5, abrir o
+   `PainelProducaoSantex-2.0.0-alfa.2.exe` (mesma pasta de dados; o banco
+   ganha as tabelas novas sozinho). Conferir: rodapé `v2.0.0-alfa.2`,
+   Enfestadeiras com os mesmos números, seletor de setor, leitura do ESP32
+   e sincronização com a VPS. Voltar = abrir de novo o `-1.7.5.exe`.
+3. Criar um setor de teste e conferir que ele aparece na VPS.
+
+**Observação de 30/11**: o ESP32 das Enfestadeiras estava **sem
+comunicação desde 27/11 ~16:00** (sem resposta no IP fixo, rede própria
+`HORIMETRO_SANTEX` sumida, VPS sem envio direto) — desligado/travado, não
+é problema de software. Sem ele, o passo 2 confere só a abertura e os dados
+antigos; a leitura volta quando o aparelho for religado.
 
 ## ⚠ Antes de tudo
 
@@ -213,7 +248,8 @@ feito:
   subia de novo. Agora, ao abrir, o banco confere a contagem
   (`_resumo_confere`) e recalcula se não bater. Custo: uma contagem ao
   abrir (≈1–2 s com 1,8 milhão de ciclos; hoje, instantânea).
-- **Deploy de teste: pendente.** Ordem: (1) cópia do banco da VPS, (2) VPS
+- **Deploy de teste: em andamento em 30/11 com a `2.0.0-alfa.2`** (ver
+  o topo). Ordem: (1) cópia do banco da VPS, (2) VPS
   com a `main`, verificações do `vps/CLAUDE_VPS.md`, (3) gerar o `.exe`
   `PainelProducaoSantex-2.0.0-alfa.1.exe` e instalar no notebook,
   (4) conferir as Enfestadeiras idênticas e criar um setor de teste.

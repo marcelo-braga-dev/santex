@@ -295,6 +295,11 @@ Resposta:
 Valores de `comando`: `identificar`, `reiniciar`,
 `ota {url, sha256, versao}`.
 
+> **Implementado no servidor (fase 2)**: `ferramentas/receptor_push.py`.
+> Contrato completo para o firmware (respostas, erros, campos de saúde —
+> incluindo `resets_1h`, que o servidor usa no alerta de reinícios) em
+> `docs/firmware.md`, seção "Firmware 4.0".
+
 Regras:
 - **Autenticação**: `X-Ts` + `X-Assinatura: HMAC-SHA256(chave_do_aparelho,
   ts + "." + corpo)`. A chave nunca trafega, e o servidor recusa `ts` com

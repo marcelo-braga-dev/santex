@@ -7,9 +7,17 @@ data/hora do RTC) e o **aplicativo desktop** busca tudo pelo Wi-Fi, grava
 num banco SQLite e mostra o **painel de produção** — no próprio notebook e
 em qualquer computador/celular da rede (`http://painel.local`).
 
-O painel já foi pensado para múltiplos **setores** (cada um com suas
-máquinas e dados isolados); por enquanto só o setor **Enfestadeiras**
-(4 máquinas) tem hardware — ver `docs/painel.md`, seção "Múltiplos setores".
+**Em produção: versão 1.7.5** (tag `v1.7.5`) — um setor, **Enfestadeiras**,
+com um ESP32 lendo 4 máquinas (firmware 3.2).
+
+**Em desenvolvimento na `main`: versão 2.0** (hoje `2.0.0-alfa.2`, ainda
+não instalada) — **vários setores**, cadastrados pelo painel, e um setor
+novo com **~50 coletores ESP32, um por máquina**, que enviam os dados ao
+servidor local por uma rede Wi-Fi dedicada. Plano em
+[`docs/plano-2.0.md`](docs/plano-2.0.md), andamento (onde parou, próximos
+passos, cuidados) em [`docs/progresso-2.0.md`](docs/progresso-2.0.md).
+**Não instale a `main` na VPS nem gere o `.exe` da fábrica a partir dela**
+até a 2.0 ser liberada.
 
 ## Estrutura do projeto
 
@@ -21,8 +29,9 @@ controle_producao_horimetro/
 ├── firmware/                        # ESP32 (firmware 3.2, Arduino IDE)
 │   └── controle_producao_horimetro/ #   .ino + certificados.h (raiz da VPS, público)
 ├── app/                             # Aplicativo da FÁBRICA (código): janela, servidor embutido
-├── ferramentas/                     # Banco, sincronização com a VPS, leitura Wi-Fi/USB, scripts
-├── painel/                          # Painel web (index.html + assets) - o mesmo na fábrica e na VPS
+├── ferramentas/                     # Banco, sincronização com a VPS, leitura Wi-Fi/USB, setores,
+│                                    #   coletores (2.0), simulador e teste de volume
+├── painel/                          # Painel web (index.html + assets + js/) - o mesmo na fábrica e na VPS
 ├── remoto/                          # Programa REMOTO (código): janela que só abre a VPS
 │
 ├── vps/                             # Tudo da VPS: instalar.sh, systemd, Caddyfile, CLAUDE_VPS.md
@@ -49,18 +58,21 @@ fora do git e do `.exe`.
 
 | Documento | Conteúdo |
 |---|---|
+| [`docs/plano-2.0.md`](docs/plano-2.0.md) | **Versão 2.0**: arquitetura (rede dedicada, mini-PC, coletores de 1 por máquina), protocolo, banco, fases, riscos e decisões |
+| [`docs/progresso-2.0.md`](docs/progresso-2.0.md) | **Andamento da 2.0**: o que está pronto, medições, o que falta e onde parou |
 | [`docs/nuvem-vps.md`](docs/nuvem-vps.md) | **Acesso remoto** pela VPS (https://santex.rexar.com.br): instalação, senhas de visualização e de **edição remota**, programa remoto, firmware 3.0 |
 | [`docs/aplicativo-desktop.md`](docs/aplicativo-desktop.md) | Gerar e instalar o `.exe`, acesso pela rede, **somente leitura/PIN**, **backup automático**, **produção permanente**, como atualizar |
 | [`docs/firmware.md`](docs/firmware.md) | Pinagem, lógica, flash/NVS, RTC, Wi-Fi e API, **chave da API**, recomendações de hardware |
-| [`docs/painel.md`](docs/painel.md) | Todas as seções e funcionalidades do painel |
-| [`docs/ferramentas.md`](docs/ferramentas.md) | Uso de cada script de `ferramentas/` |
+| [`docs/painel.md`](docs/painel.md) | Todas as seções e funcionalidades do painel (2.0: seletor e cadastro de setores) |
+| [`docs/ferramentas.md`](docs/ferramentas.md) | Cada módulo e script de `ferramentas/` e as rotas do servidor (2.0: setores, coletores, consultas por período) |
 | [`docs/instalacao.md`](docs/instalacao.md) | Arduino IDE + núcleo ESP32, driver USB, Python — do zero |
 | [`docs/solucao-de-problemas.md`](docs/solucao-de-problemas.md) | Problemas reais já enfrentados, com causa e correção |
 
 ## Colocar em produção (resumo)
 
 1. **Senhas**: copie `.env.exemplo` para `.env` e preencha. Rode
-   `python ferramentas/gerar_segredos.py` (cria a `API_CHAVE` se faltar).
+   `python ferramentas/gerar_segredos.py` (cria a `API_CHAVE`, a
+   `NUVEM_CHAVE` e — 2.0 — a `COLETOR_CHAVE_MESTRA` se faltarem).
 2. **Firmware**: abra o `.ino` na Arduino IDE (placa **ESP32 Dev Module**) e
    grave. Detalhes em [`docs/firmware.md`](docs/firmware.md).
 3. **Aplicativo**: duplo clique em `gerar\gerar.bat` → copie
@@ -82,8 +94,14 @@ cd app
 pip install -r requirements.txt
 python main.py                      # app com janela, lendo painel/ e ferramentas/ do código-fonte
 python ../ferramentas/controle_leitura_server.py   # ou: só o servidor, painel em http://localhost
-python -m unittest discover -s ../testes -v        # testes do backend (pasta temporária)
+python -m unittest discover -s ../testes -v        # 96 testes (pasta temporária, nunca o banco real)
+python ../ferramentas/teste_volume.py              # 2.0: 1 ano de 50 máquinas em banco temporário
+python ../ferramentas/simulador_coletores.py       # 2.0: 50 coletores virtuais em banco temporário
 ```
+
+Os testes nunca abrem o banco de produção nem leem o ESP32 de verdade. Dois
+deles extraem o código da tag `v1.7.5` (com `git archive`, para a pasta
+temporária) e conferem a convivência da 2.0 com a 1.7.5 nos dois sentidos.
 
 Em desenvolvimento os dados ficam em `dados/painel.db` do projeto. Dados de
 exemplo: menu **⚙ Configurações → Dados de exemplo**, ou

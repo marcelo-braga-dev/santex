@@ -1,7 +1,8 @@
 # Ferramentas (pasta `ferramentas/`)
 
-Scripts Python e PowerShell que fazem a ponte entre o ESP32 (via Serial) e
-o painel web (via HTTP local).
+Módulos e scripts Python e PowerShell: banco, leitura do ESP32 (Wi-Fi ou
+Serial), servidor do painel, sincronização com a VPS e — na 2.0 — setores,
+coletores de 1 por máquina, simulador e teste de volume.
 
 ## `banco_dados.py`
 
@@ -14,8 +15,32 @@ era iniciado). Guarda, isolado por setor:
   `INSERT`, nunca `TRUNCATE`);
 - **maquinas** — nome e produção/min de cada máquina (antes só existia no
   `localStorage` do navegador);
-- **config_setor** — outras configurações por setor (hoje só a meta diária
-  de horas ligado).
+- **config_setor** — outras configurações por setor (meta de rendimento).
+- **turnos**, **config_extra**, **estado_ao_vivo**, **config_rev**,
+  **alteracoes**, **segredos** — turnos, configurações do painel (JSON),
+  estado atual das máquinas, revisões da sincronização com a VPS, auditoria
+  e estados internos (nunca expostos pela API).
+
+**2.0 (só tabelas e índices novos — nada existente muda):**
+
+- **setores** — cadastro de setores (o slug, gravado em todas as outras
+  tabelas, nunca muda). As Enfestadeiras entram sozinhas na primeira
+  abertura.
+- **resumo_dia** — ciclos e tempo ligado por setor, máquina e dia, mantido
+  na mesma transação de cada ciclo gravado. É dado derivado:
+  `recalcular_resumo()` refaz só ele (em SQL, segundos mesmo com milhões de
+  ciclos). Ao abrir, o banco confere se o resumo conta os mesmos ciclos da
+  tabela e recalcula se não (ex.: alguém voltou para a 1.7.x, que não mantém
+  o resumo).
+- **dispositivos** e **dispositivo_atribuicoes** — coletores ESP32
+  (situação, setor, máquina, saúde) e o histórico de qual aparelho esteve
+  em qual máquina.
+- Índices `ciclos(setor, gravado_em)` (consultas por período — o
+  `gravado_em` é a hora real do fim do ciclo) e
+  `dispositivo_atribuicoes(dispositivo, ate)`.
+- `csv_e_ultimo_id(setor, desde, ate, maquinas, apos)` monta o CSV do
+  painel e diz o maior id coberto (atualização incremental); `resumo(setor,
+  de, ate, agrupar)` soma o `resumo_dia`.
 
 Usa `PRAGMA journal_mode=WAL` (mais resistente a fechamento abrupto do
 programa) e é seguro de acessar de múltiplos processos/threads ao mesmo
@@ -110,11 +135,19 @@ Não rode junto com o app (os dois usam a porta 80). Endpoints principais:
 | Rota | Método | Retorno |
 |---|---|---|
 | `/status` | GET | `{"rodando", "modo", "versao", "podeEditar", "pinConfigurado"}` |
-| `/dados` | GET | ciclos do setor em CSV. Envia `ETag`; com `If-None-Match` igual responde **304** sem corpo. Comprimido com gzip quando aceito |
+| `/dados?setor=<id>` | GET | ciclos do setor em CSV. Envia `ETag`; com `If-None-Match` igual responde **304** sem corpo. Comprimido com gzip quando aceito. 2.0: `desde=AAAA-MM-DD` (só os ciclos que terminaram desse dia em diante), cabeçalho `X-Ultimo-Id` (maior id entregue) e `apos=<id>` (só os ciclos depois dele — atualização incremental) |
 | `/sincronizacao` | GET | situação da leitura Wi-Fi + `backup` (último backup / erro) |
 | `/ao-vivo?setor=<id>` | GET | estado atual (ligada/desligada) de cada máquina |
 | `/config?setor=<id>` | GET | máquinas, meta, turnos e configurações extras |
-| `/config`, `/iniciar`, `/parar`, `/conexao`, `/esp/acao` | POST | alterações — aceitas só **deste PC** ou com o cabeçalho `X-Pin` correto (`dados/seguranca.json`); senão `403 {"erro": "somente_leitura"}` |
+| `/setores` | GET | 2.0: cadastro de setores, o padrão, e por setor quantas máquinas tem e se tem dados |
+| `/api/v2/ciclos?setor=&de=&ate=&maquinas=&formato=csv\|json` | GET | 2.0: ciclos que terminaram no período (até 400 dias) |
+| `/api/v2/resumo?setor=&de=&ate=&agrupar=dia\|maquina\|dia_maquina` | GET | 2.0: totais do `resumo_dia` (até ~10 anos; por turno ainda não) |
+| `/dispositivos` | GET | 2.0: coletores (com "sem sinal" calculado) e os **alertas** de comunicação |
+| `/config`, `/setores`, `/dispositivos`, `/iniciar`, `/parar`, `/conexao`, `/esp/acao` | POST | alterações — aceitas só **deste PC** ou com o cabeçalho `X-Pin` correto (`dados/seguranca.json`); senão `403 {"erro": "somente_leitura"}`. Na VPS: senha de edição (e `/dispositivos` nunca) |
+| `/api/v2/coletor` | POST | 2.0: recebimento dos coletores (assinatura por aparelho, sem PIN); só no servidor local — na VPS, 404. Ver `receptor_push.py` abaixo |
+
+Setor desconhecido em `?setor=` → 404; sem setor → o primeiro ativo do
+cadastro.
 
 O servidor atende várias requisições ao mesmo tempo (`ThreadingHTTPServer`)
 e manda o painel com `Cache-Control: no-cache` (atualizou o app, todos os
@@ -130,6 +163,76 @@ Acesso remoto; só o hash é guardado e enviado); no notebook,
 `EnviadorConfig` manda a configuração e o hash da senha para a VPS quando
 mudam. Ver
 [nuvem-vps.md](nuvem-vps.md).
+
+2.0: a configuração sincroniza **por setor** (chaves `costura/turnos`,
+`costura/maquina:3`…; as Enfestadeiras continuam sem prefixo, no formato
+da 1.x) mais o item global `setores` (o cadastro). Histórico e estado ao
+vivo vão setor por setor. A VPS 2.0 e o notebook 1.7.5 convivem (e o
+contrário), testado com o código da tag.
+
+## `setores.py` (2.0)
+
+Regras do cadastro de setores: criar (o slug sai do nome e nunca muda),
+editar (nome, ordem, tipo de coleta, ativo), apagar (só setor sem ciclos,
+máquinas nem aparelhos), sempre um setor ativo, limite de 50. Também
+`aplicar_lista` — o cadastro recebido da VPS (um setor com dados nunca
+some; se o lado que recebeu mantém um setor que faltava na lista, a lista
+dele volta e os dois lados convergem).
+
+## `dispositivos.py` (2.0)
+
+Cadastro dos coletores ESP32: um aparelho **novo** aparece no primeiro
+contato autenticado; **adotar** o liga a uma máquina de um setor (uma
+máquina = um aparelho ativo); **trocar** (o reserva assume a máquina do
+queimado), **liberar**, **bloquear**, **renomear**. O ESP32 multi das
+Enfestadeiras se registra sozinho, já ativo, reconhecido pela série (a
+parte do MAC no id já mudou entre versões do firmware). `alertas()`
+calcula: repetidor fora, sem sinal, sinal fraco, memória do coletor
+enchendo, relógio inválido, reinícios demais, aparelho novo.
+
+## `receptor_push.py` (2.0)
+
+O `POST /api/v2/coletor` dos coletores de 1 por máquina (protocolo em
+`docs/plano-2.0.md`, seção 8). Chave **por aparelho** =
+`HMAC-SHA256(COLETOR_CHAVE_MESTRA, id)` (texto hex); cada pedido leva
+`X-Ts` e `X-Assinatura` = HMAC(chave do aparelho, `X-Ts` + "." + corpo).
+`X-Ts` fora de ±120 s → 401 com a hora do servidor (o aparelho se acerta).
+Não adotado → nada gravado (`ack_ate: 0`); adotado → grava com o setor e a
+máquina do cadastro e confirma (`ack_ate`) depois de gravar. Reenvio não
+duplica. A mestra vem do `app/segredos_app.json` (ou da variável de
+ambiente `COLETOR_CHAVE_MESTRA`, usada nos testes); sem ela, 503.
+
+## `simulador_coletores.py` (2.0)
+
+N coletores virtuais com o protocolo real contra o servidor num banco
+**temporário** (sem leitura do ESP32 nem envio à VPS), com queda de metade
+da rede, reinícios e um relógio errado; no fim confere que nenhum ciclo se
+perdeu nem duplicou e mostra os tempos de resposta.
+
+```
+python ferramentas/simulador_coletores.py                         # 50 aparelhos, 5 min
+python ferramentas/simulador_coletores.py --aparelhos 200 --minutos 30
+```
+
+## `teste_volume.py` (2.0)
+
+1 ano sintético de 50 máquinas (~1,8 milhão de ciclos) num banco
+**temporário**: tempos de carga, cálculo do `resumo_dia`, gravação ciclo a
+ciclo e de cada consulta (resumo, CSV por período, só os novos, histórico
+inteiro). Resultados em `docs/progresso-2.0.md`.
+
+```
+python ferramentas/teste_volume.py                    # ~5 min
+python ferramentas/teste_volume.py --maquinas 10 --dias 30
+```
+
+## `gerar_segredos.py`
+
+Lê o `.env` (fora do git) e gera `firmware/.../segredos.h` e
+`app/segredos_app.json` (também fora do git). Cria sozinho, se faltarem,
+a `API_CHAVE`, a `NUVEM_CHAVE` e (2.0) a `COLETOR_CHAVE_MESTRA` — esta vai
+**só** para o `segredos_app.json` (nunca para o firmware nem para a VPS).
+Nunca imprime os valores.
 
 ## `backup_banco.py`
 

@@ -212,8 +212,9 @@ Isso é uma camada a mais de segurança além do banco de dados
   "indisponível"), porque o servidor embutido roda garantidamente junto com
   o app — diferente do painel aberto como arquivo `.html` solto, que depende
   de alguém ter aberto `controle_leitura_server.py` à parte.
-- **Múltiplos setores**: funciona igual ao painel web — o registro
-  `SETORES` dentro do `index.html` não muda entre as duas formas de abrir.
+- **Múltiplos setores** (2.0): funciona igual ao painel web — os setores vêm
+  do cadastro no banco (⚙ Configurações → Produção → Setores), o mesmo nas
+  duas formas de abrir.
 - **Configuração de máquina mais robusta**: além do `localStorage` (que no
   app desktop só sobrevive por causa do perfil persistente do WebView2,
   ver acima), o nome/taxa de cada máquina e a meta diária também ficam no
@@ -333,14 +334,23 @@ conferindo de hora em hora (`ferramentas/backup_banco.py`):
 
 ## Atualizar para uma versão nova
 
-O `.exe` carrega uma cópia própria do painel: mudar `painel/index.html` não
-altera o app instalado até gerar o `.exe` de novo. A versão em uso aparece
-no rodapé do painel ("· v1.0.0" — `APP_VERSAO` em `app/servidor.py`).
+O `.exe` carrega uma cópia própria do painel: mudar `painel/` não altera o
+app instalado até gerar o `.exe` de novo. A versão em uso aparece no rodapé
+do painel ("· v1.7.5" — `APP_VERSAO` em `app/servidor.py`) e no nome do
+arquivo (`PainelProducaoSantex-<versão>.exe`, aceita sufixo como
+`2.0.0-alfa.2`).
+
+> **2.0 em desenvolvimento**: a `main` tem a 2.0. O `.exe` da fábrica em
+> produção continua sendo gerado da tag `v1.7.5` (ou de uma correção dela)
+> até a 2.0 ser liberada — ver `docs/progresso-2.0.md`.
 
 1. Suba o número em `APP_VERSAO` (`app/servidor.py`).
 2. Rode os testes: `python -m unittest discover -s testes -v`.
 3. Duplo clique em `gerar/gerar.bat` (ele também roda
-   `gerar_segredos.py`, que leva a `API_CHAVE` do `.env` para o app).
+   `gerar_segredos.py`, que leva as chaves do `.env` para o app). Arquivo
+   novo em `ferramentas/` ou em `painel/` precisa estar no
+   `gerar/exe_fabrica.py` — um teste confere os módulos que o servidor
+   importa.
 4. Feche o app, troque o `.exe` e abra de novo. Os dados ficam onde estão.
 5. Se mudou o firmware: grave pela Arduino IDE **com o mesmo `.env`** (o
    firmware e o app precisam da mesma `API_CHAVE` — ver

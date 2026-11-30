@@ -248,3 +248,44 @@ dele para dispensá-lo: vale para todos os aparelhos (fica salvo no
 servidor) e ele só volta se aparecerem ciclos sem hora **novos**, mostrando
 apenas esses ("⚠ 1 sem data/hora (novos)"). Com o firmware 2.2, ciclos gravados sem hora
 recebem a hora real sozinhos quando o relógio é acertado no mesmo boot.
+
+## Versão 2.0 (em desenvolvimento)
+
+Situações previstas, com o que o sistema faz e como resolver. Detalhes em
+`docs/progresso-2.0.md`.
+
+### Setor novo aparece sem nenhuma máquina
+É o esperado: as máquinas de um setor novo são as cadastradas nele. Crie o
+setor já com a quantidade de máquinas, use **+ Máquina** (⚙ Configurações →
+Produção → Setores) ou adote um coletor numa máquina — a máquina passa a
+existir sozinha.
+
+### "Este setor já tem máquinas ou produção registrada" ao apagar
+Setor com ciclos, máquinas ou aparelhos (mesmo um aparelho que já saiu
+dele) **nunca é apagado**, para não perder histórico. Use **Desativar**:
+ele sai do seletor e o histórico continua nos relatórios (e abre pelo
+endereço `?setor=<id>`).
+
+### Um setor criado na VPS sumiu no notebook (ou o contrário)
+Se dois setores forem criados ao mesmo tempo, um em cada lado (na mesma
+janela de ~15 s), vale a lista mais recente e o setor **sem dados** do
+outro lado some (limitação conhecida). É só criá-lo de novo. Setor com
+dados nunca some: a lista se acerta sozinha nas trocas seguintes.
+
+### Coletor responde `"adotado": false` e nada aparece no painel
+O aparelho ainda não foi adotado: os ciclos ficam guardados **nele**, nada
+se perde. Adote em `POST /dispositivos` (a tela de Dispositivos é da fase
+4) e os ciclos guardados chegam no envio seguinte.
+
+### Coletor recebe 401 `"relogio"`
+O relógio do aparelho está mais de 2 min diferente do servidor (bateria do
+RTC?). A própria resposta traz a hora certa: o firmware se acerta e envia
+de novo. Se repetir, troque a bateria do RTC.
+
+### Coletor recebe 401 `"assinatura"` ou 503
+- 401 `assinatura`: a chave gravada no aparelho não confere — o aparelho
+  foi provisionado com outra `COLETOR_CHAVE_MESTRA` (trocar a mestra
+  invalida todos os aparelhos). Provisione de novo.
+- 503: o servidor está sem a mestra. Rode
+  `python ferramentas/gerar_segredos.py` (ele cria a chave se faltar) e
+  gere o `.exe` de novo.

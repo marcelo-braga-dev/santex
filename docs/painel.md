@@ -583,6 +583,13 @@ esperam os dados antes de gerar — e períodos sem produção). Para
 consultas maiores, o servidor tem `/api/v2/ciclos` (ciclos de um período) e
 `/api/v2/resumo` (totais por dia/máquina, rápidos mesmo com anos de dados).
 
+**Atualização incremental (todos os setores):** depois da primeira carga,
+a consulta de 5 s pede só os ciclos novos (`/dados?…&apos=<último id>`,
+o servidor informa o id em `X-Ultimo-Id`) e o painel os acrescenta ao que
+já tem. A cada 10 min, na troca de setor e quando a janela cresce, faz uma
+carga completa (cobre o raro ciclo antigo que ganha a hora real depois).
+Com servidor antigo, só cargas completas, como antes.
+
 ### Limites atuais
 
 - **Cores**: até 6 máquinas têm cor própria validada (`--m1` a `--m6`); com
