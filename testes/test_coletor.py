@@ -185,9 +185,18 @@ class TesteRotaColetor(unittest.TestCase):
         st, r = self.post(*pedido(dispositivo=disp))
         self.assertEqual((st, r["adotado"]), (200, False))
         dispositivos.adotar(b, disp, "malharia", 3)
-        st, r = self.post(*pedido(dispositivo=disp, ciclos=[[1, 1, 1, "2026-12-02 08:00:00", "2026-12-02 08:01:00", 60.0, ""]]))
+        st, r = self.post(*pedido(dispositivo=disp, ciclos=[[1, 1, 1, "2026-12-02 08:00:00", "2026-12-02 08:01:00", 60.0, ""]],
+                                  estado=[{"canal": 1, "ligado": True, "segundos": 5}]))
         self.assertEqual((st, r["ack_ate"], r["gravados"]), (200, 1, 1))
         self.assertEqual(b.total_ciclos("malharia"), 1)
+        # 2.0.0-alfa.4: o painel mostra o ao vivo do setor de Coletores Individuais
+        # mesmo com a leitura do Coletor Central parada (antes: "Pausada")
+        with urllib.request.urlopen(self.base + "/ao-vivo?setor=malharia", timeout=5) as resp:
+            ao_vivo = json.loads(resp.read())
+        self.assertTrue(ao_vivo["rodando"])
+        self.assertTrue(ao_vivo["maquinas"]["3"]["ligado"])
+        with urllib.request.urlopen(self.base + "/ao-vivo?setor=enfestadeiras", timeout=5) as resp:
+            self.assertFalse(json.loads(resp.read())["rodando"])  # o Central continua dependendo da leitura dele
         # assinatura errada: 401, e muitas seguidas do mesmo IP bloqueiam
         cab, corpo = pedido(dispositivo=disp, mestra="errada")
         self.assertEqual(self.post(cab, corpo)[0], 401)

@@ -485,6 +485,17 @@ Painel no navegador sem tocar em nada real: um script que aponta
 - **Correção**: contato do Coletor Central registrado a cada leitura (o
   cadastro mostrava "sem sinal" com ele no ar).
 
+**alfa.4 (30/11)**: o `/ao-vivo` dos setores de Coletores Individuais não
+depende mais da leitura do Coletor Central (os cartões ficavam "Pausada").
+Conferido com 3 coletores simulados no navegador.
+
+**Próximo passo (precisa de hardware)**: teste de bancada com 1 ESP32 livre
+(não o das Enfestadeiras) + RTC + um relé ou botão no GPIO 16: gravar o
+firmware 4.0, provisionar com `--servidor` apontando para um **servidor de
+teste** (banco temporário, como o `servidor_teste` das sessões de 30/11) ou,
+com o OK do usuário, para o notebook; ver aparecer em Máquinas → Coletores,
+adotar, ligar/desligar e conferir os ciclos.
+
 **Falta para a fase 3**: bancada com ESP32 reais (o primeiro teste deve ser
 um aparelho na bancada, provisionado, contra o servidor de teste — nunca o
 banco de produção), OTA em campanha, comando `ota`, histórico de saúde

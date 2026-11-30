@@ -44,7 +44,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from caminhos import dir_backup, dir_base_bundle, dir_dados_usuario
 
-APP_VERSAO = "2.0.0-alfa.3"
+APP_VERSAO = "2.0.0-alfa.4"
 MODO_NUVEM = os.environ.get("PAINEL_MODO", "").strip().lower() == "nuvem"
 # porta padrao da web: http://painel.local (sem ":porta"); na VPS fica atras do Caddy
 PORTA_SERVIDOR = int(os.environ.get("PAINEL_PORTA") or (8080 if MODO_NUVEM else 80))
@@ -615,7 +615,12 @@ class Handler(BaseHTTPRequestHandler):
                                   "alertas": dispositivos.alertas(banco),
                                   "semSinalS": dispositivos.SEM_SINAL_S, "podeAlterar": not MODO_NUVEM})
         elif url.path == "/ao-vivo":
-            rodando = nuvem.status_nuvem(dir_dados_usuario())["rodando"] if MODO_NUVEM else esta_rodando()
+            if setor == SETOR_PADRAO:  # o setor do Coletor Central: depende da leitura dele (ou do envio direto a VPS)
+                rodando = nuvem.status_nuvem(dir_dados_usuario())["rodando"] if MODO_NUVEM else esta_rodando()
+            else:
+                # 2.0.0-alfa.4: setor de Coletores Individuais - cada aparelho envia
+                # sozinho; "sem sinal" sai do ultimo contato de cada maquina
+                rodando = True
             self._responder_json({"rodando": rodando, "maquinas": banco.obter_estado_ao_vivo(setor)})
         elif url.path == "/esp/diagnostico":
             if MODO_NUVEM:

@@ -10,7 +10,7 @@ em qualquer computador/celular da rede (`http://painel.local`).
 **Em produção: versão 1.7.5** (tag `v1.7.5`) — um setor, **Enfestadeiras**,
 com um ESP32 lendo 4 máquinas (firmware 3.2).
 
-**Em desenvolvimento na `main`: versão 2.0** (hoje `2.0.0-alfa.3`, ainda
+**Em desenvolvimento na `main`: versão 2.0** (hoje `2.0.0-alfa.4`, ainda
 não instalada) — **vários setores**, cadastrados pelo painel, e um setor
 novo com **~50 coletores ESP32, um por máquina**, que enviam os dados ao
 servidor local por uma rede Wi-Fi dedicada. Plano em

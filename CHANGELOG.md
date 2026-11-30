@@ -1,5 +1,17 @@
 # Histórico de versões
 
+## 2.0.0-alfa.4 — estado ao vivo dos Coletores Individuais no painel (app 2.0.0-alfa.4 · firmware 4.0.0-alfa.1 e 3.2, programa remoto 1.2.0, sem mudança)
+
+- **Correção**: nos setores de Coletores Individuais, os cartões mostravam
+  "Pausada" (ou "Sem sinal") e "Ligadas agora" ficava vazio — o `/ao-vivo`
+  usava a situação da leitura do **Coletor Central** para todos os setores.
+  Agora só o setor do Coletor Central depende dela; nos outros, cada máquina
+  mostra Ligada / Parada / Sem sinal pelo último contato do aparelho dela.
+  Vale no notebook e na VPS.
+- Conferido de ponta a ponta com 3 coletores simulados (protocolo real,
+  banco temporário): adoção pela rota, ciclos sem perda nem duplicação,
+  cartões e linha do tempo no navegador.
+
 ## 2.0.0-alfa.3 — Coletor Individual (firmware 4.0), tela de Coletores e aba Setores e máquinas (app 2.0.0-alfa.3 · firmware 4.0.0-alfa.1 novo · firmware 3.2 e programa remoto 1.2.0, sem mudança)
 
 Não liberada (produção na 1.7.5). A VPS e o notebook estão com a alfa.2
