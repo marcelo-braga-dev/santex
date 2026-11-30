@@ -131,7 +131,10 @@ def processar(banco, dados, dispositivo, ip=""):
         return 429, {"ok": False, "erro": "limite de aparelhos novos"}
     if d["situacao"] == "bloqueado":
         return 403, {"ok": False, "erro": "bloqueado"}
-    base = {"ok": True, "hora": int(time.time()), "config": {"rev": d["config_rev"], **CONFIG_PADRAO}, "comando": None}
+    # comando pedido pelo painel (identificar/reiniciar) - vale ate para aparelho
+    # ainda nao adotado (identificar ajuda a acha-lo na maquina)
+    base = {"ok": True, "hora": int(time.time()), "config": {"rev": d["config_rev"], **CONFIG_PADRAO},
+            "comando": dispositivos.retirar_comando(d["dispositivo"])}
     if d["situacao"] != "ativo" or not d["setor"] or (d["perfil"] == "unitario" and not d["maquina"]):
         return 200, {**base, "adotado": False, "ack_ate": 0}
 

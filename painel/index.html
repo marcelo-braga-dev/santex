@@ -1312,6 +1312,49 @@
   .st-novo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 90px; gap: 10px; align-items: end; }
   @media (max-width: 640px) { .st-novo { grid-template-columns: 1fr; } }
   .st-erro { color: var(--danger, #c0392b); font-size: 12px; min-height: 1em; }
+  .cfg-card.cfg-total { grid-column: 1 / -1; }
+  .st-linha.aberto { box-shadow: inset 0 0 0 1.5px var(--accent); background: var(--accent-wash); }
+  .st-nome-btn { all: unset; cursor: pointer; font-weight: 600; color: var(--ink-900); overflow-wrap: anywhere; display: inline-flex; align-items: center; gap: 6px; }
+  .st-nome-btn:hover, .st-nome-btn:focus-visible { color: var(--accent); text-decoration: underline; }
+  .st-seta { font-size: 10px; color: var(--ink-600); transition: transform .15s; }
+  .st-linha.aberto .st-seta { transform: rotate(90deg); color: var(--accent); }
+  .stm { margin: -2px 0 6px 14px; padding: 12px 14px; border-left: 2px solid var(--accent); background: var(--surface-raised); border-radius: 0 9px 9px 0; display: flex; flex-direction: column; gap: 8px; }
+  .stm-titulo { font-size: 12.5px; font-weight: 700; color: var(--ink-900); }
+  .stm-tabela { display: grid; grid-template-columns: 44px minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1.2fr) auto; gap: 6px 10px; align-items: center; font-size: 12.5px; }
+  .stm-cab { font-size: 10.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--ink-600); }
+  .stm-num { font-family: var(--font-mono); font-weight: 700; color: var(--ink-900); }
+  .stm-tabela .input { height: 30px; min-width: 0; width: 100%; box-sizing: border-box; }
+  .stm-coletor { color: var(--ink-600); font-size: 11.5px; overflow-wrap: anywhere; }
+  .stm-coletor.semsinal { color: var(--danger, #c0392b); font-weight: 600; }
+  .stm-acoes { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; align-items: end; }
+  .stm-meta { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; }
+  .stm-meta .config-field { width: 190px; }
+  .stm-tabela .btn.small { justify-self: start; }
+  @media (max-width: 640px) { .stm-tabela { grid-template-columns: 34px minmax(0, 1fr) 90px auto; } .stm-tabela .stm-col-coletor { display: none; } .stm { margin-left: 0; } }
+  /* 2.0: coletores (js/dispositivos.js) */
+  .dv-alertas { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+  .dv-aviso { font-size: 12.5px; padding: 7px 10px; border-radius: 8px; background: var(--surface-sunken); border-left: 3px solid var(--ink-400, #999); }
+  .dv-aviso.dv-critico { border-left-color: var(--danger, #c0392b); color: var(--danger, #c0392b); font-weight: 600; }
+  .dv-aviso.dv-atencao { border-left-color: var(--warning, #b7791f); }
+  .dv-grupo { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+  .dv-grupo-titulo { font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--ink-600); }
+  .dv-grupo-titulo span { font-family: var(--font-mono); margin-left: 4px; }
+  .dv-linha { display: flex; flex-direction: column; gap: 4px; padding: 9px 11px; border-radius: 9px; background: var(--surface-sunken); font-size: 12.5px; }
+  .dv-linha.dv-alerta { box-shadow: inset 3px 0 0 var(--danger, #c0392b); }
+  .dv-topo { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .dv-etiqueta { font-family: var(--font-mono); font-weight: 700; color: var(--ink-900); }
+  .dv-apelido { font-weight: 600; color: var(--ink-900); }
+  .dv-onde { color: var(--ink-700, var(--ink-600)); }
+  .dv-contato { margin-left: auto; color: var(--ink-600); font-size: 11.5px; white-space: nowrap; }
+  .dv-semsinal { color: var(--danger, #c0392b); font-weight: 600; }
+  .dv-ok { color: var(--ink-600); }
+  .dv-sinal.dv-fraco, .dv-sinal.dv-ruim { color: var(--danger, #c0392b); font-weight: 600; }
+  .dv-detalhes { color: var(--ink-600); font-size: 11.5px; display: flex; gap: 8px; flex-wrap: wrap; }
+  .dv-id { font-family: var(--font-mono); opacity: .75; margin-left: auto; }
+  .dv-acoes { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+  .dv-form { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; padding-top: 6px; border-top: 1px dashed var(--border); margin-top: 4px; }
+  .dv-form .config-field { flex: 1 1 140px; min-width: 0; }
+  .dv-form-acoes { display: flex; gap: 6px; }
   .cfg-acao { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 11px 14px; border-radius: 11px; border: 1px solid var(--border-strong); background: var(--surface-raised); color: var(--ink-900); font: inherit; text-align: left; cursor: pointer; transition: border-color .15s, transform .12s; }
   .cfg-acao:hover { border-color: var(--accent); transform: translateY(-1px); }
   .cfg-acao strong { font-size: 13.5px; }
@@ -2445,6 +2488,7 @@
     </section>
     <div class="cfg-abas" id="cfg-abas" role="tablist" aria-label="Seções das configurações">
       <button class="cfg-aba" type="button" role="tab" data-cfg-aba="producao">Produção</button>
+      <button class="cfg-aba" type="button" role="tab" data-cfg-aba="maquinas">Máquinas</button>
       <button class="cfg-aba" type="button" role="tab" data-cfg-aba="alertas">Alertas</button>
       <button class="cfg-aba" type="button" role="tab" data-cfg-aba="acesso">Acesso remoto</button>
       <button class="cfg-aba" type="button" role="tab" data-cfg-aba="aparencia">Aparência</button>
@@ -2452,13 +2496,8 @@
       <button class="cfg-aba" type="button" role="tab" data-cfg-aba="sistema">Sistema</button>
     </div>
     <div class="cfg-grade" id="cfg-grade">
-      <section class="cfg-card" data-cfg="maquinas" data-aba="producao" id="cfg-maquinas">
-        <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="3" y="7" width="18" height="12" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M7 7V5h10v2M7 13h4M15 13h2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><div><h3>Máquinas e meta</h3><p>Nome, produção por hora (m/h) de cada máquina e a meta de rendimento</p></div></header>
-        <div class="cfg-card-corpo"><div class="cfg-lista" id="cfg-maquinas-lista"></div></div>
-        <footer class="cfg-card-acoes"><button class="btn small" type="button" data-abrir-popup="maquinas">Editar máquinas</button><button class="btn small" type="button" data-abrir-popup="meta">Meta de rendimento</button></footer>
-      </section>
-      <section class="cfg-card cfg-largo" data-cfg="setores" data-aba="producao" id="cfg-setores">
-        <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="3" y="3" width="7.5" height="7.5" rx="1.8" stroke="currentColor" stroke-width="1.8"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.8" stroke="currentColor" stroke-width="1.8"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.8" stroke="currentColor" stroke-width="1.8"/><path d="M17.25 14v6.5M14 17.25h6.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><div><h3>Setores</h3><p>Os setores da fábrica: cada um com suas máquinas, turnos, calendário e metas</p></div></header>
+      <section class="cfg-card cfg-largo cfg-total" data-cfg="setores" data-aba="maquinas" id="cfg-setores">
+        <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="3" y="3" width="7.5" height="7.5" rx="1.8" stroke="currentColor" stroke-width="1.8"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.8" stroke="currentColor" stroke-width="1.8"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.8" stroke="currentColor" stroke-width="1.8"/><path d="M17.25 14v6.5M14 17.25h6.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><div><h3>Setores e máquinas</h3><p>Os setores da fábrica — clique num setor para abrir e configurar as máquinas dele (nome, produção por hora e coletor)</p></div></header>
         <div class="cfg-card-corpo" id="cfg-setores-corpo"><div class="cfg-nota">Carregando…</div></div>
       </section>
       <section class="cfg-card" data-cfg="turnos" data-aba="producao" id="cfg-turnos">
@@ -2497,8 +2536,12 @@
         <div class="cfg-card-corpo"><div class="cfg-botoes"><button class="cfg-acao" type="button" data-cfg-ir="identidade"><strong>Identidade visual</strong><small>Logo, ícone do navegador e paleta de cores</small></button><button class="cfg-acao" type="button" data-abrir-popup="modo-tv"><strong>Modo TV</strong><small>Tela cheia para o chão de fábrica (endereço com #tv abre direto)</small></button><button class="cfg-acao" type="button" id="cfg-tema"><strong>Tema escuro</strong><small id="cfg-tema-estado">—</small></button></div></div>
         
       </section>
-      <section class="cfg-card" data-cfg="esp" data-aba="sistema" id="cfg-esp">
-        <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="6" y="6" width="12" height="12" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span><div><h3>Controlador (ESP32)</h3><p>Relógio, rede, memória, eventos, ações e a conexão (Wi-Fi ou cabo)</p></div></header>
+      <section class="cfg-card cfg-largo" data-cfg="dispositivos" data-aba="maquinas" id="cfg-dispositivos">
+        <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="4" y="9" width="7" height="11" rx="1.6" stroke="currentColor" stroke-width="1.8"/><rect x="13" y="9" width="7" height="11" rx="1.6" stroke="currentColor" stroke-width="1.8"/><path d="M7.5 9V6.5a4.5 4.5 0 019 0V9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M7.5 13v3M16.5 13v3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><div><h3>Coletores</h3><p>Coletor Central (várias máquinas num ESP32) e Coletores Individuais (um ESP32 por máquina): adoção, troca, sinal e alertas</p></div></header>
+        <div class="cfg-card-corpo" id="cfg-dispositivos-corpo"><div class="cfg-nota">Carregando…</div></div>
+      </section>
+      <section class="cfg-card" data-cfg="esp" data-aba="maquinas" id="cfg-esp">
+        <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="6" y="6" width="12" height="12" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span><div><h3>Coletor Central (ESP32)</h3><p>O controlador das Enfestadeiras: relógio, rede, memória, eventos, ações e a conexão (Wi-Fi ou cabo)</p></div></header>
         <div class="cfg-card-corpo"><div class="cfg-lista" id="cfg-esp-lista"></div></div>
         <footer class="cfg-card-acoes"><button class="btn small primary" type="button" data-cfg-ir="esp">Abrir diagnóstico</button></footer>
       </section>
@@ -6695,6 +6738,7 @@
     const v = $("#foot-versao");
     if (v) v.textContent = versaoApp ? `· v${versaoApp}` : "";
     if (window.PainelSetores) window.PainelSetores.renderCartao(); // 2.0: botoes de edicao do cadastro
+    if (window.PainelDispositivos) window.PainelDispositivos.render(); // 2.0: acoes dos coletores
   }
   let restaurandoConfig = null;
   let ultimaRestauracao = 0;
@@ -11528,10 +11572,8 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
     renderAbasCfg();
     renderParadaLongaCfg();
     if (window.PainelSetores) window.PainelSetores.recarregar(); // 2.0: cartao Setores
-    // maquinas e meta
-    const lm = $("#cfg-maquinas-lista");
-    if (lm) lm.innerHTML = MACHINE_IDS.map((id) => `<div class="cfg-linha"><strong>${escaparHtml(machineName(id))}</strong><span>${machineRate(id) > 0 ? fmtTaxaMH(machineRate(id)) : "sem taxa"}</span></div>`).join("") +
-      `<div class="cfg-linha"><strong>Meta de rendimento</strong><span>${fmtPct(getMeta())}</span></div>`;
+    if (window.PainelDispositivos) window.PainelDispositivos.recarregar(); // 2.0: cartao Coletores
+    // 2.0.0-alfa.3: maquinas e meta ficam na aba Setores e maquinas (js/setores.js)
     const lt = $("#cfg-turnos-lista");
     if (lt) lt.innerHTML = turnos.map((t) => `<div class="cfg-linha"><strong>${escaparHtml(t.nome)}</strong><span>${t.inicio} – ${t.fim}</span></div>`).join("") +
       `<div class="cfg-linha"><strong>Motivos de parada</strong><span>${extras.motivos.catalogo.length}</span></div>` +
@@ -11787,11 +11829,12 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
     get modoNuvem() { return modoNuvem; },
     get servidorOnline() { return servidorOnline; },
     CONTROLE_URL, definirSetores, selecionarSetor, postControle, cabecalhosControle,
-    escaparHtml, avisoFlutuante, lerLocal, gravarLocal,
+    escaparHtml, avisoFlutuante, lerLocal, gravarLocal, META_PCT_PADRAO,
     recarregarConfig: sincronizarConfigComServidor,
   };
 })();
 </script>
 <script src="js/setores.js"></script>
+<script src="js/dispositivos.js"></script>
 </body>
 </html>

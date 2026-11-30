@@ -120,6 +120,28 @@ class TesteProcessar(unittest.TestCase):
         self.assertTrue(linha.endswith(","))  # sem hora real: registrado_em vazio
         self.assertEqual(self.b.resumo("costura", "2000-01-01", "2100-01-01"), [])  # fora do resumo
 
+    def test_comando_vai_uma_vez_na_resposta(self):
+        """2.0.0-alfa.3: identificar/reiniciar pedidos pelo painel."""
+        self.enviar()
+        self.assertIsNone(self.enviar()[1]["comando"])
+        d = dispositivos.executar(self.b, "identificar", {"dispositivo": ID})
+        self.assertEqual(d["comandoPendente"], "identificar")
+        self.assertEqual(dispositivos.lista_para_painel(self.b)[0]["comandoPendente"], "identificar")
+        self.assertEqual(self.enviar()[1]["comando"], "identificar")  # aparelho nao adotado tambem recebe
+        self.assertIsNone(self.enviar()[1]["comando"])  # so uma vez
+        self.assertIsNone(dispositivos.lista_para_painel(self.b)[0]["comandoPendente"])
+        # expirado: nao vai mais
+        dispositivos.executar(self.b, "reiniciar", {"dispositivo": ID})
+        with dispositivos._trava_comandos:
+            dispositivos._comandos[ID] = ("reiniciar", time.monotonic() - 1)
+        self.assertIsNone(self.enviar()[1]["comando"])
+        # o Coletor Central (3.x) nao entende comandos
+        dispositivos.registrar_multi(self.b, "403FA83CFC3F-01FCB9D1", "costura")
+        with self.assertRaises(dispositivos.ErroDispositivo):
+            dispositivos.executar(self.b, "identificar", {"dispositivo": "403FA83CFC3F-01FCB9D1"})
+        with self.assertRaises(dispositivos.ErroDispositivo):
+            dispositivos.executar(self.b, "formatar", {"dispositivo": ID})
+
     def test_bloqueado_e_recusado(self):
         self.enviar()
         dispositivos.bloquear(self.b, ID)

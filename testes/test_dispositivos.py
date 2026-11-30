@@ -73,6 +73,63 @@ class TesteRegistro(unittest.TestCase):
         # nunca levanta excecao (caminho da leitura de producao)
         self.assertIsNone(dispositivos.registrar_multi(object(), "403FA83CFC3F-01FCB9D1", "enfestadeiras"))
 
+    def test_leitura_sem_ciclo_novo_tambem_conta_como_contato(self):
+        """2.0.0-alfa.3: o cadastro acusava "sem sinal" no ESP32 multi no ar,
+        porque o contato so era registrado quando chegava ciclo novo. ESP32
+        FALSO em 127.0.0.1 (nunca o de producao)."""
+        import http.server
+        import monitor_wifi
+
+        class EspFalso(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                if self.path.startswith("/info"):
+                    corpo = json.dumps({"dispositivo": "AAAAAAAAAAAA-0BADF00D", "firmware": "3.2", "primeiro_id": 1,
+                                        "ultimo_id": 0, "apagado_ate": 0, "hora_valida": True, "epoch": 0,
+                                        "hora": "?", "maquinas": [], "rssi": -61, "bssid": "18:A6:F7:AE:7E:FE",
+                                        "quedas_wifi": 2}).encode()
+                    self.send_response(200)
+                else:
+                    corpo = b""
+                    self.send_response(404)
+                self.send_header("Content-Length", str(len(corpo)))
+                self.end_headers()
+                self.wfile.write(corpo)
+
+            def do_POST(self):
+                self.send_response(403)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+        esp = http.server.ThreadingHTTPServer(("127.0.0.1", 0), EspFalso)
+        threading.Thread(target=esp.serve_forever, daemon=True).start()
+        padrao_antigo = monitor_wifi.ENDERECOS_PADRAO
+        monitor_wifi.ENDERECOS_PADRAO = ()  # nunca procura o ESP32 real
+        b = novo_banco()
+        parar = threading.Event()
+        t = threading.Thread(target=monitor_wifi.monitorar,
+                             kwargs={"enderecos": [f"127.0.0.1:{esp.server_address[1]}"], "banco": b,
+                                     "parar_evento": parar, "log": lambda *_: None}, daemon=True)
+        try:
+            t.start()
+            for _ in range(50):
+                if b.obter_dispositivo("AAAAAAAAAAAA-0BADF00D"):
+                    break
+                threading.Event().wait(0.1)
+        finally:
+            parar.set()
+            t.join(timeout=10)
+            monitor_wifi.ENDERECOS_PADRAO = padrao_antigo
+            esp.shutdown()
+        d = b.obter_dispositivo("AAAAAAAAAAAA-0BADF00D")
+        self.assertIsNotNone(d, "o contato devia ser registrado mesmo sem ciclo novo")
+        self.assertEqual((d["situacao"], d["ip"], d["rssi"], d["bssid"]), ("ativo", "127.0.0.1", -61, "18:A6:F7:AE:7E:FE"))
+        self.assertFalse(dispositivos.sem_sinal(d))
+        self.assertEqual(monitor_wifi.saude_do_info({"rssi": 5, "heap_livre": 1000, "hora_valida": False}),
+                         {"heap": 1000, "hora_valida": False})  # rssi positivo = invalido
+
     def test_vps_registra_o_esp32_que_envia_direto(self):
         b = novo_banco()
         pasta = tempfile.mkdtemp(dir=TMP)

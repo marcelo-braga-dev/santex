@@ -660,25 +660,40 @@ class BancoDados:
 
     # -- configuracao de maquinas ----------------------------------------
 
-    def obter_maquinas(self, setor):
+    def obter_maquinas(self, setor, incluir_removidas=False):
+        """{"n": {nome, metrosPorMin}} das maquinas do setor. Removidas
+        (ativa = 0) so com incluir_removidas - ai com "ativa": False."""
         with self._lock:
             linhas = self._conn.execute(
-                "SELECT maquina, nome, metros_por_min FROM maquinas WHERE setor = ?",
+                "SELECT maquina, nome, metros_por_min, ativa FROM maquinas WHERE setor = ?"
+                + ("" if incluir_removidas else " AND ativa = 1"),
                 (setor,),
             ).fetchall()
-        return {
-            str(l["maquina"]): {"nome": l["nome"], "metrosPorMin": l["metros_por_min"]}
-            for l in linhas
-        }
+        saida = {}
+        for l in linhas:
+            item = {"nome": l["nome"], "metrosPorMin": l["metros_por_min"]}
+            if not l["ativa"]:
+                item["ativa"] = False
+            saida[str(l["maquina"])] = item
+        return saida
 
-    def salvar_maquina(self, setor, maquina, nome, metros_por_min):
+    def salvar_maquina(self, setor, maquina, nome, metros_por_min, ativa=True):
+        """Cria ou atualiza (e reativa uma maquina removida)."""
         with self._lock, self._conn:
             self._conn.execute(
-                "INSERT INTO maquinas (setor, maquina, nome, metros_por_min) VALUES (?, ?, ?, ?) "
+                "INSERT INTO maquinas (setor, maquina, nome, metros_por_min, ativa) VALUES (?, ?, ?, ?, ?) "
                 "ON CONFLICT(setor, maquina) DO UPDATE SET "
-                "nome = excluded.nome, metros_por_min = excluded.metros_por_min",
-                (setor, maquina, nome, metros_por_min),
+                "nome = excluded.nome, metros_por_min = excluded.metros_por_min, ativa = excluded.ativa",
+                (setor, maquina, nome, metros_por_min, 1 if ativa else 0),
             )
+
+    def remover_maquina(self, setor, maquina):
+        """Tira a maquina do setor (ativa = 0). Nada e apagado: os ciclos e a
+        configuracao dela ficam guardados. True se havia uma maquina ativa."""
+        with self._lock, self._conn:
+            cur = self._conn.execute(
+                "UPDATE maquinas SET ativa = 0 WHERE setor = ? AND maquina = ? AND ativa = 1", (setor, maquina))
+        return cur.rowcount > 0
 
     # -- config geral do setor -------------------------------------------
 
@@ -1011,6 +1026,11 @@ class BancoDados:
             colunas_setor = {l["name"] for l in self._conn.execute("PRAGMA table_info(config_setor)")}
             if "meta_pct_dia" not in colunas_setor:
                 self._conn.execute("ALTER TABLE config_setor ADD COLUMN meta_pct_dia REAL")
+            # 2.0.0-alfa.3: maquina removida do setor fica com ativa = 0 (o
+            # historico de ciclos dela continua guardado; readicionar reativa)
+            colunas_maquinas = {l["name"] for l in self._conn.execute("PRAGMA table_info(maquinas)")}
+            if "ativa" not in colunas_maquinas:
+                self._conn.execute("ALTER TABLE maquinas ADD COLUMN ativa INTEGER NOT NULL DEFAULT 1")
             colunas_turnos = {l["name"] for l in self._conn.execute("PRAGMA table_info(turnos)")}
             if "dias" not in colunas_turnos:
                 self._conn.execute("ALTER TABLE turnos ADD COLUMN dias TEXT")

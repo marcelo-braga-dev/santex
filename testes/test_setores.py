@@ -360,6 +360,48 @@ class TesteRotasSetores(unittest.TestCase):
         servidor.banco.apagar_setor("tecelagem")  # sem efeito: tem maquina
         self.assertIsNotNone(servidor.banco.obter_setor("tecelagem"))
 
+    def test_remover_e_readicionar_maquina(self):
+        """2.0.0-alfa.3: remover tira a maquina do setor sem apagar nada;
+        readicionar o mesmo numero traz de volta. Sincroniza com a VPS."""
+        import dispositivos
+        b = servidor.banco
+        self.pedir("/setores", {"acao": "criar", "nome": "Malharia", "tipoColeta": "unitario"})
+        self.pedir("/config", {"setor": "malharia", "maquinas": {"1": {"nome": "Circular 1", "metrosPorMin": 2},
+                                                                 "2": {"nome": "Circular 2", "metrosPorMin": 3}}})
+        b.gravar_ciclo("malharia", 2, 1, "2026-11-30T08:00:00", "2026-11-30T08:10:00", 600.0, "")
+        st, r = self.pedir("/config", {"setor": "malharia", "removerMaquinas": [2]})
+        self.assertEqual((st, r["maquinasRemovidas"]), (200, [2]))  # o painel confere esta confirmacao
+        cfg = self.pedir("/config?setor=malharia")[1]
+        self.assertEqual((list(cfg["maquinas"]), cfg["maquinasRemovidas"]), (["1"], [2]))
+        self.assertIn("\n2,1,2026-11-30T08:00:00", b.csv_do_setor("malharia"))  # o historico continua
+        tec = next(s for s in self.pedir("/setores")[1]["setores"] if s["setor"] == "malharia")
+        self.assertEqual(tec["maquinas"], 1)
+        # a remocao vira um item de sincronizacao e chega ao outro lado
+        item = nuvem.itens_atuais(b)["malharia/maquina:2"]
+        self.assertEqual(item, {"nome": "Circular 2", "metrosPorMin": 3, "ativa": False})
+        self.assertIn("removida", nuvem.resumo_item("malharia/maquina:2", item))
+        outro = novo_banco()
+        setores.criar(outro, {"nome": "Malharia", "tipoColeta": "unitario"})
+        nuvem.gravar_item(outro, "enfestadeiras", "malharia/maquina:2", {"nome": "Circular 2", "metrosPorMin": 3})
+        self.assertIn("2", outro.obter_maquinas("malharia"))
+        nuvem.gravar_item(outro, "enfestadeiras", "malharia/maquina:2", item)
+        self.assertNotIn("2", outro.obter_maquinas("malharia"))
+        # recusas: maquina que nao esta no setor, Coletor Central, Coletor Individual em uso
+        self.assertEqual(self.pedir("/config", {"setor": "malharia", "removerMaquinas": [2]})[0], 400)
+        st, r = self.pedir("/config", {"setor": "enfestadeiras", "removerMaquinas": [1]})
+        self.assertEqual(st, 400)
+        self.assertIn("Coletor Central", r["erro"])
+        dispositivos.registrar_contato(b, "esp-0000000000A1", "unitario")
+        dispositivos.adotar(b, "esp-0000000000A1", "malharia", 1)
+        st, r = self.pedir("/config", {"setor": "malharia", "removerMaquinas": [1]})
+        self.assertEqual(st, 400)
+        self.assertIn("libere", r["erro"])
+        self.assertEqual(self.pedir("/config", {"setor": "malharia", "removerMaquinas": "x"})[0], 400)
+        # readicionar o mesmo numero reativa
+        self.pedir("/config", {"setor": "malharia", "maquinas": {"2": {"nome": "Circular 2B", "metrosPorMin": 3}}})
+        cfg = self.pedir("/config?setor=malharia")[1]
+        self.assertEqual((cfg["maquinas"]["2"]["nome"], cfg["maquinasRemovidas"]), ("Circular 2B", []))
+
 
 def _extrair_tag(tag, destino):
     """Copia app/, ferramentas/ e painel/ de uma tag do git para a pasta
@@ -435,6 +477,87 @@ class TesteCompatibilidadeVps175(unittest.TestCase):
         vps = type(b)(os.path.join(self.dados_vps, "painel.db"))
         self.assertEqual(vps.obter_maquinas("enfestadeiras")["1"]["nome"], "Enf 1")
         self.assertEqual(vps.total_ciclos("enfestadeiras"), 1)
+
+
+def _subir_vps(codigo, dados, chave):
+    """Sobe uma VPS (PAINEL_MODO=nuvem) do codigo em `codigo`, com os dados
+    em `dados` (pasta temporaria), em processo separado. (proc, url)."""
+    import subprocess
+    import time
+    from test_nuvem import porta_livre
+    porta = porta_livre()
+    env = {**os.environ, "PAINEL_MODO": "nuvem", "PAINEL_DADOS": dados, "PAINEL_PORTA": str(porta),
+           "NUVEM_CHAVE": chave, "PYTHONIOENCODING": "utf-8"}
+    proc = subprocess.Popen([sys.executable, os.path.join(codigo, "ferramentas", "controle_leitura_server.py")],
+                            env=env, cwd=codigo, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    url = f"http://127.0.0.1:{porta}"
+    for _ in range(150):
+        try:
+            urllib.request.urlopen(url + "/assets/logo.png", timeout=1).close()
+            break
+        except OSError:
+            time.sleep(0.1)
+    return proc, url
+
+
+class TesteRemocaoDeMaquinaComAVps(unittest.TestCase):
+    """2.0.0-alfa.3: maquina removida no notebook. Contra a VPS alfa.2 (que nao
+    conhece a remocao e devolvia a maquina - o caso real de 30/11/2026) a
+    remocao continua valendo no notebook; contra a VPS alfa.3 ela chega la.
+    Tambem confere que o notebook guarda a revisao da VPS depois da troca
+    (antes, essa gravacao estava em codigo morto e toda troca era a
+    "primeira")."""
+
+    @classmethod
+    def setUpClass(cls):
+        from test_nuvem import CHAVE, RAIZ
+        cls.chave = CHAVE
+        alfa2 = tempfile.mkdtemp(prefix="painel_alfa2_", dir=TMP)
+        if not _extrair_tag("caa7c87", alfa2):  # o commit da 2.0.0-alfa.2 (em producao na VPS em 30/11/2026)
+            raise unittest.SkipTest("git ou commit da alfa.2 indisponivel")
+        cls.dados_alfa2 = tempfile.mkdtemp(prefix="painel_vps_alfa2_", dir=TMP)
+        cls.dados_atual = tempfile.mkdtemp(prefix="painel_vps_atual_", dir=TMP)
+        cls.proc_alfa2, cls.url_alfa2 = _subir_vps(alfa2, cls.dados_alfa2, CHAVE)
+        cls.proc_atual, cls.url_atual = _subir_vps(RAIZ, cls.dados_atual, CHAVE)
+
+    @classmethod
+    def tearDownClass(cls):
+        for proc in (cls.proc_alfa2, cls.proc_atual):
+            proc.terminate()
+            proc.wait(timeout=10)
+
+    def notebook(self, url):
+        local = tempfile.mkdtemp(dir=TMP)
+        with open(os.path.join(local, "nuvem.json"), "w", encoding="utf-8") as f:
+            json.dump({"url": url, "chave": self.chave}, f)
+        b = type(novo_banco())(os.path.join(local, "painel.db"))
+        nuvem.alterar_setores(b, "criar", {"nome": "Jacquard", "tipoColeta": "unitario"}, "notebook", "notebook")
+        nuvem.aplicar_config(b, {"setor": "jacquard", "maquinas": {str(n): {"nome": f"Tear {n}", "metrosPorMin": 1} for n in (1, 2, 3)}},
+                             "enfestadeiras", origem="notebook", autor="notebook")
+        enviador = nuvem.EnviadorConfig(b, local, "enfestadeiras")
+        self.assertTrue(enviador.enviar_agora())
+        self.assertTrue(enviador.enviar_agora())
+        self.assertGreater(enviador._rev_conhecida(url), 0)  # a revisao da VPS foi guardada
+        self.assertEqual(b.pendentes(), [])
+        nuvem.aplicar_config(b, {"setor": "jacquard", "removerMaquinas": [3]}, "enfestadeiras", origem="notebook", autor="notebook")
+        for _ in range(3):
+            self.assertTrue(enviador.enviar_agora())
+        return b
+
+    def test_vps_alfa2_nao_desfaz_a_remocao(self):
+        b = self.notebook(self.url_alfa2)
+        self.assertEqual(sorted(b.obter_maquinas("jacquard")), ["1", "2"])  # continua removida
+        self.assertIn("jacquard/maquina:3", {p["chave"] for p in b.pendentes()})  # espera a VPS alfa.3
+        self.assertNotIn("recebido da nuvem", " ".join(a["resumo"] for a in b.ultimas_alteracoes(50)
+                                                       if a["chave"] == "jacquard/maquina:3"))
+
+    def test_vps_alfa3_recebe_a_remocao(self):
+        b = self.notebook(self.url_atual)
+        self.assertEqual(sorted(b.obter_maquinas("jacquard")), ["1", "2"])
+        self.assertEqual(b.pendentes(), [])
+        vps = type(b)(os.path.join(self.dados_atual, "painel.db"))
+        self.assertEqual(sorted(vps.obter_maquinas("jacquard")), ["1", "2"])
+        self.assertEqual(vps.obter_maquinas("jacquard", incluir_removidas=True)["3"].get("ativa"), False)
 
 
 _NOTEBOOK_175 = r'''

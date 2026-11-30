@@ -116,6 +116,36 @@ def apagar(banco, setor):
         banco.salvar_setor(primeiro["setor"], primeiro["nome"], primeiro["tipoColeta"], primeiro["ordem"], True)
 
 
+def validar_remocao_maquinas(banco, setor, numeros):
+    """2.0.0-alfa.3: maquinas que podem sair do setor. ErroSetor se alguma
+    nao puder: o setor do Coletor Central (as entradas sao fixas no
+    aparelho) e maquina com um Coletor Individual em uso (libere antes)."""
+    if not isinstance(numeros, list) or not numeros:
+        raise ErroSetor("Informe as máquinas a remover.")
+    s = banco.obter_setor(setor)
+    if s is None:
+        raise ErroSetor("Setor não encontrado.")
+    if s.get("tipoColeta") == "multi":
+        raise ErroSetor("As máquinas do Coletor Central são as entradas fixas do aparelho: não dá para remover.")
+    ativas = banco.obter_maquinas(setor)
+    saida = []
+    for n in numeros:
+        try:
+            n = int(n)
+        except (TypeError, ValueError):
+            raise ErroSetor("Número de máquina inválido.") from None
+        if str(n) not in ativas:
+            raise ErroSetor(f"A máquina {n} não está no setor.")
+        try:
+            d = banco.dispositivo_da_maquina(setor, n)
+        except Exception:  # noqa: BLE001 - banco sem a tabela de aparelhos
+            d = None
+        if d:
+            raise ErroSetor(f"A máquina {n} tem um Coletor Individual em uso: libere o aparelho antes (Máquinas → Coletores).")
+        saida.append(n)
+    return saida
+
+
 def setor_padrao(banco):
     """O setor que o painel abre quando nenhum e pedido: o primeiro ativo."""
     ativos = banco.listar_setores(incluir_inativos=False)

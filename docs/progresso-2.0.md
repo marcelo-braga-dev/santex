@@ -63,8 +63,8 @@ antigos; a leitura volta quando o aparelho for religado.
 | 0. Rede e hardware | Decisões tomadas (plano §2 e §5); instalação e prova de alcance **pendentes** (com o usuário) |
 | **1. Fundação multi-setor** | **Código pronto** (1.1 a 1.5, versão `2.0.0-alfa.1`). Falta o **deploy de teste** (VPS primeiro, depois o `.exe`), que depende do OK do usuário |
 | 2. Protocolo e servidor (push dos ESP32) | **Quase pronta**: 2.1, 2.2, 2.3, 2.5 (simulador: 50 aparelhos sem perda) e 2.6 (alertas) feitas; 2.4 (fila) adiada com base nas medições; falta a rodada de 24 h do simulador |
-| 3. Firmware 4.0 | Não iniciada |
-| 4. Painel 50 máquinas | Não iniciada |
+| 3. Firmware 4.0 | **Em andamento**: firmware do Coletor Individual escrito e compilando (`4.0.0-alfa.1`), provisionamento pela USB; falta bancada (5 ESP32 por 7 dias), OTA e o perfil `multi` |
+| 4. Painel 50 máquinas | **Em andamento**: cartão Coletores e aba Setores e máquinas (com remover máquina) feitos; faltam a visão compacta de 50 máquinas, grupos, filtros e o modo TV paginado |
 | 5. Piloto | Não iniciada |
 | 6. Implantação | Não iniciada |
 
@@ -457,6 +457,42 @@ Painel no navegador sem tocar em nada real: um script que aponta
 `test_backend`), grava dados de exemplo e sobe `servidor.Handler` em
 `[::1]` sem chamar `main()` (então sem leitura do ESP32 nem envio à VPS).
 
+## Fase 3 e 4 — o que já foi feito (30/11/2026, versão `2.0.0-alfa.3`)
+
+- **Nomes** combinados com o usuário: *Coletor Central* (multi, 3.2) e
+  *Coletor Individual* (unitário, 4.0) — no painel e na documentação.
+- **Firmware 4.0** em `firmware/coletor_individual/` (sketch próprio, e não a
+  modularização do 3.2 prevista no plano §7.1: o 3.2 fica congelado e o
+  coletor de 1 máquina é bem mais simples; juntar os dois perfis numa base só
+  fica para quando o Coletor Central migrar, se migrar). Detalhes em
+  `docs/firmware.md`. Compila; **não testado em hardware**.
+- **`ferramentas/provisionar_coletor.py`** + `testes/test_provisionamento.py`
+  (aparelho falso que imita a Serial do firmware; confere que a chave
+  gravada é aceita pelo servidor e que a mestra nunca vai para o aparelho).
+- **Comandos** `identificar`/`reiniciar` (`dispositivos.pedir_comando`, na
+  resposta do coletor).
+- **Painel**: aba **Máquinas** nas Configurações, com tudo o que é de
+  máquina (pedido do usuário): cartão Setores e máquinas
+  (`painel/js/setores.js`: máquinas do setor ao clicar, meta, + Máquina,
+  Remover), cartão Coletores (`painel/js/dispositivos.js`) e o cartão do
+  Coletor Central (ESP32). A aba Sistema ficou só com "Sobre". Conferidos no navegador
+  (Edge sem janela por CDP, com Node 24, contra servidor de teste em banco
+  temporário): adoção, identificar entregue no batimento, edição, remoção e
+  recusas, sem erro no console.
+- **Remover máquina** = `maquinas.ativa = 0` (coluna nova, aditiva); sincroniza
+  como `maquina:N` com `"ativa": false`. O `/config` passa a devolver
+  `maquinasRemovidas` e, no POST com `removerMaquinas`, a confirmação.
+- **Correção**: contato do Coletor Central registrado a cada leitura (o
+  cadastro mostrava "sem sinal" com ele no ar).
+
+**Falta para a fase 3**: bancada com ESP32 reais (o primeiro teste deve ser
+um aparelho na bancada, provisionado, contra o servidor de teste — nunca o
+banco de produção), OTA em campanha, comando `ota`, histórico de saúde
+(média de RSSI de 10 min).
+
+**Falta para a fase 4**: visão geral compacta para 50 máquinas, grupos e
+filtros, modo TV paginado, relatórios longos pelo `/api/v2/resumo`.
+
 ## Registro das sessões
 | Data | O que foi feito |
 |---|---|
@@ -465,3 +501,4 @@ Painel no navegador sem tocar em nada real: um script que aponta
 | 26/11/2026 | Etapa 1.4: `resumo_dia`, índice por `gravado_em`, `/api/v2/ciclos`, `/api/v2/resumo`, `/dados?desde=`, janela de dados no painel (só setores novos), ETag sem `COUNT(*)`, teste de volume (tabela na 1.4). 72 testes passando |
 | 27/11/2026 | Etapa 1.5: versão `2.0.0-alfa.1` (ping só com números + `versaoCompleta`; `.exe` com sufixo), testes da convivência com a 1.7.5 nos dois sentidos e da volta para a 1.7.5 (corrigido: resumo recalculado ao abrir se não bater), docs do deploy de teste. 74 testes passando. Deploy de teste pendente (OK do usuário) |
 | 27/11/2026 | Fase 2, etapa 2.1: atualização incremental do `/dados` (`X-Ultimo-Id`, `apos=`), conferida no navegador e no volume. Etapa 2.2: cadastro de dispositivos (adoção, troca, ESP32 multi registrado pela série). Etapa 2.3: `/api/v2/coletor` (HMAC por aparelho, chave-mestra gerada pelo `gerar_segredos.py`). Etapa 2.5: simulador (50 e 200 aparelhos por 3 min, com queda de rede e relógio errado: nenhum ciclo perdido nem duplicado); 2.4 adiada. Etapa 2.6: alertas de comunicação. Versão `2.0.0-alfa.2`. 96 testes passando |
+| 30/11/2026 | ESP32 das Enfestadeiras sem comunicação desde 27/11 (TP-Link isolado da rede da Vivo); voltou ~13:20. Deploy de teste da `2.0.0-alfa.2` (VPS pelo Claude da VPS, `.exe` no notebook) funcionando. Fases 3/4 iniciadas: firmware 4.0, provisionamento, comandos, cartão Coletores, aba Setores e máquinas com remover máquina, correção do "sem sinal". Correção da sincronização (revisão da VPS nunca guardada, desde a alfa.1) e remoção protegida contra a VPS alfa.2. Versão `2.0.0-alfa.3`. 104 testes passando |

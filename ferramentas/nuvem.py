@@ -108,8 +108,12 @@ def chave_confere(esperada, enviada):
 # ---------------------------------------------------------------------
 def config_do_setor(banco, setor):
     """O que GET /config devolve - e o que o notebook envia para a VPS."""
+    todas = banco.obter_maquinas(setor, incluir_removidas=True)
     return {
-        "maquinas": banco.obter_maquinas(setor),
+        "maquinas": {n: m for n, m in todas.items() if m.get("ativa") is not False},
+        # 2.0.0-alfa.3: numeros de maquinas removidas (o painel nao os reaproveita
+        # ao acrescentar uma maquina - o historico delas continua guardado)
+        "maquinasRemovidas": sorted(int(n) for n, m in todas.items() if m.get("ativa") is False),
         "metaHorasDia": banco.obter_meta_horas_dia(setor),
         "metaPctDia": banco.obter_meta_pct_dia(setor),
         "turnos": banco.obter_turnos(setor),
@@ -159,6 +163,15 @@ def _aplicar_campos(banco, corpo, setor):
         except (TypeError, ValueError):
             taxa = 0
         banco.salvar_maquina(setor, numero, nome, max(0.0, min(taxa, 100000.0)))
+    # 2.0.0-alfa.3: maquinas removidas do setor (validadas antes, em
+    # setores.validar_remocao_maquinas)
+    for n in corpo.get("removerMaquinas") or []:
+        try:
+            numero = int(n)
+        except (TypeError, ValueError):
+            continue
+        if 1 <= numero <= 64:
+            banco.remover_maquina(setor, numero)
 
     if "metaHorasDia" in corpo:
         try:
@@ -277,8 +290,11 @@ def itens_atuais(banco, setor=None):
     itens = {}
     slugs = [s["setor"] for s in banco.listar_setores()]
     for slug in slugs:
-        for n, m in banco.obter_maquinas(slug).items():
-            itens[chave_do_setor(slug, f"maquina:{n}")] = {"nome": m["nome"], "metrosPorMin": m["metrosPorMin"]}
+        for n, m in banco.obter_maquinas(slug, incluir_removidas=True).items():
+            valor = {"nome": m["nome"], "metrosPorMin": m["metrosPorMin"]}
+            if m.get("ativa") is False:
+                valor["ativa"] = False  # 2.0.0-alfa.3: a remocao tambem sincroniza
+            itens[chave_do_setor(slug, f"maquina:{n}")] = valor
         meta = banco.obter_meta_pct_dia(slug)
         if meta is not None:
             itens[chave_do_setor(slug, "meta_pct")] = meta
@@ -321,7 +337,8 @@ def gravar_item(banco, setor, chave, valor):
             taxa = max(0.0, min(float(valor.get("metrosPorMin", 0)), 100000.0))
         except (TypeError, ValueError):
             taxa = 0.0
-        banco.salvar_maquina(setor, n, str(valor.get("nome", "")).strip()[:40] or f"Máquina {n}", taxa)
+        banco.salvar_maquina(setor, n, str(valor.get("nome", "")).strip()[:40] or f"Máquina {n}", taxa,
+                             ativa=valor.get("ativa", True) is not False)
     elif chave == "meta_pct":
         meta = float(valor)
         if 0 < meta <= 100:
@@ -351,6 +368,8 @@ def resumo_item(chave, valor):
     chave = separar_chave(chave)[1] or chave
     try:
         if chave.startswith("maquina:"):
+            if valor.get("ativa") is False:
+                return f"{valor['nome']} · removida do setor"
             return f"{valor['nome']} · {round(float(valor['metrosPorMin']) * 60, 1):g} m/h"
         if chave == "meta_pct":
             return f"{float(valor):g}%"
@@ -1194,6 +1213,16 @@ class EnviadorConfig:
         self._atualizar(ultimo_envio=_agora_iso(), erro="", modo="duas-maos")
         return True
 
+    def _vps_ignorou_remocao(self, chave, remoto):
+        """2.0.0-alfa.3: maquina removida aqui ("ativa": false) e a VPS devolve
+        a mesma maquina SEM o campo "ativa" - e uma VPS anterior a alfa.3, que
+        grava a maquina e descarta a remocao. A remocao daqui vale: o item
+        continua pendente (reenviado ate a VPS ser atualizada)."""
+        if not (separar_chave(chave)[1] or "").startswith("maquina:") or not isinstance(remoto, dict) or "ativa" in remoto:
+            return False
+        local = ler_item(self.banco, self.setor, chave)
+        return isinstance(local, dict) and local.get("ativa") is False
+
     @_em_ordem
     def _aplicar_resposta(self, url, enviados, resposta):
         itens = resposta.get("itens") or {}
@@ -1202,6 +1231,10 @@ class EnviadorConfig:
         for chave in aceitos:  # confirmado pela VPS (se nao mudou de novo aqui durante o envio)
             r = itens.get(chave)
             if not r:
+                continue
+            if self._vps_ignorou_remocao(chave, r.get("valor")):
+                local = self.banco.obter_rev(chave) or {}
+                self.banco.marcar_rev(chave, r["rev"], local.get("editado_em", _agora_utc()), "notebook", "notebook", True)
                 continue
             if _igual(ler_item(self.banco, self.setor, chave), enviados.get(chave, {}).get("valor")):
                 if chave == "setores" and r.get("valor") is not None and not _igual(r["valor"], enviados[chave]["valor"]):
@@ -1220,6 +1253,9 @@ class EnviadorConfig:
             local = self.banco.obter_rev(chave)
             if local and local["pendente"] and chave not in rejeitados:
                 continue  # alterado aqui de novo: decide na proxima rodada
+            if self._vps_ignorou_remocao(chave, r["valor"]):
+                self.banco.marcar_rev(chave, r["rev"], (local or {}).get("editado_em") or _agora_utc(), "notebook", "notebook", True)
+                continue
             if not _igual(ler_item(self.banco, self.setor, chave), r["valor"]):
                 gravar_item(self.banco, self.setor, chave, r["valor"])
                 quem = "nuvem" if r.get("origem") == "nuvem" else r.get("origem", "")
@@ -1232,6 +1268,8 @@ class EnviadorConfig:
                 if chave == "setores" and self._setores_divergem(r["valor"], r["rev"]):
                     continue
             self.banco.marcar_rev(chave, r["rev"], r["editado_em"], r.get("origem", ""), r.get("autor", ""), False)
+        self.banco.salvar_segredo(SEGREDO_SYNC_CONFIG, json.dumps({"url": url, "rev": int(resposta.get("rev_atual", 0))}))
+        self.banco.salvar_segredo(SEGREDO_AUDITORIA_NUVEM, json.dumps(resposta.get("auditoria") or [], ensure_ascii=False))
 
     def _setores_divergem(self, recebido, rev):
         """Depois de aplicar o cadastro de setores vindo da VPS: se aqui ficou
@@ -1245,8 +1283,6 @@ class EnviadorConfig:
         self.banco.registrar_alteracao(agora, "notebook", "notebook", "setores",
                                        "Setores: mantido aqui um setor com dados que faltava na lista da nuvem")
         return True
-        self.banco.salvar_segredo(SEGREDO_SYNC_CONFIG, json.dumps({"url": url, "rev": int(resposta.get("rev_atual", 0))}))
-        self.banco.salvar_segredo(SEGREDO_AUDITORIA_NUVEM, json.dumps(resposta.get("auditoria") or [], ensure_ascii=False))
 
     def avisos(self):
         return _segredo_json(self.banco, SEGREDO_AVISOS_SYNC).get("lista", [])

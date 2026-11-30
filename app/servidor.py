@@ -44,7 +44,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from caminhos import dir_backup, dir_base_bundle, dir_dados_usuario
 
-APP_VERSAO = "2.0.0-alfa.2"
+APP_VERSAO = "2.0.0-alfa.3"
 MODO_NUVEM = os.environ.get("PAINEL_MODO", "").strip().lower() == "nuvem"
 # porta padrao da web: http://painel.local (sem ":porta"); na VPS fica atras do Caddy
 PORTA_SERVIDOR = int(os.environ.get("PAINEL_PORTA") or (8080 if MODO_NUVEM else 80))
@@ -1088,6 +1088,12 @@ class Handler(BaseHTTPRequestHandler):
             self._responder_json({"ok": False, "erro": "Setor não encontrado."}, status=404)
             return
         corpo["setor"] = setor
+        if "removerMaquinas" in corpo:  # 2.0.0-alfa.3: tirar maquinas do setor (historico fica guardado)
+            try:
+                corpo["removerMaquinas"] = cadastro_setores.validar_remocao_maquinas(banco, setor, corpo["removerMaquinas"])
+            except cadastro_setores.ErroSetor as erro:
+                self._responder_json({"ok": False, "erro": str(erro)}, status=400)
+                return
         origem, autor = self._origem_autor()
         senhas = {papel: corpo[campo] for campo, papel in (("senhaRemota", "leitura"), ("senhaEdicao", "edicao"))
                   if campo in corpo}
@@ -1122,8 +1128,11 @@ class Handler(BaseHTTPRequestHandler):
         nuvem.aplicar_config(banco, corpo, SETOR_PADRAO, origem=origem, autor=autor)
         if enviador_nuvem is not None:  # chega a VPS sem esperar a proxima troca
             threading.Thread(target=enviador_nuvem.enviar_agora, daemon=True).start()
-        self._responder_json({"ok": True, "acessoRemoto": nuvem.status_senha_remota(banco),
-                              "configRev": nuvem.versao_config()}, cabecalhos=cabecalhos)
+        resposta = {"ok": True, "acessoRemoto": nuvem.status_senha_remota(banco), "configRev": nuvem.versao_config()}
+        if "removerMaquinas" in corpo:  # 2.0.0-alfa.3: o painel so mostra "removida" com esta confirmacao
+            ativas = banco.obter_maquinas(setor)
+            resposta["maquinasRemovidas"] = [n for n in corpo["removerMaquinas"] if str(n) not in ativas]
+        self._responder_json(resposta, cabecalhos=cabecalhos)
 
     def _salvar_conexao(self):
         """Troca a origem dos dados (Wi-Fi do ESP32 ou cabo USB) pelo

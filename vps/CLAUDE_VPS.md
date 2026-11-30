@@ -113,7 +113,7 @@ abrir por `http://` (200). Recarregar: `/usr/local/lsws/bin/lswsctrl restart`
 
 **2.0 alfa (`2.0.0-alfa.N`, o `APP_VERSAO` da `main`) — deploy de TESTE,
 só com o pedido explícito do usuário** (seguinte à 1.7.5; fase 1 da 2.0
-fechada e a fase 2 em andamento; hoje `2.0.0-alfa.2`):
+fechada e a fase 2 em andamento; hoje `2.0.0-alfa.3`):
 - **Ordem: VPS primeiro**, depois o `.exe` do notebook. A VPS 2.0 funciona
   com o notebook 1.7.5 (testado: `TesteCompatibilidadeNotebook175`) e com o
   ESP32 3.2 enviando direto, como hoje.
@@ -122,7 +122,8 @@ fechada e a fase 2 em andamento; hoje `2.0.0-alfa.2`):
   (calculado dos ciclos existentes na primeira partida — com ~10 mil ciclos,
   menos de 1 s), `dispositivos` e `dispositivo_atribuicoes` (o ESP32 das
   Enfestadeiras se registra sozinho no primeiro envio), e os índices
-  `idx_ciclos_setor_gravado` e `idx_atribuicoes_disp`. Nada é apagado nem
+  `idx_ciclos_setor_gravado` e `idx_atribuicoes_disp`, e (alfa.3) a coluna
+  `maquinas.ativa` (máquina removida do setor fica com 0). Nada é apagado nem
   reescrito. **Antes do deploy, faça uma cópia do banco** (o backup diário
   já existe, mas esta é a primeira subida de versão grande):
   `sudo -u painel sqlite3 /var/lib/painel-nuvem/painel.db ".backup /var/lib/painel-nuvem/backup-antes-2.0.db"`
@@ -132,7 +133,7 @@ fechada e a fase 2 em andamento; hoje `2.0.0-alfa.2`):
   VPS: os coletores só falam com o servidor local) e `painel/js/setores.js` (o
   `vps/instalar.sh` copia as pastas inteiras).
 - No passo 3, o `ping` responde
-  `{"ok": true, "versao": "2.0.0", "versaoCompleta": "2.0.0-alfa.2"}` (o
+  `{"ok": true, "versao": "2.0.0", "versaoCompleta": "2.0.0-alfa.3"}` (o
   "versao" só com números, porque o notebook 1.7.x lê assim). Conferir também:
   ```bash
   sudo python3 -c "import sqlite3; c=sqlite3.connect('file:/var/lib/painel-nuvem/painel.db?mode=ro', uri=True); print('setores:', c.execute('select setor, nome, ativo from setores').fetchall()); print('resumo_dia:', c.execute('select count(*), coalesce(sum(ciclos),0) from resumo_dia').fetchone(), 'ciclos:', c.execute('select count(*) from ciclos').fetchone()[0])"

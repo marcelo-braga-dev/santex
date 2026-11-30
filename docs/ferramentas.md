@@ -189,6 +189,8 @@ Enfestadeiras se registra sozinho, já ativo, reconhecido pela série (a
 parte do MAC no id já mudou entre versões do firmware). `alertas()`
 calcula: repetidor fora, sem sinal, sinal fraco, memória do coletor
 enchendo, relógio inválido, reinícios demais, aparelho novo.
+Comandos para o Coletor Individual (`identificar`, `reiniciar`): ficam na
+memória e vão na resposta do próximo envio do aparelho (expiram em 2 min).
 
 ## `receptor_push.py` (2.0)
 
@@ -201,6 +203,26 @@ Não adotado → nada gravado (`ack_ate: 0`); adotado → grava com o setor e a
 máquina do cadastro e confirma (`ack_ate`) depois de gravar. Reenvio não
 duplica. A mestra vem do `app/segredos_app.json` (ou da variável de
 ambiente `COLETOR_CHAVE_MESTRA`, usada nos testes); sem ela, 503.
+
+## `provisionar_coletor.py` (2.0)
+
+Prepara um **Coletor Individual** (firmware 4.0 já gravado) pela USB, a
+115200: grava a rede Wi-Fi dedicada, o endereço do servidor local, a
+**chave própria do aparelho** (`HMAC(COLETOR_CHAVE_MESTRA, id)` — a mestra
+nunca vai para ele e a chave nunca aparece na tela), a senha da rede de
+socorro (`AP_SENHA`) e a hora; confere o `STATUS`, reinicia o aparelho e
+imprime a etiqueta `CI-xxxxxx`. Registro em
+`distribuir/coletores_provisionados.csv` (sem chave nem senha).
+
+```
+python ferramentas/provisionar_coletor.py --listar           # portas USB
+python ferramentas/provisionar_coletor.py --porta COM5 --ssid PRODUCAO-COLETORES
+```
+
+A rede pode ficar no `.env` (`COLETOR_WIFI_SSID`, `COLETOR_WIFI_SENHA`,
+`COLETOR_SERVIDOR`, padrão `http://10.20.0.1`); sem senha, ela é perguntada.
+Depois: instalar na máquina e **adotar** em Configurações → Máquinas →
+Coletores.
 
 ## `simulador_coletores.py` (2.0)
 

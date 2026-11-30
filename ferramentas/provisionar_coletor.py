@@ -1,0 +1,227 @@
+"""
+Provisionamento do COLETOR INDIVIDUAL (firmware 4.0, sistema 2.0) pela USB.
+
+Com o ESP32 ligado no cabo USB (firmware 4.0 ja gravado), grava nele:
+  - a rede Wi-Fi dedicada (SSID e senha);
+  - o endereco do servidor local (mini-PC), ex.: http://10.20.0.1;
+  - a CHAVE PROPRIA do aparelho = HMAC-SHA256(COLETOR_CHAVE_MESTRA, id) -
+    a mestra fica so no servidor (.env -> app/segredos_app.json) e nunca vai
+    para o aparelho; a chave nunca e mostrada na tela;
+  - a senha da rede de socorro (AP_SENHA do .env);
+  - a hora (acerta o RTC).
+No fim confere o STATUS do aparelho e imprime a etiqueta (CI-xxxxxx) para
+colar no aparelho e na maquina. Depois disso, e so instalar na maquina: o
+aparelho aparece como "Novo" em Configuracoes -> Maquinas -> Coletores e
+e adotado numa maquina pelo painel.
+
+Uso:
+    python ferramentas/provisionar_coletor.py                       # porta detectada, rede do .env
+    python ferramentas/provisionar_coletor.py --porta COM5 --ssid PRODUCAO-COLETORES
+    python ferramentas/provisionar_coletor.py --listar              # portas USB
+
+A rede dedicada pode ficar no .env (COLETOR_WIFI_SSID, COLETOR_WIFI_SENHA,
+COLETOR_SERVIDOR); o que vier na linha de comando tem prioridade. Sem senha
+em lugar nenhum, ela e perguntada (sem aparecer na tela).
+
+Registro dos aparelhos provisionados (sem chave nem senha):
+distribuir/coletores_provisionados.csv (fora do git).
+"""
+
+import argparse
+import calendar
+import csv
+import getpass
+import json
+import os
+import sys
+import time
+from datetime import datetime
+
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(RAIZ, "ferramentas"))
+
+import dispositivos  # noqa: E402
+import receptor_push  # noqa: E402
+
+BAUD = 115200
+SERVIDOR_PADRAO = "http://10.20.0.1"
+ARQUIVO_REGISTRO = os.path.join(RAIZ, "distribuir", "coletores_provisionados.csv")
+
+
+class ErroProvisionamento(Exception):
+    pass
+
+
+def ler_env(caminho=os.path.join(RAIZ, ".env")):
+    """Chave=valor do .env (sem interpretar nada alem disso)."""
+    valores = {}
+    try:
+        with open(caminho, "r", encoding="utf-8") as arquivo:
+            for linha in arquivo:
+                linha = linha.strip()
+                if linha and not linha.startswith("#") and "=" in linha:
+                    k, v = linha.split("=", 1)
+                    valores[k.strip()] = v.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return valores
+
+
+def senha_ap():
+    try:
+        with open(receptor_push.ARQUIVO_CHAVE_APP, "r", encoding="utf-8") as arquivo:
+            return str(json.load(arquivo).get("ap_senha", "")).strip()
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def hora_local_epoch():
+    """A hora LOCAL como epoch "sem fuso" - o formato do RTC (igual ao 3.x)."""
+    return calendar.timegm(datetime.now().timetuple())
+
+
+class Aparelho:
+    """Conversa linha a linha com o firmware 4.0 (comandos da Serial)."""
+
+    def __init__(self, porta, log=print):
+        self.porta = porta  # algo com write(bytes), readline() -> bytes, reset_input_buffer()
+        self.log = log
+
+    def _enviar(self, comando):
+        self.porta.write((comando + "\n").encode("utf-8"))
+
+    def _esperar(self, prefixos, timeout=5.0):
+        fim = time.monotonic() + timeout
+        while time.monotonic() < fim:
+            linha = self.porta.readline().decode("utf-8", errors="replace").strip()
+            if not linha:
+                continue
+            for p in prefixos:
+                if linha.startswith(p):
+                    return linha
+        return None
+
+    def comando(self, comando, nome=None, timeout=5.0):
+        """Envia e exige "OK <nome>"."""
+        nome = nome or comando.split(" ", 1)[0].upper()
+        self._enviar(comando)
+        linha = self._esperar((f"OK {nome}", f"ERRO {nome}", "ERRO comando"), timeout)
+        if not linha or not linha.startswith("OK"):
+            raise ErroProvisionamento(f"o aparelho recusou {nome}" + (f" ({linha})" if linha else " (sem resposta)"))
+
+    def identificar(self, tentativas=10):
+        """O id do aparelho ("esp-<MAC>"). Repete o pedido: o ESP32 pode estar
+        reiniciando (abrir a porta USB costuma reiniciar a placa)."""
+        for _ in range(tentativas):
+            self._enviar("ID")
+            linha = self._esperar(("ID ",), timeout=1.5)
+            if linha:
+                dispositivo = dispositivos.normalizar_id(linha[3:].strip())
+                if dispositivo and dispositivo.startswith("esp-"):
+                    return dispositivo
+                raise ErroProvisionamento(f"resposta inesperada ao ID: {linha} (é um Coletor Individual com o firmware 4.0?)")
+        raise ErroProvisionamento("o aparelho não respondeu ao ID (firmware 4.0 gravado? porta certa? 115200?)")
+
+    def status(self):
+        self._enviar("STATUS")
+        linha = self._esperar(("STATUS ",), timeout=5)
+        if not linha:
+            raise ErroProvisionamento("o aparelho não respondeu ao STATUS")
+        try:
+            return json.loads(linha[7:])
+        except ValueError:
+            raise ErroProvisionamento("STATUS ilegível") from None
+
+
+def provisionar(aparelho, mestra, ssid, senha, servidor, ap_senha="", hora=None, reiniciar=True):
+    """Provisiona e confere. Devolve o STATUS final (dict). Nunca registra a
+    chave nem as senhas no log."""
+    if not mestra:
+        raise ErroProvisionamento("falta a COLETOR_CHAVE_MESTRA (rode python ferramentas/gerar_segredos.py)")
+    if not ssid or len(ssid) > 32:
+        raise ErroProvisionamento("rede Wi-Fi (SSID) vazia ou com mais de 32 caracteres")
+    if len(senha or "") > 63 or (senha and len(senha) < 8):
+        raise ErroProvisionamento("senha da rede Wi-Fi: de 8 a 63 caracteres (WPA2)")
+    servidor = (servidor or "").strip().rstrip("/")
+    if not servidor.startswith("http://"):
+        raise ErroProvisionamento("servidor precisa começar com http:// (ex.: http://10.20.0.1)")
+    dispositivo = aparelho.identificar()
+    aparelho.log(f"Aparelho: {dispositivo}")
+    chave = receptor_push.chave_do_aparelho(mestra, dispositivo)
+    aparelho.comando(f"SSID {ssid}")
+    aparelho.comando(f"SENHA {senha or ''}", "SENHA")  # vazia = rede aberta
+    aparelho.comando(f"SERVIDOR {servidor}")
+    aparelho.comando(f"CHAVE {chave}")
+    if ap_senha and len(ap_senha) >= 8:
+        aparelho.comando(f"APSENHA {ap_senha}")
+    aparelho.comando(f"HORA {hora if hora is not None else hora_local_epoch()}")
+    st = aparelho.status()
+    if st.get("dispositivo") != dispositivo or not st.get("provisionado") or st.get("ssid") != ssid or st.get("servidor") != servidor:
+        raise ErroProvisionamento("o STATUS do aparelho não confere com o que foi gravado")
+    if reiniciar:
+        aparelho.comando("REINICIAR")
+    return st
+
+
+def registrar(st, ssid, servidor, caminho=ARQUIVO_REGISTRO):
+    """Uma linha por aparelho provisionado (sem chave nem senha)."""
+    os.makedirs(os.path.dirname(caminho), exist_ok=True)
+    novo = not os.path.exists(caminho)
+    with open(caminho, "a", newline="", encoding="utf-8") as arquivo:
+        w = csv.writer(arquivo)
+        if novo:
+            w.writerow(["provisionado_em", "etiqueta", "dispositivo", "firmware", "rede", "servidor"])
+        w.writerow([datetime.now().isoformat(timespec="seconds"), st.get("etiqueta", ""), st.get("dispositivo", ""),
+                    st.get("firmware", ""), ssid, servidor])
+
+
+def _porta_unica():
+    import serial.tools.list_ports
+    portas = list(serial.tools.list_ports.comports())
+    if len(portas) == 1:
+        return portas[0].device
+    lista = ", ".join(f"{p.device} ({p.description})" for p in portas) or "nenhuma"
+    raise ErroProvisionamento(f"escolha a porta com --porta (encontradas: {lista})")
+
+
+def main(argv=None):
+    env = ler_env()
+    ap = argparse.ArgumentParser(description="Provisiona um Coletor Individual (firmware 4.0) pela USB.")
+    ap.add_argument("--porta", help="porta USB (ex.: COM5); sem ela, usa a única encontrada")
+    ap.add_argument("--ssid", default=env.get("COLETOR_WIFI_SSID", ""), help="rede Wi-Fi dedicada")
+    ap.add_argument("--servidor", default=env.get("COLETOR_SERVIDOR", SERVIDOR_PADRAO), help="servidor local (http://...)")
+    ap.add_argument("--sem-reiniciar", action="store_true", help="não reinicia o aparelho no fim")
+    ap.add_argument("--listar", action="store_true", help="só lista as portas USB")
+    args = ap.parse_args(argv)
+
+    if args.listar:
+        import serial.tools.list_ports
+        for p in serial.tools.list_ports.comports():
+            print(f"{p.device}\t{p.description}")
+        return 0
+    try:
+        ssid = args.ssid or input("Rede Wi-Fi dedicada (SSID): ").strip()
+        senha = env.get("COLETOR_WIFI_SENHA") or getpass.getpass("Senha da rede dedicada (não aparece): ")
+        porta = args.porta or _porta_unica()
+        import serial
+        with serial.Serial(porta, BAUD, timeout=0.5) as ser:
+            print(f"Porta {porta} aberta - aguardando o aparelho...")
+            time.sleep(2.0)  # abrir a porta reinicia a maioria das placas
+            ser.reset_input_buffer()
+            st = provisionar(Aparelho(ser), receptor_push.chave_mestra(), ssid, senha, args.servidor,
+                             ap_senha=senha_ap(), reiniciar=not args.sem_reiniciar)
+    except ErroProvisionamento as erro:
+        print(f"ERRO: {erro}")
+        return 1
+    registrar(st, ssid, args.servidor)
+    print()
+    print("Provisionado com sucesso.")
+    print(f"  Etiqueta : {st.get('etiqueta')}   (cole no aparelho e na máquina)")
+    print(f"  Aparelho : {st.get('dispositivo')}  · firmware {st.get('firmware')}")
+    print(f"  Rede     : {ssid}  ->  servidor {args.servidor}")
+    print("Próximo passo: instalar na máquina e adotar em Configurações → Máquinas → Coletores.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -255,10 +255,33 @@ não conhece, então o app antigo continua funcionando com o firmware novo.
 Gravação: Arduino IDE, placa **ESP32 Dev Module**, esquema de partição padrão (o firmware usa
 ~84% da área de programa). A versão anterior fica em `firmware/_backup/controle_producao_horimetro_v1.ino`.
 
-## Firmware 4.0 (versão 2.0 do sistema — em desenvolvimento)
+## Firmware 4.0 — Coletor Individual (versão 2.0 do sistema — alfa)
 
-O firmware em produção continua o **3.2** (Enfestadeiras, 4 máquinas, sem
-mudança). O **4.0** é o do coletor de **uma máquina** (fase 3 do
+**Nomes**: *Coletor Central* = um ESP32 com várias máquinas ligadas por fio
+(firmware 3.2, Enfestadeiras); *Coletor Individual* = um ESP32 em cada
+máquina (firmware 4.0).
+
+Código: **`firmware/coletor_individual/coletor_individual.ino`**
+(`4.0.0-alfa.1`, sketch separado — o 3.2 não muda). Compila no núcleo
+3.3.12 (`arduino-cli compile --fqbn esp32:esp32:esp32 firmware/coletor_individual`,
+80% da flash). **Ainda sem teste em bancada.**
+
+| Item | Como é |
+|---|---|
+| Entrada | GPIO 16, `INPUT_PULLUP`, fecha para GND = ligada; debounce 1 s (o servidor pode mudar: `debounce_ms`) |
+| Relógio | DS3231 (SDA 21 / SCL 22); hora local como no 3.x; o servidor acerta a cada envio se passar de 3 s |
+| Flash | 20 mil ciclos circulares (formato do 3.x); apaga só até o `ack_ate` |
+| Envio | tarefa própria no núcleo 0: batimento a cada `intervalo_s` (10 s) e na hora em que o estado muda (atraso aleatório até 2 s); falha → espera 2 s → 60 s |
+| Wi-Fi | entra no AP de **melhor sinal** da rede dedicada; troca com sinal < −75 dBm por 2 min ou 3 envios falhos |
+| Rede de socorro | `COLETOR-xxxxxx` em `192.168.4.1`: botão BOOT por 5 s, 10 min sem a rede ou sem configuração; desliga em 15 min sem ninguém. Página com a situação e, só por ela, a configuração da rede e do servidor |
+| LED (GPIO 2) | aceso = máquina ligada; piscando rápido = comando "identificar" (30 s) |
+| Serial 115200 | `ID`, `STATUS`, `SSID`, `SENHA`, `SERVIDOR`, `CHAVE`, `APSENHA`, `HORA`, `REINICIAR`, `AP`, `SIM 1/0/-` (bancada) — usados pelo `ferramentas/provisionar_coletor.py` |
+
+Passo a passo de um coletor novo: gravar o firmware (USB, uma vez) →
+`python ferramentas/provisionar_coletor.py` → instalar na máquina → adotar
+em Configurações → Máquinas → Coletores.
+
+O **4.0** é o do coletor de **uma máquina** (fase 3 do
 [plano da 2.0](plano-2.0.md), seções 7 e 8). O lado do servidor já está
 pronto e testado pelo simulador (`ferramentas/simulador_coletores.py`),
 então o firmware precisa seguir este contrato:

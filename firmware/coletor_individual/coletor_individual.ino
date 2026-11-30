@@ -1,0 +1,1289 @@
+// =====================================================================
+// COLETOR INDIVIDUAL - firmware 4.0 (sistema 2.0)
+// Um ESP32 por maquina: le 1 contato de rele, guarda cada ciclo na flash
+// (com data/hora do RTC) e ENVIA ao servidor local (mini-PC) pela rede
+// Wi-Fi dedicada - POST /api/v2/coletor, assinado com a chave propria do
+// aparelho (HMAC-SHA256). Quem diz qual maquina e qual e o SERVIDOR (o
+// aparelho e "adotado" pelo painel); o firmware e o mesmo para todos.
+//
+// O "Coletor Central" (4 maquinas num ESP32, Enfestadeiras) continua com o
+// firmware 3.2 em firmware/controle_producao_horimetro/ - nada muda nele.
+//
+// Contrato com o servidor: docs/firmware.md, secao "Firmware 4.0", e
+// docs/plano-2.0.md secoes 7 e 8. Resumo:
+//   - corpo {"v":2,"dispositivo":"esp-<MAC>","perfil":"unitario",...};
+//   - X-Ts (epoch UTC) + X-Assinatura = HMAC(chave, X-Ts + "." + corpo);
+//   - 200 adotado -> apaga da flash so ate "ack_ate"; nao adotado -> guarda
+//     tudo; 401 "relogio" -> acerta a hora com a do servidor e reenvia;
+//     falhas -> espera dobrando (2 s -> 60 s) com atraso aleatorio.
+//
+// Ligacao (docs/firmware.md):
+//   GPIO 16  contato do rele da maquina (INPUT_PULLUP, fecha p/ GND = ligada)
+//            - na instalacao definitiva: optoacoplador ou pull-up 4,7k + 100nF
+//   GPIO 21/22  RTC DS3231 (SDA/SCL), alimentado em 3,3 V
+//   GPIO 2   LED: aceso = maquina ligada; piscando rapido = "identificar"
+//   GPIO 0   botao BOOT: segurar 5 s liga a rede de socorro (COLETOR-xxxxxx)
+//
+// Provisionamento (ferramentas/provisionar_coletor.py, pela USB a 115200):
+//   ID | STATUS | SSID <rede> | SENHA <senha> | SERVIDOR <http://ip[:porta]>
+//   CHAVE <64 hex> | APSENHA <senha> | HORA <epoch local> | REINICIAR
+//   SIM 1 | SIM 0 | SIM -   (bancada: simula a maquina ligada/desligada/real)
+//
+// Sem watchdog customizado, de proposito (instavel no nucleo 3.3.12 - ver
+// docs/firmware.md "Watchdog: removido de proposito").
+// =====================================================================
+
+#include <Preferences.h>
+#include <Wire.h>
+#include <LittleFS.h>
+#include <WiFi.h>
+#include <WebServer.h>
+#include <HTTPClient.h>
+#include <esp_system.h>
+#include <esp_timer.h>
+#include <time.h>
+#include <sys/time.h>
+#include "mbedtls/md.h"
+
+const char *FIRMWARE_VERSAO = "4.0.0-alfa.1";
+
+// ---- pinos ----
+const uint8_t PINO_ENTRADA = 16;
+const uint8_t PINO_LED = 2;
+const uint8_t PINO_BOTAO = 0;
+const uint8_t PINO_SDA = 21;
+const uint8_t PINO_SCL = 22;
+const uint8_t ENDERECO_RTC = 0x68;
+
+// ---- tempos e limites ----
+const long FUSO_HORARIO_S = -3L * 3600L;  // horario de Brasilia: o RTC guarda a hora LOCAL (como no 3.x)
+const unsigned long INTERVALO_SALVAMENTO_MS = 30000UL;  // progresso do ciclo na NVS (maquina ligada)
+const unsigned long INTERVALO_RESYNC_RTC_MS = 600000UL;
+const uint32_t LIMITE_QUEDA_CONTINUA_S = 600;
+const float DURACAO_MINIMA_VALIDA_S = 0.5;
+const uint32_t CAPACIDADE_REGISTROS = 20000;  // 20000 x 24 bytes = 480 KB
+const char *ARQUIVO_CICLOS = "/ciclos.bin";
+const uint32_t MAX_CICLOS_POR_ENVIO = 50;
+const unsigned long ESPERA_MIN_MS = 2000UL;
+const unsigned long ESPERA_MAX_MS = 60000UL;
+const unsigned long TENTAR_WIFI_MS = 15000UL;
+const unsigned long AP_SEM_REDE_MS = 10UL * 60UL * 1000UL;  // 10 min sem a rede dedicada -> rede de socorro
+const unsigned long AP_DURACAO_MS = 15UL * 60UL * 1000UL;   // a rede de socorro desliga sozinha (sem ninguem nela)
+const unsigned long BOTAO_AP_MS = 5000UL;
+const int RSSI_TROCAR_AP = -75;
+const unsigned long RSSI_FRACO_POR_MS = 120000UL;
+const unsigned long IDENTIFICAR_MS = 30000UL;
+const uint32_t HEAP_MINIMO_SEGURO = 16000;
+const uint8_t MAX_BOOTS_GUARDADOS = 8;
+
+// ---- flags do ciclo (mesmo formato do 3.x) ----
+const uint8_t FLAG_CURTO = 0x01;
+const uint8_t FLAG_SIMULADO = 0x02;
+const uint8_t FLAG_RECUPERADO = 0x04;
+const uint8_t FLAG_SEM_HORA = 0x08;
+const uint8_t FLAG_HORA_RELATIVA = 0x10;  // sem hora ainda: inicioEpoch = segundos desde o boot, reservado = boot
+
+struct RegistroCiclo {
+  uint32_t id;
+  uint32_t ciclo;
+  uint32_t inicioEpoch;
+  uint32_t fimEpoch;
+  uint32_t duracaoDecimos;
+  uint8_t maquina;  // sempre 1 (o servidor diz qual maquina e)
+  uint8_t flags;
+  uint16_t reservado;
+};
+
+struct EstadoPersistido {
+  uint32_t contadorCiclos;
+  uint32_t totalSegundosLigado;
+  uint32_t cicloAtualSegundos;
+  uint32_t estadoLigado;
+  uint32_t inicioEpoch;
+};
+
+struct DataHora {
+  uint16_t ano;
+  uint8_t mes, dia, hora, minuto, segundo;
+};
+
+Preferences prefs;
+WebServer servidorWeb(80);
+SemaphoreHandle_t mutexFlash = nullptr;
+TaskHandle_t tarefaRedeHandle = nullptr;
+
+// ---- configuracao (NVS, gravada no provisionamento) ----
+String cfgSsid, cfgSenha, cfgServidor, cfgChave, cfgApSenha;
+volatile uint16_t cfgIntervaloS = 10;
+volatile uint16_t cfgDebounceMs = 1000;
+
+// ---- identidade ----
+String idDispositivo;  // "esp-<MAC 12 hex>"
+String etiqueta;       // "CI-<6 ultimos do MAC>"
+uint32_t contagemBoots = 0;
+esp_reset_reason_t motivoReset;
+
+// ---- maquina ----
+bool ligada = false;
+bool leituraEstavel = false;
+unsigned long instanteMudanca = 0;
+unsigned long instanteInicioCiclo = 0;
+uint32_t inicioEpochCiclo = 0;
+unsigned long instanteEstado = 0;
+uint32_t contadorCiclos = 0;
+uint32_t totalSegundosLigado = 0;
+unsigned long ultimoSalvamentoMs = 0;
+int8_t simulacao = -1;  // -1 = contato real; 0/1 = simulado (bancada)
+
+// ---- relogio ----
+bool rtcPresente = false;
+volatile bool horaValida = false;
+uint32_t epochBase = 0;
+unsigned long millisBase = 0;
+unsigned long ultimoResyncRtcMs = 0;
+volatile uint32_t ciclosSemHoraNesteBoot = 0;
+
+// ---- armazenamento ----
+bool armazenamentoOk = false;
+volatile uint32_t ultimoIdCiclo = 0;
+volatile uint32_t apagadoAte = 0;  // ja confirmado pelo servidor (ack) e liberado
+
+// ---- rede e envio (escritos pela tarefa de rede) ----
+volatile bool wifiOk = false;
+volatile bool apAtivo = false;
+volatile bool pedidoAp = false;
+volatile uint32_t quedasWifi = 0;
+volatile int8_t adotado = -1;  // -1 = ainda sem resposta; 0 = nao adotado; 1 = adotado
+volatile unsigned long ultimoEnvioOkMs = 0;
+volatile uint32_t enviosOk = 0;
+volatile uint32_t enviosFalhos = 0;
+volatile unsigned long identificarAte = 0;
+volatile unsigned long reiniciarEmMs = 0;
+char erroEnvio[96] = "";
+uint32_t seqEnvio = 0;
+uint8_t resets1h = 0;
+
+// =====================================================================
+// Relogio (DS3231). "epoch" = segundos desde 1970 na hora LOCAL (sem fuso),
+// como no firmware 3.x. Para o servidor (X-Ts, "hora") vai em UTC.
+// =====================================================================
+uint8_t bcdParaDec(uint8_t v) { return (v >> 4) * 10 + (v & 0x0F); }
+uint8_t decParaBcd(uint8_t v) { return ((v / 10) << 4) | (v % 10); }
+
+uint32_t paraEpoch(const DataHora &d) {
+  int32_t ano = d.ano - (d.mes <= 2 ? 1 : 0);
+  int32_t era = ano / 400;
+  uint32_t anoDaEra = ano - era * 400;
+  uint32_t mesAjustado = d.mes > 2 ? d.mes - 3 : d.mes + 9;
+  uint32_t diaDoAno = (153 * mesAjustado + 2) / 5 + d.dia - 1;
+  uint32_t diaDaEra = anoDaEra * 365 + anoDaEra / 4 - anoDaEra / 100 + diaDoAno;
+  uint32_t dias = era * 146097 + diaDaEra - 719468;
+  return dias * 86400UL + d.hora * 3600UL + d.minuto * 60UL + d.segundo;
+}
+
+DataHora deEpoch(uint32_t t) {
+  uint32_t z = t / 86400 + 719468;
+  uint32_t segDoDia = t % 86400;
+  uint32_t era = z / 146097;
+  uint32_t diaDaEra = z - era * 146097;
+  uint32_t anoDaEra = (diaDaEra - diaDaEra / 1460 + diaDaEra / 36524 - diaDaEra / 146096) / 365;
+  uint32_t diaDoAno = diaDaEra - (365 * anoDaEra + anoDaEra / 4 - anoDaEra / 100);
+  uint32_t mp = (5 * diaDoAno + 2) / 153;
+  DataHora d;
+  d.dia = diaDoAno - (153 * mp + 2) / 5 + 1;
+  d.mes = mp < 10 ? mp + 3 : mp - 9;
+  d.ano = anoDaEra + era * 400 + (d.mes <= 2 ? 1 : 0);
+  d.hora = segDoDia / 3600;
+  d.minuto = (segDoDia / 60) % 60;
+  d.segundo = segDoDia % 60;
+  return d;
+}
+
+// "AAAA-MM-DD HH:MM:SS" (dest com 20 bytes); 0 = "?"
+void formatarEpoch(uint32_t t, char *dest) {
+  if (t == 0) {
+    strcpy(dest, "?");
+    return;
+  }
+  DataHora d = deEpoch(t);
+  snprintf(dest, 20, "%04u-%02u-%02u %02u:%02u:%02u", (unsigned)d.ano, (unsigned)d.mes, (unsigned)d.dia,
+           (unsigned)d.hora, (unsigned)d.minuto, (unsigned)d.segundo);
+}
+
+int lerRegistroRtc(uint8_t reg) {
+  Wire.beginTransmission(ENDERECO_RTC);
+  Wire.write(reg);
+  if (Wire.endTransmission() != 0) return -1;
+  if (Wire.requestFrom(ENDERECO_RTC, (uint8_t)1) != 1) return -1;
+  return Wire.read();
+}
+
+bool escreverRegistroRtc(uint8_t reg, uint8_t valor) {
+  Wire.beginTransmission(ENDERECO_RTC);
+  Wire.write(reg);
+  Wire.write(valor);
+  return Wire.endTransmission() == 0;
+}
+
+bool lerRtc(uint32_t &epoch) {
+  Wire.beginTransmission(ENDERECO_RTC);
+  Wire.write(0x00);
+  if (Wire.endTransmission() != 0) return false;
+  if (Wire.requestFrom(ENDERECO_RTC, (uint8_t)7) != 7) return false;
+  uint8_t r[7];
+  for (uint8_t i = 0; i < 7; i++) r[i] = Wire.read();
+  DataHora d;
+  d.segundo = bcdParaDec(r[0] & 0x7F);
+  d.minuto = bcdParaDec(r[1] & 0x7F);
+  d.hora = bcdParaDec(r[2] & 0x3F);
+  d.dia = bcdParaDec(r[4] & 0x3F);
+  d.mes = bcdParaDec(r[5] & 0x1F);
+  d.ano = 2000 + bcdParaDec(r[6]);
+  if (d.mes < 1 || d.mes > 12 || d.dia < 1 || d.dia > 31 || d.hora > 23 || d.minuto > 59 || d.segundo > 59) return false;
+  epoch = paraEpoch(d);
+  return true;
+}
+
+bool gravarRtc(uint32_t epoch) {
+  DataHora d = deEpoch(epoch);
+  Wire.beginTransmission(ENDERECO_RTC);
+  Wire.write(0x00);
+  Wire.write(decParaBcd(d.segundo));
+  Wire.write(decParaBcd(d.minuto));
+  Wire.write(decParaBcd(d.hora));
+  Wire.write(decParaBcd((epoch / 86400 + 4) % 7 + 1));
+  Wire.write(decParaBcd(d.dia));
+  Wire.write(decParaBcd(d.mes));
+  Wire.write(decParaBcd(d.ano % 100));
+  if (Wire.endTransmission() != 0) return false;
+  int status = lerRegistroRtc(0x0F);
+  if (status >= 0) escreverRegistroRtc(0x0F, status & ~0x80);  // limpa o OSF: hora confiavel
+  return true;
+}
+
+uint32_t agoraEpoch() {
+  if (!horaValida) return 0;
+  return epochBase + (millis() - millisBase) / 1000UL;
+}
+
+uint32_t agoraUtc() { return horaValida ? (uint32_t)((int64_t)agoraEpoch() - FUSO_HORARIO_S) : 0; }
+
+uint64_t segundosLigadoEsp() { return (uint64_t)(esp_timer_get_time() / 1000000LL); }
+
+void corrigirCiclosSemHora();
+
+void definirHora(uint32_t epoch, const char *origem) {
+  if (rtcPresente && !gravarRtc(epoch)) Serial.println(F("# ERRO: falha ao gravar a hora no RTC"));
+  epochBase = epoch;
+  millisBase = millis();
+  ultimoResyncRtcMs = millis();
+  horaValida = true;
+  struct timeval tv = {(time_t)((int64_t)epoch - FUSO_HORARIO_S), 0};
+  settimeofday(&tv, nullptr);
+  char texto[20];
+  formatarEpoch(epoch, texto);
+  Serial.print(F("# Relogio acertado ("));
+  Serial.print(origem);
+  Serial.print(F("): "));
+  Serial.println(texto);
+  corrigirCiclosSemHora();
+}
+
+void iniciarRelogio() {
+  Wire.begin(PINO_SDA, PINO_SCL);
+  Wire.setTimeOut(50);
+  int status = lerRegistroRtc(0x0F);
+  rtcPresente = status >= 0;
+  if (!rtcPresente) {
+    Serial.println(F("# AVISO: RTC DS3231 nao encontrado (SDA=21/SCL=22) - a hora vem do servidor"));
+    return;
+  }
+  int controle = lerRegistroRtc(0x0E);  // EOSC = 0: o oscilador anda na bateria
+  if (controle >= 0 && (controle & 0x80)) escreverRegistroRtc(0x0E, controle & ~0x80);
+  uint32_t epoch;
+  if ((status & 0x80) || !lerRtc(epoch) || epoch < paraEpoch({2024, 1, 1, 0, 0, 0})) {
+    Serial.println(F("# AVISO: RTC sem hora valida (bateria?) - o servidor acerta no primeiro envio"));
+    return;
+  }
+  epochBase = epoch;
+  millisBase = millis();
+  ultimoResyncRtcMs = millis();
+  horaValida = true;
+  struct timeval tv = {(time_t)((int64_t)epoch - FUSO_HORARIO_S), 0};
+  settimeofday(&tv, nullptr);
+}
+
+void ressincronizarRtc() {
+  uint32_t epoch;
+  if (rtcPresente && lerRtc(epoch)) {
+    epochBase = epoch;
+    millisBase = millis();
+  }
+  ultimoResyncRtcMs = millis();
+}
+
+// =====================================================================
+// Historico de ciclos na flash (LittleFS, buffer circular - mesmo formato
+// do 3.x). O loop grava; a tarefa de rede le. mutexFlash protege o arquivo.
+// =====================================================================
+uint32_t primeiroIdNoBuffer(uint32_t ultimo) { return ultimo <= CAPACIDADE_REGISTROS ? 1 : ultimo - CAPACIDADE_REGISTROS + 1; }
+
+size_t posicaoDoId(uint32_t id) { return ((id - 1) % CAPACIDADE_REGISTROS) * sizeof(RegistroCiclo); }
+
+bool gravarRegistroNaFlash(const RegistroCiclo &r) {
+  if (!armazenamentoOk) return false;
+  xSemaphoreTake(mutexFlash, portMAX_DELAY);
+  File f = LittleFS.exists(ARQUIVO_CICLOS) ? LittleFS.open(ARQUIVO_CICLOS, "r+") : LittleFS.open(ARQUIVO_CICLOS, "w+");
+  bool ok = false;
+  if (f) {
+    size_t pos = posicaoDoId(r.id);
+    size_t tamanho = f.size() - (f.size() % sizeof(RegistroCiclo));
+    if (tamanho < pos) {
+      RegistroCiclo vazio = {};
+      f.seek(tamanho);
+      while (tamanho < pos && f.write((const uint8_t *)&vazio, sizeof(vazio)) == sizeof(vazio)) tamanho += sizeof(vazio);
+    }
+    ok = f.seek(pos) && f.write((const uint8_t *)&r, sizeof(r)) == sizeof(r);
+    f.close();
+  }
+  xSemaphoreGive(mutexFlash);
+  return ok;
+}
+
+bool lerRegistroDaFlash(File &f, uint32_t id, RegistroCiclo &r) {
+  if (!f.seek(posicaoDoId(id))) return false;
+  if (f.read((uint8_t *)&r, sizeof(r)) != sizeof(r)) return false;
+  return r.id == id;
+}
+
+void corrigirCiclosSemHora() {
+  if (ciclosSemHoraNesteBoot == 0 || !horaValida || !armazenamentoOk) return;
+  xSemaphoreTake(mutexFlash, portMAX_DELAY);
+  File f = LittleFS.open(ARQUIVO_CICLOS, "r+");
+  uint32_t corrigidos = 0;
+  if (f) {
+    uint32_t agora = agoraEpoch();
+    uint32_t ligadoAgora = (uint32_t)segundosLigadoEsp();
+    uint16_t boot = (uint16_t)(contagemBoots & 0xFFFF);
+    uint32_t ultimo = ultimoIdCiclo;
+    for (uint32_t id = max(primeiroIdNoBuffer(ultimo), apagadoAte + 1); id <= ultimo && id != 0; id++) {
+      RegistroCiclo r;
+      if (!lerRegistroDaFlash(f, id, r)) continue;
+      if (!(r.flags & FLAG_HORA_RELATIVA) || r.reservado != boot || r.inicioEpoch > ligadoAgora) continue;
+      uint32_t fim = agora - (ligadoAgora - r.inicioEpoch);
+      r.fimEpoch = fim;
+      r.inicioEpoch = fim - r.duracaoDecimos / 10UL;
+      r.flags &= ~(FLAG_HORA_RELATIVA | FLAG_SEM_HORA);
+      r.reservado = 0;
+      if (f.seek(posicaoDoId(id)) && f.write((const uint8_t *)&r, sizeof(r)) == sizeof(r)) corrigidos++;
+    }
+    f.close();
+  }
+  ciclosSemHoraNesteBoot = 0;
+  xSemaphoreGive(mutexFlash);
+  if (corrigidos) {
+    Serial.print(F("# Hora real calculada para "));
+    Serial.print(corrigidos);
+    Serial.println(F(" ciclo(s) gravados sem hora"));
+  }
+}
+
+void montarObs(uint8_t flags, char *dest, size_t tamanho) {
+  dest[0] = '\0';
+  const char *nomes[] = {"CICLO_CURTO", "SIMULADO", "CICLO_RECUPERADO_APOS_QUEDA", "SEM_HORA"};
+  const uint8_t bits[] = {FLAG_CURTO, FLAG_SIMULADO, FLAG_RECUPERADO, FLAG_SEM_HORA};
+  for (uint8_t i = 0; i < 4; i++) {
+    if (!(flags & bits[i])) continue;
+    if (dest[0]) strlcat(dest, "+", tamanho);
+    strlcat(dest, nomes[i], tamanho);
+  }
+}
+
+// =====================================================================
+// Maquina: estado na NVS (sobrevive a quedas) e fechamento dos ciclos
+// =====================================================================
+void salvarEstado(bool estaLigada, unsigned long cicloAtualSeg) {
+  EstadoPersistido r;
+  r.contadorCiclos = contadorCiclos;
+  r.totalSegundosLigado = totalSegundosLigado;
+  r.cicloAtualSegundos = cicloAtualSeg;
+  r.estadoLigado = estaLigada ? 1 : 0;
+  r.inicioEpoch = estaLigada ? inicioEpochCiclo : 0;
+  if (prefs.putBytes("m1", &r, sizeof(r)) != sizeof(r)) Serial.println(F("# ERRO: falha ao gravar o estado na NVS"));
+}
+
+void avisarRede() {
+  if (tarefaRedeHandle) xTaskNotifyGive(tarefaRedeHandle);  // envio imediato na mudanca
+}
+
+void registrarCiclo(unsigned long duracaoMs, uint32_t inicioEpoch, uint32_t fimEpoch, uint8_t flags) {
+  contadorCiclos++;
+  totalSegundosLigado += duracaoMs / 1000UL;
+  if (!(flags & FLAG_RECUPERADO) && duracaoMs < DURACAO_MINIMA_VALIDA_S * 1000) flags |= FLAG_CURTO;
+  if (inicioEpoch == 0 && fimEpoch != 0) inicioEpoch = fimEpoch - duracaoMs / 1000UL;
+  if (fimEpoch == 0) flags |= FLAG_SEM_HORA;
+
+  RegistroCiclo r = {};
+  r.id = ultimoIdCiclo + 1;
+  r.ciclo = contadorCiclos;
+  r.inicioEpoch = inicioEpoch;
+  r.fimEpoch = fimEpoch;
+  r.duracaoDecimos = duracaoMs / 100UL;
+  r.maquina = 1;
+  r.flags = flags;
+  bool horaRelativa = fimEpoch == 0 && !(flags & FLAG_RECUPERADO);
+  if (horaRelativa) {
+    r.flags |= FLAG_HORA_RELATIVA;
+    r.inicioEpoch = (uint32_t)segundosLigadoEsp();
+    r.reservado = (uint16_t)(contagemBoots & 0xFFFF);
+  }
+  if (gravarRegistroNaFlash(r)) {
+    if (horaRelativa) ciclosSemHoraNesteBoot = ciclosSemHoraNesteBoot + 1;
+    ultimoIdCiclo = r.id;
+    prefs.putUInt("seq", ultimoIdCiclo);
+  } else {
+    Serial.println(F("# ERRO: falha ao gravar o ciclo na flash (LittleFS)"));
+  }
+  char ini[20], fim[20], obs[64];
+  formatarEpoch(horaRelativa ? 0 : r.inicioEpoch, ini);
+  formatarEpoch(r.fimEpoch, fim);
+  montarObs(r.flags, obs, sizeof(obs));
+  Serial.printf("CICLO,%lu,%lu,%s,%s,%.1f,%s\n", (unsigned long)r.id, (unsigned long)r.ciclo, ini, fim, duracaoMs / 1000.0, obs);
+}
+
+void mudarEstado(bool novoLigada, bool simulado) {
+  ligada = novoLigada;
+  instanteEstado = millis();
+  if (novoLigada) {
+    instanteInicioCiclo = millis();
+    inicioEpochCiclo = agoraEpoch();
+    Serial.println(simulado ? F("# [SIM] LIGOU") : F("# LIGOU"));
+    salvarEstado(true, 0);
+  } else {
+    Serial.println(simulado ? F("# [SIM] DESLIGOU") : F("# DESLIGOU"));
+    registrarCiclo(millis() - instanteInicioCiclo, inicioEpochCiclo, agoraEpoch(), simulado ? FLAG_SIMULADO : 0);
+    salvarEstado(false, 0);
+  }
+  ultimoSalvamentoMs = millis();
+  avisarRede();
+}
+
+bool lerContatoLigado() {
+  if (simulacao >= 0) return simulacao == 1;
+  return digitalRead(PINO_ENTRADA) == LOW;
+}
+
+// Recupera o ciclo que estava aberto quando o ESP32 desligou (mesma regra do 3.x).
+void recuperarEstado() {
+  uint32_t agora = agoraEpoch();
+  bool ligadaNoBoot = lerContatoLigado();
+  leituraEstavel = ligadaNoBoot;
+  EstadoPersistido salvo = {};
+  bool temHistorico = prefs.getBytesLength("m1") == sizeof(salvo) && prefs.getBytes("m1", &salvo, sizeof(salvo)) == sizeof(salvo);
+  bool pendente = temHistorico && salvo.estadoLigado == 1;
+  if (temHistorico) {
+    contadorCiclos = salvo.contadorCiclos;
+    totalSegundosLigado = salvo.totalSegundosLigado;
+  }
+  bool sabeDecorrido = pendente && salvo.inicioEpoch != 0 && agora >= salvo.inicioEpoch;
+  uint32_t decorrido = sabeDecorrido ? agora - salvo.inicioEpoch : salvo.cicloAtualSegundos;
+  bool quedaLonga = sabeDecorrido && decorrido > salvo.cicloAtualSegundos + LIMITE_QUEDA_CONTINUA_S;
+  if (pendente && (!ligadaNoBoot || quedaLonga)) {
+    uint32_t inicio = salvo.inicioEpoch;
+    registrarCiclo(salvo.cicloAtualSegundos * 1000UL, inicio, inicio ? inicio + salvo.cicloAtualSegundos : 0, FLAG_RECUPERADO);
+    salvarEstado(false, 0);
+    pendente = false;
+  }
+  ligada = ligadaNoBoot;
+  if (ligadaNoBoot) {
+    if (pendente) {
+      instanteInicioCiclo = millis() - decorrido * 1000UL;
+      inicioEpochCiclo = salvo.inicioEpoch ? salvo.inicioEpoch : (agora ? agora - decorrido : 0);
+    } else {
+      instanteInicioCiclo = millis();
+      inicioEpochCiclo = agora;
+    }
+    salvarEstado(true, (millis() - instanteInicioCiclo) / 1000UL);
+    instanteEstado = instanteInicioCiclo;
+  } else {
+    instanteEstado = millis();
+  }
+  ultimoSalvamentoMs = millis();
+}
+
+// =====================================================================
+// Configuracao e identidade
+// =====================================================================
+void carregarConfig() {
+  cfgSsid = prefs.getString("ssid", "");
+  cfgSenha = prefs.getString("senha", "");
+  cfgServidor = prefs.getString("servidor", "http://10.20.0.1");
+  cfgChave = prefs.getString("chave", "");
+  cfgApSenha = prefs.getString("apsenha", "");
+  cfgIntervaloS = constrain(prefs.getUShort("intv", 10), 5, 60);
+  cfgDebounceMs = constrain(prefs.getUShort("deb", 1000), 100, 10000);
+}
+
+bool provisionado() { return cfgChave.length() == 64 && cfgSsid.length() > 0; }
+
+void iniciarIdentidade() {
+  uint8_t mac[6];
+  uint64_t efuse = ESP.getEfuseMac();  // MAC de fabrica (eFuse): estavel, nao muda a cada boot
+  for (uint8_t i = 0; i < 6; i++) mac[i] = (efuse >> (8 * i)) & 0xFF;
+  char texto[24];
+  snprintf(texto, sizeof(texto), "esp-%02X%02X%02X%02X%02X%02X", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+  idDispositivo = texto;
+  snprintf(texto, sizeof(texto), "CI-%02X%02X%02X", mac[3], mac[4], mac[5]);
+  etiqueta = texto;
+}
+
+void iniciarArmazenamento() {
+  armazenamentoOk = LittleFS.begin(true);
+  if (!armazenamentoOk) Serial.println(F("# ERRO: LittleFS nao montou (esquema de particao sem SPIFFS/LittleFS?)"));
+  ultimoIdCiclo = prefs.getUInt("seq", 0);
+  apagadoAte = min(prefs.getUInt("apagado", 0), (uint32_t)ultimoIdCiclo);
+}
+
+// Reinicios na ultima hora (alerta "reinicios" do servidor): guarda a hora
+// dos ultimos boots. Boot sem hora valida nao entra na conta.
+void registrarBoot() {
+  uint32_t boots[MAX_BOOTS_GUARDADOS] = {0};
+  if (prefs.getBytesLength("rbt") == sizeof(boots)) prefs.getBytes("rbt", boots, sizeof(boots));
+  uint32_t agora = agoraEpoch();
+  if (agora) {
+    memmove(boots + 1, boots, sizeof(uint32_t) * (MAX_BOOTS_GUARDADOS - 1));
+    boots[0] = agora;
+    prefs.putBytes("rbt", boots, sizeof(boots));
+  }
+  resets1h = 0;
+  for (uint8_t i = 1; i < MAX_BOOTS_GUARDADOS; i++)  // o boot atual nao conta como reinicio
+    if (agora && boots[i] && agora >= boots[i] && agora - boots[i] <= 3600) resets1h++;
+}
+
+const char *codigoReset(esp_reset_reason_t r) {
+  switch (r) {
+    case ESP_RST_POWERON: return "power_on";
+    case ESP_RST_EXT: return "externo";
+    case ESP_RST_SW: return "software";
+    case ESP_RST_PANIC: return "panic";
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT: return "watchdog";
+    case ESP_RST_BROWNOUT: return "brownout";
+    case ESP_RST_DEEPSLEEP: return "deep_sleep";
+    default: return "desconhecido";
+  }
+}
+
+// =====================================================================
+// Wi-Fi (tarefa de rede, nucleo 0): entra no AP de MELHOR sinal da rede
+// dedicada; troca de AP com sinal fraco por 2 min ou 3 envios falhos
+// seguidos; rede de socorro (COLETOR-xxxxxx) pelo botao ou sem rede.
+// =====================================================================
+unsigned long semRedeDesde = 0;
+unsigned long ultimaTentativaWifi = 0;
+unsigned long apLigadoEm = 0;
+unsigned long fracoDesde = 0;
+uint8_t falhasSeguidas = 0;
+
+void ligarAp(const char *motivo) {
+  if (apAtivo) {
+    apLigadoEm = millis();
+    return;
+  }
+  String nome = String("COLETOR-") + etiqueta.substring(3);
+  String senha = cfgApSenha.length() >= 8 ? cfgApSenha : String("coletor-") + etiqueta.substring(3);
+  WiFi.mode(WIFI_AP_STA);
+  WiFi.softAPConfig(IPAddress(192, 168, 4, 1), IPAddress(192, 168, 4, 1), IPAddress(255, 255, 255, 0));
+  if (WiFi.softAP(nome.c_str(), senha.c_str(), 6, false, 2)) {
+    apAtivo = true;
+    apLigadoEm = millis();
+    Serial.print(F("# Rede de socorro ligada ("));
+    Serial.print(motivo);
+    Serial.print(F("): "));
+    Serial.print(nome);
+    Serial.println(F(" -> http://192.168.4.1"));
+  }
+}
+
+void desligarAp() {
+  WiFi.softAPdisconnect(true);
+  WiFi.mode(WIFI_STA);
+  apAtivo = false;
+  Serial.println(F("# Rede de socorro desligada"));
+}
+
+void conectarMelhorAp() {
+  if (!cfgSsid.length()) return;
+  int n = WiFi.scanNetworks(false, false, false, 200);
+  int melhor = -1;
+  for (int i = 0; i < n; i++) {
+    if (WiFi.SSID(i) == cfgSsid && (melhor < 0 || WiFi.RSSI(i) > WiFi.RSSI(melhor))) melhor = i;
+  }
+  if (melhor >= 0) {
+    uint8_t bssid[6];
+    memcpy(bssid, WiFi.BSSID(melhor), 6);
+    int canal = WiFi.channel(melhor);
+    WiFi.scanDelete();
+    WiFi.begin(cfgSsid.c_str(), cfgSenha.c_str(), canal, bssid);
+  } else {
+    WiFi.scanDelete();
+    WiFi.begin(cfgSsid.c_str(), cfgSenha.c_str());
+  }
+  for (uint8_t i = 0; i < 40 && WiFi.status() != WL_CONNECTED; i++) vTaskDelay(pdMS_TO_TICKS(250));
+}
+
+void gerenciarWifi() {
+  bool conectado = WiFi.status() == WL_CONNECTED;
+  if (conectado != wifiOk) {
+    wifiOk = conectado;
+    if (conectado) {
+      semRedeDesde = 0;
+      Serial.print(F("# Conectado a rede dedicada - IP "));
+      Serial.print(WiFi.localIP());
+      Serial.print(F(", AP "));
+      Serial.print(WiFi.BSSIDstr());
+      Serial.print(F(", sinal "));
+      Serial.print(WiFi.RSSI());
+      Serial.println(F(" dBm"));
+    } else {
+      quedasWifi = quedasWifi + 1;
+      semRedeDesde = millis();
+      Serial.println(F("# Rede dedicada caiu"));
+    }
+  }
+  if (!conectado) {
+    if (!semRedeDesde) semRedeDesde = millis();
+    if (cfgSsid.length() && millis() - ultimaTentativaWifi >= TENTAR_WIFI_MS) {
+      ultimaTentativaWifi = millis();
+      conectarMelhorAp();
+    }
+    if (!apAtivo && (!cfgSsid.length() || millis() - semRedeDesde >= AP_SEM_REDE_MS)) {
+      ligarAp(cfgSsid.length() ? "sem a rede dedicada" : "sem configuracao");
+    }
+  } else {
+    if (WiFi.RSSI() < RSSI_TROCAR_AP) {
+      if (!fracoDesde) fracoDesde = millis();
+    } else {
+      fracoDesde = 0;
+    }
+    if ((fracoDesde && millis() - fracoDesde >= RSSI_FRACO_POR_MS) || falhasSeguidas >= 3) {
+      Serial.println(fracoDesde ? F("# Sinal fraco ha 2 min - procurando um AP melhor") : F("# 3 envios falharam - reconectando"));
+      fracoDesde = 0;
+      falhasSeguidas = 0;
+      WiFi.disconnect(false, false);
+      vTaskDelay(pdMS_TO_TICKS(200));
+      conectarMelhorAp();
+    }
+  }
+  if (pedidoAp) {
+    pedidoAp = false;
+    ligarAp("botao");
+  }
+  if (apAtivo && cfgSsid.length() && millis() - apLigadoEm >= AP_DURACAO_MS && WiFi.softAPgetStationNum() == 0 &&
+      (wifiOk || millis() - semRedeDesde < AP_SEM_REDE_MS)) {
+    desligarAp();
+  }
+}
+
+// =====================================================================
+// Envio ao servidor (push assinado)
+// =====================================================================
+String hmacHex(const String &chave, const String &ts, const String &corpo) {
+  uint8_t saida[32];
+  mbedtls_md_context_t ctx;
+  mbedtls_md_init(&ctx);
+  mbedtls_md_setup(&ctx, mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), 1);
+  mbedtls_md_hmac_starts(&ctx, (const unsigned char *)chave.c_str(), chave.length());
+  mbedtls_md_hmac_update(&ctx, (const unsigned char *)ts.c_str(), ts.length());
+  mbedtls_md_hmac_update(&ctx, (const unsigned char *)".", 1);
+  mbedtls_md_hmac_update(&ctx, (const unsigned char *)corpo.c_str(), corpo.length());
+  mbedtls_md_hmac_finish(&ctx, saida);
+  mbedtls_md_free(&ctx);
+  char hex[65];
+  for (uint8_t i = 0; i < 32; i++) sprintf(hex + i * 2, "%02x", saida[i]);
+  hex[64] = '\0';
+  return String(hex);
+}
+
+// Leitura simples de campos de primeiro nivel da resposta do servidor (o
+// json.dumps do Python poe espaco depois dos dois-pontos).
+int posicaoValor(const String &s, const char *chave) {
+  String k = String("\"") + chave + "\":";
+  int i = s.indexOf(k);
+  if (i < 0) return -1;
+  i += k.length();
+  while (i < (int)s.length() && s[i] == ' ') i++;
+  return i;
+}
+
+bool jsonNumero(const String &s, const char *chave, long &valor) {
+  int i = posicaoValor(s, chave);
+  if (i < 0 || i >= (int)s.length() || !(isdigit(s[i]) || s[i] == '-')) return false;
+  valor = s.substring(i, i + 12).toInt();
+  return true;
+}
+
+bool jsonVerdadeiro(const String &s, const char *chave) {
+  int i = posicaoValor(s, chave);
+  return i >= 0 && s.startsWith("true", i);
+}
+
+String jsonTexto(const String &s, const char *chave) {
+  int i = posicaoValor(s, chave);
+  if (i < 0 || i >= (int)s.length() || s[i] != '"') return "";
+  int fim = s.indexOf('"', i + 1);
+  return fim < 0 ? "" : s.substring(i + 1, fim);
+}
+
+String saudeJson() {
+  uint32_t pendentes = ultimoIdCiclo - apagadoAte;
+  String j = F("{\"rssi\":");
+  j += wifiOk ? WiFi.RSSI() : 0;
+  j += F(",\"bssid\":\"");
+  j += wifiOk ? WiFi.BSSIDstr() : String("");
+  j += F("\",\"canal\":");
+  j += wifiOk ? WiFi.channel() : 0;
+  j += F(",\"heap\":");
+  j += ESP.getFreeHeap();
+  j += F(",\"uptime_s\":");
+  j += (unsigned long)segundosLigadoEsp();
+  j += F(",\"reset\":\"");
+  j += codigoReset(motivoReset);
+  j += F("\",\"resets_1h\":");
+  j += resets1h;
+  j += F(",\"flash_uso_pct\":");
+  j += (unsigned)(pendentes * 100UL / CAPACIDADE_REGISTROS);
+  j += F(",\"quedas_wifi\":");
+  j += quedasWifi;
+  j += F(",\"ip\":\"");
+  j += wifiOk ? WiFi.localIP().toString() : String("");
+  j += F("\",\"rtc\":\"");
+  j += rtcPresente ? F("DS3231") : F("nenhum");
+  j += F("\",\"boots\":");
+  j += contagemBoots;
+  j += '}';
+  return j;
+}
+
+// Monta o corpo do envio. Devolve o ultimo id incluido (ou examinado).
+uint32_t montarCorpo(String &corpo, bool &aguardandoHora) {
+  uint32_t ultimo = ultimoIdCiclo;
+  uint32_t inicio = max(primeiroIdNoBuffer(ultimo), (uint32_t)apagadoAte + 1);
+  uint32_t lidoAte = inicio - 1;
+  aguardandoHora = false;
+  corpo = F("{\"v\":2,\"dispositivo\":\"");
+  corpo += idDispositivo;
+  corpo += F("\",\"firmware\":\"");
+  corpo += FIRMWARE_VERSAO;
+  corpo += F("\",\"perfil\":\"unitario\",\"seq\":");
+  corpo += ++seqEnvio;
+  corpo += F(",\"hora\":");
+  corpo += agoraUtc();
+  corpo += F(",\"hora_valida\":");
+  corpo += horaValida ? F("true") : F("false");
+  corpo += F(",\"estado\":[{\"canal\":1,\"ligado\":");
+  corpo += ligada ? F("true") : F("false");
+  corpo += F(",\"segundos\":");
+  corpo += (millis() - instanteEstado) / 1000UL;
+  corpo += F("}],\"ciclos\":[");
+  uint32_t enviados = 0;
+  if (armazenamentoOk && inicio <= ultimo) {
+    xSemaphoreTake(mutexFlash, portMAX_DELAY);
+    File f = LittleFS.open(ARQUIVO_CICLOS, "r");
+    if (f) {
+      uint16_t bootAtual = (uint16_t)(contagemBoots & 0xFFFF);
+      for (uint32_t id = inicio; id <= ultimo && enviados < MAX_CICLOS_POR_ENVIO; id++) {
+        RegistroCiclo r;
+        if (!lerRegistroDaFlash(f, id, r)) {
+          lidoAte = id;
+          continue;
+        }
+        bool relativa = r.flags & FLAG_HORA_RELATIVA;
+        // ciclo deste boot ainda sem hora: espera o acerto (o servidor manda a
+        // hora na resposta) para ir com a data real. De boot anterior nao da
+        // mais para calcular: vai "?" + SEM_HORA, para nao travar a fila.
+        if (relativa && r.reservado == bootAtual && (!horaValida || ciclosSemHoraNesteBoot > 0)) {
+          aguardandoHora = true;
+          break;
+        }
+        char ini[20], fim[20], obs[64], item[160];
+        formatarEpoch(relativa ? 0 : r.inicioEpoch, ini);
+        formatarEpoch(relativa ? 0 : r.fimEpoch, fim);
+        uint8_t flags = relativa ? (r.flags | FLAG_SEM_HORA) : r.flags;
+        montarObs(flags, obs, sizeof(obs));
+        snprintf(item, sizeof(item), "%s[%lu,1,%lu,\"%s\",\"%s\",%lu.%lu,\"%s\"]", enviados ? "," : "", (unsigned long)r.id,
+                 (unsigned long)r.ciclo, ini, fim, (unsigned long)(r.duracaoDecimos / 10), (unsigned long)(r.duracaoDecimos % 10), obs);
+        corpo += item;
+        enviados++;
+        lidoAte = id;
+      }
+      f.close();
+    }
+    xSemaphoreGive(mutexFlash);
+  }
+  corpo += F("],\"ultimo_id\":");
+  corpo += ultimo;
+  corpo += F(",\"primeiro_id\":");
+  corpo += inicio;
+  corpo += F(",\"apagado_ate\":");
+  corpo += apagadoAte;
+  corpo += F(",\"saude\":");
+  corpo += saudeJson();
+  corpo += '}';
+  return lidoAte;
+}
+
+void anotarErro(const char *texto) {
+  strlcpy(erroEnvio, texto, sizeof(erroEnvio));
+}
+
+void aplicarComando(const String &comando) {
+  if (comando == "identificar") {
+    identificarAte = millis() + IDENTIFICAR_MS;
+    Serial.println(F("# Comando do painel: identificar (LED piscando por 30 s)"));
+  } else if (comando == "reiniciar") {
+    Serial.println(F("# Comando do painel: reiniciar"));
+    reiniciarEmMs = millis() + 1500;
+  }
+}
+
+// Um envio. 1 = enviado e ha mais na fila; 0 = em dia; 2 = repetir ja
+// (relogio acertado); -1 = falhou (o mesmo lote vai de novo depois).
+int enviarLote(Preferences &p, WiFiClient &cliente, HTTPClient &http) {
+  bool aguardandoHora = false;
+  String corpo;
+  uint32_t lidoAte = montarCorpo(corpo, aguardandoHora);
+  String ts = String(agoraUtc());
+  String assinatura = hmacHex(cfgChave, ts, corpo);
+
+  if (!http.begin(cliente, cfgServidor + F("/api/v2/coletor"))) {
+    anotarErro("endereco do servidor invalido");
+    return -1;
+  }
+  http.addHeader(F("Content-Type"), F("application/json"));
+  http.addHeader(F("X-Ts"), ts);
+  http.addHeader(F("X-Assinatura"), assinatura);
+  int codigo = http.POST(corpo);
+  String resposta = codigo > 0 ? http.getString() : String("");
+  http.end();
+
+  long hora = 0;
+  if (codigo == 200) {
+    long ack = 0;
+    bool ehAdotado = jsonVerdadeiro(resposta, "adotado");
+    adotado = ehAdotado ? 1 : 0;
+    if (jsonNumero(resposta, "hora", hora) && hora > 1700000000L) {
+      uint32_t local = (uint32_t)((int64_t)hora + FUSO_HORARIO_S);
+      uint32_t agora = agoraEpoch();
+      if (!horaValida || (local > agora ? local - agora : agora - local) > 3) definirHora(local, "servidor");
+    }
+    if (ehAdotado && jsonNumero(resposta, "ack_ate", ack) && ack > 0) {
+      uint32_t novo = min((uint32_t)ack, (uint32_t)ultimoIdCiclo);
+      if (novo > apagadoAte) {
+        apagadoAte = novo;
+        p.putUInt("apagado", novo);
+      }
+    }
+    long valor;
+    if (jsonNumero(resposta, "intervalo_s", valor) && valor >= 5 && valor <= 60 && valor != cfgIntervaloS) {
+      cfgIntervaloS = valor;
+      p.putUShort("intv", valor);
+    }
+    if (jsonNumero(resposta, "debounce_ms", valor) && valor >= 100 && valor <= 10000 && valor != cfgDebounceMs) {
+      cfgDebounceMs = valor;
+      p.putUShort("deb", valor);
+    }
+    String comando = jsonTexto(resposta, "comando");
+    if (comando.length()) aplicarComando(comando);
+    ultimoEnvioOkMs = millis();
+    enviosOk = enviosOk + 1;
+    falhasSeguidas = 0;
+    erroEnvio[0] = '\0';
+    if (!ehAdotado) {
+      anotarErro("aguardando adocao no painel");
+      return 0;
+    }
+    if (aguardandoHora) return 0;
+    return lidoAte < ultimoIdCiclo ? 1 : 0;
+  }
+  enviosFalhos = enviosFalhos + 1;
+  falhasSeguidas++;
+  String erro = jsonTexto(resposta, "erro");
+  if (codigo == 401 && erro == "relogio" && jsonNumero(resposta, "hora", hora) && hora > 1700000000L) {
+    definirHora((uint32_t)((int64_t)hora + FUSO_HORARIO_S), "servidor (relogio fora)");
+    falhasSeguidas = 0;
+    return 2;
+  }
+  if (codigo == 401) anotarErro("chave recusada: provisione o aparelho de novo");
+  else if (codigo == 403) anotarErro("aparelho bloqueado no painel");
+  else if (codigo == 429) anotarErro("servidor pediu para esperar (429)");
+  else if (codigo == 503) anotarErro("servidor sem a chave-mestra dos coletores (503)");
+  else if (codigo > 0) snprintf(erroEnvio, sizeof(erroEnvio), "servidor respondeu HTTP %d", codigo);
+  else snprintf(erroEnvio, sizeof(erroEnvio), "sem resposta do servidor (%s)", HTTPClient::errorToString(codigo).c_str());
+  cliente.stop();
+  return -1;
+}
+
+void tarefaRede(void *) {
+  Preferences p;
+  p.begin("coletor", false);
+  WiFiClient cliente;
+  HTTPClient http;
+  http.setReuse(true);
+  http.setConnectTimeout(4000);
+  http.setTimeout(8000);
+  unsigned long recuo = ESPERA_MIN_MS;
+  for (;;) {
+    gerenciarWifi();
+    if (!wifiOk || !provisionado()) {
+      ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));
+      continue;
+    }
+    int r = enviarLote(p, cliente, http);
+    if (r == 1 || r == 2) {
+      vTaskDelay(pdMS_TO_TICKS(200));
+      continue;
+    }
+    if (r == 0) {
+      recuo = ESPERA_MIN_MS;
+      // espera o batimento - ou acorda na mudanca de estado (com atraso
+      // aleatorio de ate 2 s, para 50 aparelhos nao chegarem juntos)
+      if (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS((unsigned long)cfgIntervaloS * 1000UL)))
+        vTaskDelay(pdMS_TO_TICKS(esp_random() % 2000));
+    } else {
+      unsigned long espera = recuo + esp_random() % 1000;
+      recuo = min(recuo * 2, ESPERA_MAX_MS);
+      vTaskDelay(pdMS_TO_TICKS(espera));  // falhando: a mudanca de estado nao fura a espera
+      ulTaskNotifyTake(pdTRUE, 0);
+    }
+  }
+}
+
+// =====================================================================
+// Pagina local (situacao; configuracao so pela rede de socorro)
+// =====================================================================
+String escaparHtml(const String &t) {
+  String s;
+  for (size_t i = 0; i < t.length(); i++) {
+    char c = t[i];
+    if (c == '<') s += F("&lt;");
+    else if (c == '>') s += F("&gt;");
+    else if (c == '&') s += F("&amp;");
+    else if (c == '"') s += F("&quot;");
+    else s += c;
+  }
+  return s;
+}
+
+String escaparJson(const String &t) {
+  String s;
+  for (size_t i = 0; i < t.length(); i++) {
+    char c = t[i];
+    if (c == '"' || c == '\\') s += '\\';
+    if ((uint8_t)c >= 0x20) s += c;
+  }
+  return s;
+}
+
+String infoJson() {
+  char hora[20];
+  formatarEpoch(agoraEpoch(), hora);
+  String j = F("{\"dispositivo\":\"");
+  j += idDispositivo;
+  j += F("\",\"etiqueta\":\"");
+  j += etiqueta;
+  j += F("\",\"firmware\":\"");
+  j += FIRMWARE_VERSAO;
+  j += F("\",\"perfil\":\"unitario\",\"provisionado\":");
+  j += provisionado() ? F("true") : F("false");
+  j += F(",\"ssid\":\"");
+  j += escaparJson(cfgSsid);
+  j += F("\",\"servidor\":\"");
+  j += escaparJson(cfgServidor);
+  j += F("\",\"wifi\":");
+  j += wifiOk ? F("true") : F("false");
+  j += F(",\"rede_socorro\":");
+  j += apAtivo ? F("true") : F("false");
+  j += F(",\"adotado\":");
+  j += adotado < 0 ? F("null") : (adotado ? F("true") : F("false"));
+  j += F(",\"ligada\":");
+  j += ligada ? F("true") : F("false");
+  j += F(",\"segundos_no_estado\":");
+  j += (millis() - instanteEstado) / 1000UL;
+  j += F(",\"ciclos\":");
+  j += contadorCiclos;
+  j += F(",\"ultimo_id\":");
+  j += ultimoIdCiclo;
+  j += F(",\"apagado_ate\":");
+  j += apagadoAte;
+  j += F(",\"pendentes\":");
+  j += ultimoIdCiclo - apagadoAte;
+  j += F(",\"hora\":\"");
+  j += hora;
+  j += F("\",\"hora_valida\":");
+  j += horaValida ? F("true") : F("false");
+  j += F(",\"ultimo_envio_s\":");
+  j += ultimoEnvioOkMs ? String((millis() - ultimoEnvioOkMs) / 1000UL) : String("null");
+  j += F(",\"envios_ok\":");
+  j += enviosOk;
+  j += F(",\"envios_falhos\":");
+  j += enviosFalhos;
+  j += F(",\"erro\":\"");
+  j += escaparJson(erroEnvio);
+  j += F("\",\"saude\":");
+  j += saudeJson();
+  j += '}';
+  return j;
+}
+
+bool pedidoPelaRedeDeSocorro() {
+  return apAtivo && servidorWeb.client().localIP() == WiFi.softAPIP();
+}
+
+void linha(String &h, const char *rotulo, const String &valor) {
+  h += F("<tr><th>");
+  h += rotulo;
+  h += F("</th><td>");
+  h += valor;
+  h += F("</td></tr>");
+}
+
+void responderPagina() {
+  char hora[20];
+  formatarEpoch(agoraEpoch(), hora);
+  String h = F("<!doctype html><html lang=pt-BR><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
+               "<title>Coletor Individual</title><style>body{font-family:system-ui,sans-serif;margin:16px;max-width:560px;color:#222}"
+               "th{text-align:left;padding:4px 12px 4px 0;color:#555;font-weight:500}td{padding:4px 0}"
+               "input{width:100%;padding:8px;margin:4px 0 10px;box-sizing:border-box}button{padding:10px 18px}"
+               ".ok{color:#1a7f37}.ruim{color:#b42318}</style><h2>Coletor Individual ");
+  h += etiqueta;
+  h += F("</h2><table>");
+  linha(h, "Aparelho", idDispositivo);
+  linha(h, "Firmware", FIRMWARE_VERSAO);
+  linha(h, "Máquina", ligada ? F("<b class=ok>ligada</b>") : F("parada"));
+  linha(h, "Adoção", adotado < 0 ? String(F("—")) : (adotado ? String(F("<span class=ok>adotado</span>")) : String(F("<span class=ruim>aguardando adoção no painel</span>"))));
+  linha(h, "Rede dedicada", wifiOk ? String(F("<span class=ok>conectado</span> · ")) + escaparHtml(cfgSsid) + F(" · ") + WiFi.localIP().toString() +
+                                         F(" · ") + WiFi.RSSI() + F(" dBm · AP ") + WiFi.BSSIDstr()
+                                   : String(F("<span class=ruim>sem conexão</span> · ")) + escaparHtml(cfgSsid));
+  linha(h, "Servidor", escaparHtml(cfgServidor));
+  linha(h, "Último envio", ultimoEnvioOkMs ? String((millis() - ultimoEnvioOkMs) / 1000UL) + F(" s atrás") : String(F("nenhum")));
+  if (erroEnvio[0]) linha(h, "Aviso", String(F("<span class=ruim>")) + escaparHtml(erroEnvio) + F("</span>"));
+  linha(h, "Guardados", String(ultimoIdCiclo - apagadoAte) + F(" ciclo(s) ainda não confirmados"));
+  linha(h, "Relógio", String(hora) + (horaValida ? "" : " (sem hora)") + (rtcPresente ? " · DS3231" : " · sem RTC"));
+  linha(h, "Chave", provisionado() ? String(F("<span class=ok>provisionado</span>")) : String(F("<span class=ruim>não provisionado</span>")));
+  h += F("</table>");
+  if (pedidoPelaRedeDeSocorro()) {
+    h += F("<h3>Configurar a rede</h3><form method=post action=/config><label>Rede Wi-Fi (SSID)<input name=ssid value=\"");
+    h += escaparHtml(cfgSsid);
+    h += F("\"></label><label>Senha (em branco = manter)<input name=senha type=password></label><label>Servidor<input name=servidor value=\"");
+    h += escaparHtml(cfgServidor);
+    h += F("\"></label><button>Salvar e reiniciar</button></form><p style='color:#666'>A chave do aparelho só é gravada pelo cabo USB (provisionamento).</p>");
+  }
+  servidorWeb.send(200, F("text/html; charset=utf-8"), h);
+}
+
+void responderConfig() {
+  if (!pedidoPelaRedeDeSocorro()) {
+    servidorWeb.send(403, F("text/plain; charset=utf-8"), F("Configuração só pela rede de socorro do aparelho."));
+    return;
+  }
+  String ssid = servidorWeb.arg("ssid"), senha = servidorWeb.arg("senha"), srv = servidorWeb.arg("servidor");
+  ssid.trim();
+  srv.trim();
+  if (!ssid.length() || ssid.length() > 32 || senha.length() > 63 || !srv.startsWith("http://")) {
+    servidorWeb.send(400, F("text/plain; charset=utf-8"), F("Dados inválidos (rede até 32 caracteres; servidor começando com http://)."));
+    return;
+  }
+  prefs.putString("ssid", ssid);
+  if (senha.length()) prefs.putString("senha", senha);
+  prefs.putString("servidor", srv);
+  servidorWeb.send(200, F("text/html; charset=utf-8"), F("<meta charset=utf-8><p>Salvo. Reiniciando...</p>"));
+  reiniciarEmMs = millis() + 1500;
+}
+
+void iniciarServidorWeb() {
+  servidorWeb.on("/", HTTP_GET, responderPagina);
+  servidorWeb.on("/info", HTTP_GET, []() { servidorWeb.send(200, F("application/json"), infoJson()); });
+  servidorWeb.on("/config", HTTP_POST, responderConfig);
+  servidorWeb.onNotFound([]() { servidorWeb.send(404, F("text/plain"), F("nao encontrado")); });
+  servidorWeb.begin();
+}
+
+// =====================================================================
+// Serial: provisionamento e bancada (115200)
+// =====================================================================
+String linhaSerial;
+
+bool hex64(const String &s) {
+  if (s.length() != 64) return false;
+  for (size_t i = 0; i < s.length(); i++)
+    if (!isxdigit(s[i])) return false;
+  return true;
+}
+
+void tratarComando(String cmd) {
+  cmd.trim();
+  if (!cmd.length()) return;
+  int esp = cmd.indexOf(' ');
+  String nome = esp < 0 ? cmd : cmd.substring(0, esp);
+  String valor = esp < 0 ? String("") : cmd.substring(esp + 1);
+  nome.toUpperCase();
+  if (nome == "ID") {
+    Serial.print(F("ID "));
+    Serial.println(idDispositivo);
+  } else if (nome == "STATUS") {
+    Serial.print(F("STATUS "));
+    Serial.println(infoJson());
+  } else if (nome == "SSID") {
+    if (!valor.length() || valor.length() > 32) { Serial.println(F("ERRO SSID")); return; }
+    prefs.putString("ssid", valor);
+    cfgSsid = valor;
+    Serial.println(F("OK SSID"));
+  } else if (nome == "SENHA") {
+    if (valor.length() > 63) { Serial.println(F("ERRO SENHA")); return; }
+    prefs.putString("senha", valor);
+    cfgSenha = valor;
+    Serial.println(F("OK SENHA"));
+  } else if (nome == "SERVIDOR") {
+    valor.trim();
+    while (valor.endsWith("/")) valor.remove(valor.length() - 1);
+    if (!valor.startsWith("http://")) { Serial.println(F("ERRO SERVIDOR")); return; }
+    prefs.putString("servidor", valor);
+    cfgServidor = valor;
+    Serial.println(F("OK SERVIDOR"));
+  } else if (nome == "CHAVE") {
+    valor.trim();
+    valor.toLowerCase();
+    if (!hex64(valor)) { Serial.println(F("ERRO CHAVE")); return; }
+    prefs.putString("chave", valor);
+    cfgChave = valor;
+    Serial.println(F("OK CHAVE"));  // a chave nunca e impressa
+  } else if (nome == "APSENHA") {
+    if (valor.length() < 8 || valor.length() > 63) { Serial.println(F("ERRO APSENHA")); return; }
+    prefs.putString("apsenha", valor);
+    cfgApSenha = valor;
+    Serial.println(F("OK APSENHA"));
+  } else if (nome == "HORA") {
+    long epoch = valor.toInt();
+    if (epoch < 1700000000L) { Serial.println(F("ERRO HORA")); return; }
+    definirHora((uint32_t)epoch, "serial");
+    Serial.println(F("OK HORA"));
+  } else if (nome == "REINICIAR") {
+    Serial.println(F("OK REINICIAR"));
+    reiniciarEmMs = millis() + 500;
+  } else if (nome == "SIM") {
+    valor.trim();
+    simulacao = valor == "1" ? 1 : valor == "0" ? 0 : -1;
+    Serial.print(F("OK SIM "));
+    Serial.println(simulacao);
+  } else if (nome == "AP") {
+    pedidoAp = true;
+    Serial.println(F("OK AP"));
+  } else {
+    Serial.println(F("ERRO comando desconhecido"));
+  }
+}
+
+void lerSerial() {
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c == '\n' || c == '\r') {
+      if (linhaSerial.length()) tratarComando(linhaSerial);
+      linhaSerial = "";
+    } else if (linhaSerial.length() < 200) {
+      linhaSerial += c;
+    }
+  }
+}
+
+// =====================================================================
+// setup / loop
+// =====================================================================
+unsigned long botaoDesde = 0;
+
+void atualizarLed() {
+  if (identificarAte && (long)(identificarAte - millis()) > 0) {
+    digitalWrite(PINO_LED, (millis() / 125) % 2);  // piscando rapido: "estou aqui"
+    return;
+  }
+  identificarAte = 0;
+  digitalWrite(PINO_LED, ligada ? HIGH : LOW);
+}
+
+void setup() {
+  Serial.begin(115200);
+  delay(200);
+  pinMode(PINO_ENTRADA, INPUT_PULLUP);
+  pinMode(PINO_BOTAO, INPUT_PULLUP);
+  pinMode(PINO_LED, OUTPUT);
+  mutexFlash = xSemaphoreCreateMutex();
+  motivoReset = esp_reset_reason();
+
+  prefs.begin("coletor", false);
+  contagemBoots = prefs.getUInt("boots", 0) + 1;
+  prefs.putUInt("boots", contagemBoots);
+  iniciarIdentidade();
+  carregarConfig();
+
+  Serial.print(F("Coletor Individual - firmware "));
+  Serial.print(FIRMWARE_VERSAO);
+  Serial.print(F(" - "));
+  Serial.print(idDispositivo);
+  Serial.print(F(" ("));
+  Serial.print(etiqueta);
+  Serial.println(')');
+
+  iniciarArmazenamento();
+  iniciarRelogio();
+  registrarBoot();
+  recuperarEstado();
+  atualizarLed();
+
+  WiFi.persistent(false);
+  WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);
+  WiFi.setAutoReconnect(false);  // a tarefa de rede escolhe o AP de melhor sinal
+  iniciarServidorWeb();
+  if (!provisionado()) Serial.println(F("# Aparelho NAO provisionado: rode ferramentas/provisionar_coletor.py com ele na USB"));
+  xTaskCreatePinnedToCore(tarefaRede, "rede", 10240, nullptr, 1, &tarefaRedeHandle, 0);
+}
+
+void loop() {
+  bool bruta = lerContatoLigado();
+  if (bruta != leituraEstavel) {
+    instanteMudanca = millis();
+    leituraEstavel = bruta;
+  }
+  if (millis() - instanteMudanca > cfgDebounceMs && leituraEstavel != ligada) mudarEstado(leituraEstavel, simulacao >= 0);
+  if (ligada && millis() - ultimoSalvamentoMs >= INTERVALO_SALVAMENTO_MS) {
+    salvarEstado(true, (millis() - instanteInicioCiclo) / 1000UL);
+    ultimoSalvamentoMs = millis();
+  }
+  if (horaValida && rtcPresente && millis() - ultimoResyncRtcMs >= INTERVALO_RESYNC_RTC_MS) ressincronizarRtc();
+
+  if (digitalRead(PINO_BOTAO) == LOW) {
+    if (!botaoDesde) botaoDesde = millis();
+    else if (millis() - botaoDesde >= BOTAO_AP_MS) {
+      pedidoAp = true;
+      botaoDesde = 0;
+      identificarAte = millis() + 3000;  // pisca para confirmar
+    }
+  } else {
+    botaoDesde = 0;
+  }
+
+  atualizarLed();
+  servidorWeb.handleClient();
+  lerSerial();
+  if (ESP.getFreeHeap() < HEAP_MINIMO_SEGURO && !ligada) {
+    Serial.println(F("# Memoria livre baixa - reiniciando com seguranca"));
+    reiniciarEmMs = millis() + 500;
+  }
+  if (reiniciarEmMs && (long)(millis() - reiniciarEmMs) >= 0) {
+    if (ligada) salvarEstado(true, (millis() - instanteInicioCiclo) / 1000UL);
+    delay(100);
+    ESP.restart();
+  }
+  delay(2);
+}

@@ -559,19 +559,37 @@ neste aparelho, ou o primeiro ativo do cadastro. Trocar de setor:
   o link);
 - descarta respostas atrasadas do setor anterior.
 
-### Cadastro (⚙ Configurações → Produção → Setores)
+### Cadastro (⚙ Configurações → Máquinas → Setores e máquinas)
 
-- **Criar**: nome, tipo de coleta (*um controlador por máquina* ou *vários
-  por controlador*) e, se quiser, quantas máquinas já cadastrar. O
+Aba **Máquinas** (2.0.0-alfa.3): tudo o que é de máquina num lugar só — Setores e máquinas, Coletores e Coletor Central (ESP32). O cartão "Máquinas e meta" da aba Produção saiu:
+máquinas e meta ficam aqui, por setor.
+
+- **Criar**: nome, tipo de coleta (*Coletor Individual* — um ESP32 por
+  máquina — ou *Coletor Central* — várias máquinas num ESP32) e, se quiser,
+  quantas máquinas já cadastrar. O
   identificador interno (slug, ex. `costura`) sai do nome e **nunca muda**,
   porque é gravado em cada ciclo; renomear muda só o nome exibido.
-- **↑ / ↓** mudam a ordem; **+ Máquina** cadastra a próxima máquina do setor.
+- **↑ / ↓** mudam a ordem.
+- **Clicar no setor** (ou em "Máquinas") abre as máquinas dele logo abaixo:
+  nome, produção (m/h), o coletor ligado a cada uma (Coletor Central: a
+  entrada; Coletor Individual: o aparelho adotado, com aviso de "sem sinal")
+  e a **meta de rendimento** do setor. **Salvar máquinas** grava só o que
+  mudou. Enquanto houver algo digitado e não salvo, as atualizações
+  automáticas não apagam os campos.
+- **+ Máquina** (dentro das máquinas abertas) cadastra a próxima; o número
+  de uma máquina removida não é reaproveitado.
+- **Remover** tira a máquina do setor **sem apagar nada**: ela sai da tela e
+  dos relatórios, o histórico fica guardado e adicionar de novo o mesmo
+  número traz tudo de volta (coluna `maquinas.ativa`). Não vale no Coletor
+  Central (as entradas são fixas no aparelho) nem em máquina com Coletor
+  Individual em uso (libere o aparelho antes). O painel só mostra
+  "removida" quando o servidor confirma (servidor anterior à alfa.3 não
+  remove).
 - **Desativar** tira o setor do seletor; o histórico continua nos
   relatórios. **Apagar** só setor sem máquinas e sem produção. Sempre fica
   ao menos um setor ativo.
 - Tudo entra na auditoria e sincroniza com a VPS (item `setores`). Sem
   permissão de edição, o cartão só mostra a lista.
-- Ainda não há como **remover** uma máquina (fases 2/4: dispositivos).
 
 ### Dados por período nos setores novos
 
@@ -600,6 +618,17 @@ Com servidor antigo, só cargas completas, como antes.
   `/api/v2/resumo`.
 - **Coleta**: o setor novo recebe dados dos coletores de 1 por máquina
   (firmware 4.0, fases 2 e 3). Hoje só as Enfestadeiras têm controlador.
+
+### Coletores (⚙ Configurações → Máquinas → Coletores)
+
+Lista dos coletores agrupada em Novos (aguardando adoção), Em uso, Reservas
+e Bloqueados, com etiqueta (`CI-xxxxxx` / `CC-xxxxxx`), setor e máquina,
+último contato, sinal, AP, IP, uso da memória e reinícios; alertas no topo
+(repetidor fora, sem sinal, sinal fraco, relógio, memória). Ações no
+computador da fábrica: **Adotar** (setor + máquina + apelido; a máquina é
+cadastrada se não existir), **Trocar** (outro aparelho assume a máquina),
+**Liberar**, **Identificar** (LED pisca 30 s), **Reiniciar**, **Apelido**,
+**Bloquear**. Na VPS: só leitura. Atualiza a cada 10 s com o cartão na tela.
 
 ## Configurar máquinas (popup — ⚙ Configurações → Máquinas)
 

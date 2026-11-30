@@ -1,5 +1,65 @@
 # Histórico de versões
 
+## 2.0.0-alfa.3 — Coletor Individual (firmware 4.0), tela de Coletores e aba Setores e máquinas (app 2.0.0-alfa.3 · firmware 4.0.0-alfa.1 novo · firmware 3.2 e programa remoto 1.2.0, sem mudança)
+
+Não liberada (produção na 1.7.5). A VPS e o notebook estão com a alfa.2
+(deploy de teste de 30/11/2026); esta é a próxima.
+
+- **Nomes dos dois tipos de coleta**: **Coletor Central** (um ESP32 com
+  várias máquinas ligadas por fio — as Enfestadeiras, firmware 3.2) e
+  **Coletor Individual** (um ESP32 em cada máquina — firmware 4.0). No
+  código continuam `multi` e `unitario`.
+- **Firmware 4.0 do Coletor Individual** (`firmware/coletor_individual/`,
+  sketch novo; o 3.2 não muda): 1 entrada (GPIO 16), RTC DS3231, flash
+  circular de 20 mil ciclos (formato do 3.x), envio por push ao servidor
+  local com assinatura HMAC por aparelho, apaga só até o `ack_ate`, acerta o
+  relógio pela hora do servidor, espera dobrando com atraso aleatório,
+  entra no AP de melhor sinal (e troca com sinal fraco por 2 min ou 3 falhas),
+  rede de socorro `COLETOR-xxxxxx` (botão BOOT 5 s ou 10 min sem rede, com
+  página de situação e configuração), comandos `identificar` (LED pisca
+  30 s) e `reiniciar`, saúde com `resets_1h`. Compila no núcleo 3.3.12
+  (80% da flash). **Ainda sem teste em bancada.**
+- **Provisionamento pela USB** (`ferramentas/provisionar_coletor.py`):
+  grava rede dedicada, servidor, a chave própria do aparelho (a mestra
+  nunca vai para ele) e a hora; confere o STATUS e imprime a etiqueta
+  `CI-xxxxxx`. Registro em `distribuir/coletores_provisionados.csv` (sem
+  segredos). Testado contra um aparelho falso.
+- **Comandos para o Coletor Individual**: `POST /dispositivos`
+  `{acao: identificar|reiniciar}`; vão na resposta do próximo envio do
+  aparelho (expiram em 2 min). O Coletor Central (3.x) não aceita.
+- **Painel → Configurações → Máquinas → Coletores**: lista agrupada (novos,
+  em uso, reservas, bloqueados) com sinal, AP, IP, memória e último contato;
+  alertas (repetidor fora, sem sinal, sinal fraco...); adotar (setor +
+  máquina + apelido), trocar, liberar, identificar, reiniciar, bloquear.
+  Somente leitura na VPS. O cartão do 3.2 virou "Coletor Central (ESP32)".
+- **Configurações → Máquinas** (aba nova, junta tudo o que é de máquina: Setores e máquinas, Coletores e o Coletor Central; a aba Sistema fica só com "Sobre"): clicar num setor abre as
+  máquinas dele — nome, produção (m/h), coletor ligado a cada uma e a meta de
+  rendimento do setor; **+ Máquina** e **Remover**. Remover não apaga nada
+  (coluna nova `maquinas.ativa`, só aditiva): a máquina sai da tela, o
+  histórico fica guardado e readicionar o mesmo número traz de volta; o
+  número de uma removida não é reaproveitado. Recusado no Coletor Central
+  (entradas fixas) e em máquina com Coletor Individual em uso. A remoção
+  sincroniza com a VPS (item `maquina:N` com `"ativa": false`; a VPS alfa.2
+  ainda não entende — precisa da alfa.3). Sai da aba Produção o cartão
+  "Máquinas e meta".
+- **Correção**: o cadastro marcava o Coletor Central como "sem sinal" com ele
+  no ar (o contato só era registrado quando chegava ciclo novo). Agora conta
+  a cada leitura e guarda IP, sinal e AP.
+- Alertas de comunicação com o nome do setor (antes, o identificador).
+- **Correção (sincronização com a VPS, desde a alfa.1)**: o notebook nunca
+  guardava a revisão da VPS depois de uma troca (as duas linhas finais de
+  `_aplicar_resposta` tinham ido parar depois de um `return`), então toda
+  troca era tratada como a primeira — reenviava a configuração inteira a cada
+  15 s e aceitava de volta o que a VPS tinha. Também a auditoria da VPS não
+  era guardada no notebook.
+- **Remoção protegida contra a VPS antiga**: uma VPS anterior à alfa.3 grava a
+  máquina e descarta a remoção — e a devolvia ao notebook, que reativava a
+  máquina (aconteceu em 30/11/2026 com a Máquina 11 do Jacquard). Agora a
+  remoção daqui vale e fica pendente até a VPS ser atualizada. Testado
+  contra a VPS alfa.2 de verdade (código do commit `caa7c87`) e a alfa.3.
+- O botão "+ Máquina" saiu da linha do setor: fica dentro das máquinas abertas.
+- 104 testes.
+
 ## 2.0.0-alfa.2 — fase 2 em andamento: atualização incremental e cadastro de dispositivos (app 2.0.0-alfa.2 · firmware 3.2 e programa remoto 1.2.0, sem mudança)
 
 Não liberada (produção na 1.7.5). A alfa.1 não chegou a ser instalada: o

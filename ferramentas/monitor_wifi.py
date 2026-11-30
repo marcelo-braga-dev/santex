@@ -270,22 +270,39 @@ def gravar_linhas_ciclos(banco, setor, dispositivo, linhas, log=print):
     return novos
 
 
-def registrar_multi_seguro(banco, dispositivo, setor, firmware=None, ip=None):
+def registrar_multi_seguro(banco, dispositivo, setor, firmware=None, ip=None, saude=None):
     """2.0 (fase 2): o ESP32 multi entra no cadastro de dispositivos (ativo,
     no setor dele) a cada contato. Nada aqui pode parar a leitura: ate um
     erro de importacao e engolido."""
     try:
         import dispositivos
-        dispositivos.registrar_multi(banco, dispositivo, setor, firmware=firmware, ip=ip)
+        dispositivos.registrar_multi(banco, dispositivo, setor, firmware=firmware, ip=ip, saude=saude)
     except Exception:  # noqa: BLE001
         pass
 
 
+def saude_do_info(info):
+    """2.0.0-alfa.3: o que o /info do firmware 3.x tem de saude, no formato
+    do cadastro de dispositivos (alertas de sinal fraco e de repetidor)."""
+    saude = {}
+    for chave, destino in (("rssi", "rssi"), ("quedas_wifi", "quedas_wifi"), ("heap_livre", "heap"), ("boots", "boots")):
+        valor = info.get(chave)
+        if isinstance(valor, int) and not isinstance(valor, bool) and (chave != "rssi" or valor < 0):
+            saude[destino] = valor
+    bssid = str(info.get("bssid") or "").strip()
+    if bssid:
+        saude["bssid"] = bssid[:17]
+    if "hora_valida" in info:
+        saude["hora_valida"] = bool(info.get("hora_valida"))
+    return saude
+
+
 def _baixar_ciclos(cliente, banco, setor, info, log):
     """Baixa tudo o que o banco ainda nao tem. Devolve (ultimo id examinado
-    - tudo ate ele esta seguro no banco -, ciclos novos, ciclos perdidos)."""
+    - tudo ate ele esta seguro no banco -, ciclos novos, ciclos perdidos).
+    (O contato com o cadastro de dispositivos e registrado em monitorar(), a
+    cada leitura - nao so quando ha ciclos novos.)"""
     dispositivo = info["dispositivo"]
-    registrar_multi_seguro(banco, dispositivo, setor, info.get("firmware"), getattr(cliente, "ip", None))
     desde = banco.ultimo_id_origem(dispositivo)
     # Ciclos entre o que ja temos e o mais antigo que o ESP32 ainda guarda:
     # o buffer circular encheu e eles foram sobrescritos antes de extraidos.
@@ -412,6 +429,10 @@ def monitorar(enderecos=(), banco=None, setor=SETOR_PADRAO, parar_evento=None, l
                 chave_recusada = True
             status["hora_esp_valida"] = True
             _gravar_estado_ao_vivo(banco, setor, info)
+            # 2.0.0-alfa.3: contato registrado a CADA leitura (antes, so com
+            # ciclo novo - o cadastro acusava "sem sinal" com o ESP32 no ar)
+            registrar_multi_seguro(banco, info["dispositivo"], setor, info.get("firmware"),
+                                   endereco.split(":")[0], saude_do_info(info))
 
             ultimo_id = int(info["ultimo_id"])
             apagado_ate = int(info.get("apagado_ate", 0))

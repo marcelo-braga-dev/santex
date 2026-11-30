@@ -24,6 +24,8 @@ maquina por aparelho).
 """
 
 import re
+import threading
+import time
 from datetime import datetime
 
 PERFIS = ("multi", "unitario")
@@ -103,13 +105,13 @@ def registrar_contato(banco, dispositivo, perfil, firmware=None, ip=None, saude=
     return banco.obter_dispositivo(d["dispositivo"])
 
 
-def registrar_multi(banco, dispositivo, setor, firmware=None, ip=None):
+def registrar_multi(banco, dispositivo, setor, firmware=None, ip=None, saude=None):
     """O ESP32 multi das Enfestadeiras (firmware 3.x): na primeira vez entra
     ja como ativo no setor dele (era assim antes da 2.0 - nao precisa de
     adocao). Nunca levanta excecao: e chamado no caminho da leitura de
     producao, que nao pode parar por causa do cadastro."""
     try:
-        d = registrar_contato(banco, dispositivo, "multi", firmware=firmware, ip=ip)
+        d = registrar_contato(banco, dispositivo, "multi", firmware=firmware, ip=ip, saude=saude)
         if d and d["situacao"] == "novo":
             quando = _agora()
             d.update(situacao="ativo", setor=setor, maquina=None, adotado_em=quando)
@@ -201,11 +203,51 @@ def renomear(banco, dispositivo, apelido, autor=""):
     return banco.obter_dispositivo(d["dispositivo"])
 
 
-ACOES = {"adotar", "liberar", "trocar", "bloquear", "desbloquear", "renomear"}
+# -- comandos para o Coletor Individual (firmware 4.0) ------------------------
+# Ficam so na memoria: vao na resposta do proximo envio do aparelho (a cada
+# ~10 s) e expiram se ele nao aparecer. Nao vale para o Coletor Central (3.x
+# nao entende comandos).
+COMANDOS = ("identificar", "reiniciar")
+VALIDADE_COMANDO_S = 120
+_comandos = {}
+_trava_comandos = threading.Lock()
+
+
+def pedir_comando(banco, dispositivo, comando):
+    d = _exigir(banco, dispositivo)
+    if comando not in COMANDOS:
+        raise ErroDispositivo("Comando inválido.")
+    if d["perfil"] != "unitario":
+        raise ErroDispositivo("Só o Coletor Individual (firmware 4.0) aceita comandos.")
+    if d["situacao"] == "bloqueado":
+        raise ErroDispositivo("Aparelho bloqueado.")
+    with _trava_comandos:
+        _comandos[d["dispositivo"]] = (comando, time.monotonic() + VALIDADE_COMANDO_S)
+    return {**d, "comandoPendente": comando}
+
+
+def retirar_comando(dispositivo):
+    """O comando pendente do aparelho (e tira da fila), ou None."""
+    with _trava_comandos:
+        item = _comandos.pop(dispositivo, None)
+    if item and item[1] >= time.monotonic():
+        return item[0]
+    return None
+
+
+def comando_pendente(dispositivo):
+    with _trava_comandos:
+        item = _comandos.get(dispositivo)
+    return item[0] if item and item[1] >= time.monotonic() else None
+
+
+ACOES = {"adotar", "liberar", "trocar", "bloquear", "desbloquear", "renomear", "identificar", "reiniciar"}
 
 
 def executar(banco, acao, dados, autor=""):
     """POST /dispositivos {"acao": ..., ...} -> registro do aparelho."""
+    if acao in COMANDOS:
+        return pedir_comando(banco, dados.get("dispositivo"), acao)
     if acao == "adotar":
         return adotar(banco, dados.get("dispositivo"), dados.get("setor"), dados.get("maquina"), autor)
     if acao == "trocar":
@@ -220,7 +262,8 @@ def executar(banco, acao, dados, autor=""):
 def lista_para_painel(banco):
     """GET /dispositivos: cada aparelho com "semSinal" calculado agora."""
     agora = datetime.now()
-    return [{**d, "semSinal": sem_sinal(d, agora)} for d in banco.listar_dispositivos()]
+    return [{**d, "semSinal": sem_sinal(d, agora), "comandoPendente": comando_pendente(d["dispositivo"])}
+            for d in banco.listar_dispositivos()]
 
 
 # -- alertas de comunicacao (plano secao 9.4) ---------------------------------
@@ -249,10 +292,23 @@ def alertas(banco, agora=None):
     ativos = [d for d in lista if d["situacao"] == "ativo"]
     saida = []
 
+    nomes = {}
+
+    def nome_setor(slug):
+        if slug not in nomes:
+            try:
+                s = banco.obter_setor(slug)
+            except Exception:  # noqa: BLE001 - so o texto do alerta
+                s = None
+            nomes[slug] = (s or {}).get("nome") or slug
+        return nomes[slug]
+
     def onde(d):
+        if not d["setor"]:
+            return "sem setor"
         if d["perfil"] == "unitario" and d["maquina"]:
-            return f"{d['setor']} · máquina {d['maquina']}"
-        return d["setor"] or "sem setor"
+            return f"{nome_setor(d['setor'])} · máquina {d['maquina']}"
+        return nome_setor(d["setor"])
 
     por_ap = {}
     for d in ativos:
