@@ -18,7 +18,9 @@
 //     falhas -> espera dobrando (2 s -> 60 s) com atraso aleatorio.
 //
 // Ligacao (docs/firmware.md):
-//   GPIO 16  contato do rele da maquina (INPUT_PULLUP, fecha p/ GND = ligada)
+//   GPIO 4 (D4)  contato do rele da maquina (INPUT_PULLUP, fecha p/ GND = ligada)
+//            - escolha do usuario em 01/12/2026 (era o GPIO 16 ate o 4.0.0-alfa.1).
+//              Outros pinos bons para a entrada: 13, 14, 25, 26, 27, 32, 33.
 //            - na instalacao definitiva: optoacoplador ou pull-up 4,7k + 100nF
 //   GPIO 21/22  RTC DS3231 (SDA/SCL), alimentado em 3,3 V
 //   GPIO 2   LED: aceso = maquina ligada; piscando rapido = "identificar"
@@ -45,10 +47,10 @@
 #include <sys/time.h>
 #include "mbedtls/md.h"
 
-const char *FIRMWARE_VERSAO = "4.0.0-alfa.1";
+const char *FIRMWARE_VERSAO = "4.0.0-alfa.2";
 
 // ---- pinos ----
-const uint8_t PINO_ENTRADA = 16;
+const uint8_t PINO_ENTRADA = 4;  // GPIO 4 (D4) - 01/12/2026: era 16 (ver o cabecalho)
 const uint8_t PINO_LED = 2;
 const uint8_t PINO_BOTAO = 0;
 const uint8_t PINO_SDA = 21;

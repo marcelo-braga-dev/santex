@@ -200,11 +200,24 @@ def main(argv=None):
             print(f"{p.device}\t{p.description}")
         return 0
     try:
+        import serial.tools.list_ports
+        porta = args.porta or _porta_unica()
+        encontradas = [p.device for p in serial.tools.list_ports.comports()]
+        if porta.upper() not in (p.upper() for p in encontradas):  # confere antes de pedir a senha
+            raise ErroProvisionamento(f"a porta {porta} não existe agora: o ESP32 está conectado (cabo de dados)? "
+                                      f"Portas encontradas: {', '.join(encontradas) or 'nenhuma'}")
         ssid = args.ssid or input("Rede Wi-Fi dedicada (SSID): ").strip()
         senha = env.get("COLETOR_WIFI_SENHA") or getpass.getpass("Senha da rede dedicada (não aparece): ")
-        porta = args.porta or _porta_unica()
         import serial
-        with serial.Serial(porta, BAUD, timeout=0.5) as ser:
+        import serial.tools.list_ports
+        try:
+            conexao = serial.Serial(porta, BAUD, timeout=0.5)
+        except serial.SerialException:
+            portas = ", ".join(f"{p.device} ({p.description})" for p in serial.tools.list_ports.comports()) or "nenhuma"
+            raise ErroProvisionamento(f"não consegui abrir a porta {porta}: o ESP32 está conectado? (cabo de dados, "
+                                      f"outra porta USB) ou outro programa está usando a porta (feche o monitor serial "
+                                      f"do Arduino IDE). Portas encontradas: {portas}") from None
+        with conexao as ser:
             print(f"Porta {porta} aberta - aguardando o aparelho...")
             time.sleep(2.0)  # abrir a porta reinicia a maioria das placas
             ser.reset_input_buffer()

@@ -202,7 +202,7 @@ diário do banco (já existe) com uma cópia fora do mini-PC.
 ### 7.2 Ligação em cada máquina
 | Item | Escolha |
 |---|---|
-| Entrada | 1 contato seco do relé da máquina (GPIO 16) com isolamento (optoacoplador) ou pull-up externo de 4,7 kΩ + 100 nF, ver `docs/firmware.md` |
+| Entrada | 1 contato seco do relé da máquina (GPIO 4 / D4 — era 16; ver `docs/firmware.md`) com isolamento (optoacoplador) ou pull-up externo de 4,7 kΩ + 100 nF, ver `docs/firmware.md` |
 | Relógio | RTC DS3231 no barramento I²C (GPIO 21/22), como no firmware 3.x |
 | Alimentação | 5 V dentro do painel elétrico, longe dos contatores |
 

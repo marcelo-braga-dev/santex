@@ -262,13 +262,13 @@ Gravação: Arduino IDE, placa **ESP32 Dev Module**, esquema de partição padr�
 máquina (firmware 4.0).
 
 Código: **`firmware/coletor_individual/coletor_individual.ino`**
-(`4.0.0-alfa.1`, sketch separado — o 3.2 não muda). Compila no núcleo
+(`4.0.0-alfa.2`, sketch separado — o 3.2 não muda). Compila no núcleo
 3.3.12 (`arduino-cli compile --fqbn esp32:esp32:esp32 firmware/coletor_individual`,
 80% da flash). **Ainda sem teste em bancada.**
 
 | Item | Como é |
 |---|---|
-| Entrada | GPIO 16, `INPUT_PULLUP`, fecha para GND = ligada; debounce 1 s (o servidor pode mudar: `debounce_ms`) |
+| Entrada | **GPIO 4 (D4)** (até o 4.0.0-alfa.1 era o 16), `INPUT_PULLUP`, fecha para GND = ligada; debounce 1 s (o servidor pode mudar: `debounce_ms`). Outros pinos bons para a entrada: 13, 14, 25, 26, 27, 32, 33 (16/17 só em placa WROOM; 34–39 só com pull-up externo) |
 | Relógio | DS3231 (SDA 21 / SCL 22); hora local como no 3.x; o servidor acerta a cada envio se passar de 3 s |
 | Flash | 20 mil ciclos circulares (formato do 3.x); apaga só até o `ack_ate` |
 | Envio | tarefa própria no núcleo 0: batimento a cada `intervalo_s` (10 s) e na hora em que o estado muda (atraso aleatório até 2 s); falha → espera 2 s → 60 s |

@@ -489,8 +489,26 @@ Painel no navegador sem tocar em nada real: um script que aponta
 depende mais da leitura do Coletor Central (os cartões ficavam "Pausada").
 Conferido com 3 coletores simulados no navegador.
 
+**Primeira bancada com hardware real (01/12/2026)** — ESP32-D0WD-V3 rev 3.1,
+USB CH9102 (COM11; o Windows instalou o driver sozinho, mas o cabo tinha mau
+contato), MAC 20:50:0D:D9:D2:BC → `esp-20500DD9D2BC` / **CI-D9D2BC**, sem RTC,
+flash de 4 MB. Servidor de **teste** (banco temporário, porta 8095, chave-mestra
+real), Wi-Fi `VIVOFIBRA-1D51`:
+- firmware 4.0 gravado pelo `arduino-cli` e iniciando certo (rede de socorro
+  sem configuração, `ID`/`STATUS` pela serial, ciclo com `SIM 1/0` gravado);
+- provisionamento pelo `provisionar_coletor.py` OK (o usuário digitou a senha);
+- apareceu como "novo" em segundos (IP 192.168.15.7, −74 dBm), assinatura
+  aceita; adotado pelo painel (Bancada · Máquina 1) → o ciclo guardado chegou
+  8 s depois, o aparelho recebeu a hora do servidor e liberou a memória
+  (`apagado_ate` = 1); "Identificar" entregue (LED piscou);
+- o ciclo feito antes do provisionamento chegou sem hora (`SEM_HORA`) — certo:
+  o provisionamento reinicia a placa e, sem RTC, a hora de um ciclo de boot
+  anterior não tem como ser calculada;
+- 25 envios OK e 2 falhas no começo (antes do Wi-Fi/servidor) — observar;
+- corrigido depois: o IP aparecia como `::ffff:192.168.15.7`.
+
 **Próximo passo (precisa de hardware)**: teste de bancada com 1 ESP32 livre
-(não o das Enfestadeiras) + RTC + um relé ou botão no GPIO 16: gravar o
+(não o das Enfestadeiras) + RTC + um relé ou botão no GPIO 4 (D4): gravar o
 firmware 4.0, provisionar com `--servidor` apontando para um **servidor de
 teste** (banco temporário, como o `servidor_teste` das sessões de 30/11) ou,
 com o OK do usuário, para o notebook; ver aparecer em Máquinas → Coletores,

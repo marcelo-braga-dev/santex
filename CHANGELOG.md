@@ -1,5 +1,20 @@
 # Histórico de versões
 
+## 2.0.0-alfa.5 — primeira bancada com ESP32 real (app 2.0.0-alfa.5 · firmware do Coletor Individual 4.0.0-alfa.2 · firmware 3.2 e programa remoto 1.2.0, sem mudança)
+
+- **Primeiro Coletor Individual de verdade** (ESP32-D0WD-V3, USB CH9102,
+  CI-D9D2BC) testado contra um servidor de teste (banco temporário):
+  firmware gravado, provisionado, aparece como "novo", adotado pelo painel,
+  ciclos do contato físico chegando em até 2 s com a hora do servidor, sem
+  perda nem duplicação, memória liberada só depois da confirmação,
+  "Identificar" funcionando. Detalhes em `docs/progresso-2.0.md`.
+- **Firmware 4.0.0-alfa.2: entrada da máquina no GPIO 4 (D4)** (era o 16 —
+  escolha do usuário). Outros pinos bons: 13, 14, 25, 26, 27, 32, 33.
+- `provisionar_coletor.py`: confere a porta USB **antes** de pedir a senha e,
+  se não conseguir abrir, explica (cabo, outra porta, monitor serial aberto)
+  e lista as portas encontradas — antes era um erro técnico.
+- O IP do coletor aparece como `192.168.15.7` (antes, `::ffff:192.168.15.7`).
+
 ## 2.0.0-alfa.4 — estado ao vivo dos Coletores Individuais no painel (app 2.0.0-alfa.4 · firmware 4.0.0-alfa.1 e 3.2, programa remoto 1.2.0, sem mudança)
 
 - **Correção**: nos setores de Coletores Individuais, os cartões mostravam

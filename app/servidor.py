@@ -44,7 +44,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from caminhos import dir_backup, dir_base_bundle, dir_dados_usuario
 
-APP_VERSAO = "2.0.0-alfa.4"
+APP_VERSAO = "2.0.0-alfa.5"
 MODO_NUVEM = os.environ.get("PAINEL_MODO", "").strip().lower() == "nuvem"
 # porta padrao da web: http://painel.local (sem ":porta"); na VPS fica atras do Caddy
 PORTA_SERVIDOR = int(os.environ.get("PAINEL_PORTA") or (8080 if MODO_NUVEM else 80))
@@ -973,6 +973,8 @@ class Handler(BaseHTTPRequestHandler):
     def _post_coletor(self):
         """2.0 (fase 2): POST /api/v2/coletor - ver ferramentas/receptor_push.py."""
         ip = self.client_address[0]
+        if ip.lower().startswith("::ffff:"):  # IPv4 num socket IPv6 (dual-stack): "::ffff:192.168.15.7" -> "192.168.15.7"
+            ip = ip[7:]
         if limite_coletor.bloqueado(ip):
             self._responder_json({"ok": False, "erro": "muitas tentativas"}, status=429, cors=False)
             return
