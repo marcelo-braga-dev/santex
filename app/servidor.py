@@ -44,7 +44,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from caminhos import dir_backup, dir_base_bundle, dir_dados_usuario
 
-APP_VERSAO = "2.0.0-alfa.5"
+APP_VERSAO = "2.0.0-alfa.6"
 MODO_NUVEM = os.environ.get("PAINEL_MODO", "").strip().lower() == "nuvem"
 # porta padrao da web: http://painel.local (sem ":porta"); na VPS fica atras do Caddy
 PORTA_SERVIDOR = int(os.environ.get("PAINEL_PORTA") or (8080 if MODO_NUVEM else 80))
@@ -54,7 +54,7 @@ NUVEM_CHAVE = os.environ.get("NUVEM_CHAVE", "").strip()  # VPS: a mesma do .env 
 TIMEOUT_CONEXAO_S = 30  # cliente parado no meio da requisicao nao prende uma thread para sempre
 MAX_CORPO_BYTES = 1_000_000
 ARQUIVO_SEGURANCA = "seguranca.json"
-ROTAS_HARDWARE = ("/iniciar", "/parar", "/esp/acao", "/conexao")  # nunca pela VPS
+ROTAS_HARDWARE = ("/iniciar", "/parar", "/esp/acao", "/conexao", "/coletores/usb", "/coletores/firmware")  # nunca pela VPS
 
 _BASE = dir_base_bundle()
 PAINEL_DIR = os.path.normpath(os.path.join(_BASE, "painel"))
@@ -68,6 +68,7 @@ import nuvem  # noqa: E402
 import setores as cadastro_setores  # noqa: E402
 import dispositivos  # noqa: E402
 import receptor_push  # noqa: E402
+import provisionar_coletor  # noqa: E402
 from banco_dados import BancoDados, NOME_ARQUIVO, imagem_do_logo  # noqa: E402
 from monitor_serial import SETOR_PADRAO  # noqa: E402
 
@@ -180,6 +181,61 @@ def _enderecos_deste_pc():
     except OSError:
         pass
     return tuple(ips)
+
+
+SEGREDO_REDE_COLETORES = "rede_coletores"  # rede Wi-Fi dos coletores guardada neste PC (nunca vai para a VPS)
+SEGREDO_FIRMWARE_COLETOR = "firmware_coletor"  # o .bin para a atualizacao pelo Wi-Fi (versao, sha256, tamanho)
+
+
+def _arquivo_firmware():
+    caminho = os.path.join(dir_dados_usuario(), "firmware_coletor", "coletor_individual.bin")
+    return caminho if os.path.isfile(caminho) else None
+
+
+def _firmware_coletor():
+    """{versao, sha256, tamanho, enviadoEm} do firmware guardado, ou None."""
+    if not _arquivo_firmware():
+        return None
+    try:
+        meta = json.loads(banco.obter_segredo(SEGREDO_FIRMWARE_COLETOR) or "null")
+    except ValueError:
+        return None
+    return meta if isinstance(meta, dict) and meta.get("sha256") else None
+
+
+def _rede_coletores():
+    try:
+        dados = json.loads(banco.obter_segredo(SEGREDO_REDE_COLETORES) or "{}")
+        return dados if isinstance(dados, dict) else {}
+    except ValueError:
+        return {}
+
+
+def _leitura_pelo_cabo():
+    """A leitura do Coletor Central pela USB esta ligada (ai nao se abre porta
+    nenhuma: abrir reinicia a placa ligada nela)."""
+    return monitor_wifi.modo_conexao(dir_dados_usuario()) == "serial" and esta_rodando()
+
+
+def _situacao_usb(porta_servidor=PORTA_SERVIDOR):
+    """GET /coletores/usb: portas, rede guardada (sem a senha) e enderecos
+    deste servidor para o coletor - com a porta em que ESTE servidor atende
+    (um servidor de teste numa porta diferente nunca sugere o de producao)."""
+    porta = "" if porta_servidor == 80 else f":{porta_servidor}"
+    servidores = [f"http://{ip}{porta}" for ip in provisionar_coletor.enderecos_deste_computador()]
+    rede = _rede_coletores()
+    return {"ok": True, "portas": provisionar_coletor.listar_portas(), "servidores": servidores,
+            "rede": {"ssid": rede.get("ssid", ""), "temSenha": bool(rede.get("senha"))},
+            "leituraPeloCabo": _leitura_pelo_cabo(), "temChaveMestra": bool(receptor_push.chave_mestra())}
+
+
+def _cadastrar_maquina_do_aparelho(d, origem, autor):
+    """Adotar numa maquina que o setor ainda nao tem cadastra a maquina (com o
+    apelido do aparelho como nome) - entra na auditoria e sincroniza."""
+    if d and d.get("situacao") == "ativo" and d.get("maquina") and str(d["maquina"]) not in banco.obter_maquinas(d["setor"]):
+        nuvem.aplicar_config(banco, {"setor": d["setor"], "maquinas": {str(d["maquina"]): {
+            "nome": d.get("apelido") or f"Máquina {d['maquina']}", "metrosPorMin": 0}}},
+            SETOR_PADRAO, origem=origem, autor=autor)
 
 
 def _eh_este_computador(ip):
@@ -610,10 +666,31 @@ class Handler(BaseHTTPRequestHandler):
             self._responder_resumo(setor, consulta)
         elif url.path == "/setores":
             self._responder_json(_resposta_setores())
+        elif url.path == "/coletores/firmware.bin":  # 2.0.0-alfa.6: o coletor baixa daqui (rede local)
+            caminho = _arquivo_firmware()
+            if MODO_NUVEM or not caminho:
+                self.send_response(404)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            with open(caminho, "rb") as arquivo:
+                dados = arquivo.read()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(dados)))
+            self.end_headers()
+            self.wfile.write(dados)
+        elif url.path == "/coletores/usb":  # 2.0.0-alfa.6: preparar coletor pelo painel (so neste PC)
+            if MODO_NUVEM or not _eh_este_computador(self.client_address[0]):
+                self._responder_json({"ok": False, "erro": "Só no computador da fábrica (onde a placa está na USB)."}, status=403)
+                return
+            self._responder_json(_situacao_usb(self.server.server_address[1]))
         elif url.path == "/dispositivos":  # 2.0 (fase 2): coletores; na VPS so leitura
             self._responder_json({"dispositivos": dispositivos.lista_para_painel(banco),
                                   "alertas": dispositivos.alertas(banco),
-                                  "semSinalS": dispositivos.SEM_SINAL_S, "podeAlterar": not MODO_NUVEM})
+                                  "semSinalS": dispositivos.SEM_SINAL_S, "podeAlterar": not MODO_NUVEM,
+                                  "firmwareColetor": None if MODO_NUVEM else _firmware_coletor(),
+                                  "esteComputador": _eh_este_computador(self.client_address[0])})
         elif url.path == "/ao-vivo":
             if setor == SETOR_PADRAO:  # o setor do Coletor Central: depende da leitura dele (ou do envio direto a VPS)
                 rodando = nuvem.status_nuvem(dir_dados_usuario())["rodando"] if MODO_NUVEM else esta_rodando()
@@ -934,7 +1011,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._responder_json({"ok": True, "senhas": nuvem.senhas_guardadas(banco)}, cors=False)
             return
-        if rota not in ("/iniciar", "/parar", "/config", "/esp/acao", "/conexao", "/setores", "/dispositivos"):
+        if rota not in ("/iniciar", "/parar", "/config", "/esp/acao", "/conexao", "/setores", "/dispositivos", "/coletores/usb",
+                        "/coletores/firmware"):
             self.send_response(404)
             self.send_header("Content-Length", "0")
             self.end_headers()
@@ -961,6 +1039,10 @@ class Handler(BaseHTTPRequestHandler):
             self._salvar_setores()
         elif rota == "/dispositivos":
             self._salvar_dispositivos()
+        elif rota == "/coletores/usb":
+            self._coletor_usb()
+        elif rota == "/coletores/firmware":
+            self._receber_firmware_coletor()
         elif rota == "/esp/acao":
             try:
                 corpo = self._corpo_json()
@@ -994,7 +1076,38 @@ class Handler(BaseHTTPRequestHandler):
                 limite_coletor.falhou(ip)
             self._responder_json(erro.resposta(), status=erro.status, cors=False)
             return
+        if resposta.get("comando") == "ota":  # 2.0.0-alfa.6: atualizar o firmware pelo Wi-Fi
+            meta = _firmware_coletor()
+            if meta:
+                host = str(self.headers.get("Host") or "").strip() or f"{socket.gethostbyname(socket.gethostname())}:{PORTA_SERVIDOR}"
+                resposta.update(ota_url=f"http://{host}/coletores/firmware.bin", ota_sha256=meta["sha256"], ota_versao=meta["versao"])
+            else:
+                resposta["comando"] = None
         self._responder_json(resposta, status=status, cors=False)
+
+    def _receber_firmware_coletor(self):
+        """POST /coletores/firmware (corpo = o .bin): guarda o firmware que os
+        Coletores Individuais vao baixar pelo Wi-Fi."""
+        try:
+            tamanho = int(self.headers.get("Content-Length", 0) or 0)
+        except ValueError:
+            tamanho = 0
+        if not 0 < tamanho <= provisionar_coletor.TAMANHO_MAX_FIRMWARE + 1:
+            self._responder_json({"ok": False, "erro": "Arquivo vazio ou grande demais para ser um firmware."}, status=400)
+            return
+        dados = self.rfile.read(tamanho)
+        try:
+            meta = provisionar_coletor.ler_firmware_bin(dados)
+        except provisionar_coletor.ErroProvisionamento as erro:
+            self._responder_json({"ok": False, "erro": str(erro)[:1].upper() + str(erro)[1:] + "."}, status=400)
+            return
+        pasta = os.path.join(dir_dados_usuario(), "firmware_coletor")
+        os.makedirs(pasta, exist_ok=True)
+        with open(os.path.join(pasta, "coletor_individual.bin"), "wb") as arquivo:
+            arquivo.write(dados)
+        meta["enviadoEm"] = datetime.now().isoformat(timespec="seconds")
+        banco.salvar_segredo(SEGREDO_FIRMWARE_COLETOR, json.dumps(meta))
+        self._responder_json({"ok": True, "firmwareColetor": _firmware_coletor()})
 
     def _post_nuvem(self, rota):
         """VPS: recebe do ESP32 (/api/nuvem/enviar) e do notebook
@@ -1072,17 +1185,87 @@ class Handler(BaseHTTPRequestHandler):
             self._responder_json({"ok": False, "erro": "JSON invalido"}, status=400)
             return
         origem, autor = self._origem_autor()
+        acao = str(corpo.get("acao", ""))
+        if acao in ("atualizar", "atualizar_todos"):  # firmware pelo Wi-Fi
+            meta = _firmware_coletor()
+            if not meta:
+                self._responder_json({"ok": False, "erro": "Envie antes o arquivo do firmware (.bin)."}, status=400)
+                return
+            if acao == "atualizar_todos":
+                pedidos = [d["dispositivo"] for d in banco.listar_dispositivos()
+                           if d["perfil"] == "unitario" and d["situacao"] in ("ativo", "novo", "reserva") and d.get("firmware") != meta["versao"]]
+                for disp in pedidos:
+                    dispositivos.pedir_comando(banco, disp, "ota")
+                self._responder_json({"ok": True, "pedidos": len(pedidos), "dispositivos": dispositivos.lista_para_painel(banco)})
+                return
         try:
-            d = dispositivos.executar(banco, str(corpo.get("acao", "")), corpo, autor)
+            d = dispositivos.executar(banco, acao, corpo, autor)
         except dispositivos.ErroDispositivo as erro:
             self._responder_json({"ok": False, "erro": str(erro)}, status=400)
             return
-        if d and d.get("situacao") == "ativo" and d.get("maquina") and str(d["maquina"]) not in banco.obter_maquinas(d["setor"]):
-            nuvem.aplicar_config(banco, {"setor": d["setor"], "maquinas": {str(d["maquina"]): {
-                "nome": d.get("apelido") or f"Máquina {d['maquina']}", "metrosPorMin": 0}}},
-                SETOR_PADRAO, origem=origem, autor=autor)
+        _cadastrar_maquina_do_aparelho(d, origem, autor)
         self._responder_json({"ok": True, "dispositivo": d, "dispositivos": dispositivos.lista_para_painel(banco),
                               "configRev": nuvem.versao_config()})
+
+    def _coletor_usb(self):
+        """2.0.0-alfa.6: POST /coletores/usb {acao: ler|preparar, ...} - o que o
+        terminal (ferramentas/provisionar_coletor.py) fazia, pelo painel. So
+        neste computador: a placa esta na USB dele."""
+        if not _eh_este_computador(self.client_address[0]):
+            self._responder_json({"ok": False, "erro": "Só no computador da fábrica (onde a placa está na USB)."}, status=403)
+            return
+        try:
+            corpo = self._corpo_json()
+        except (ValueError, UnicodeDecodeError):
+            self._responder_json({"ok": False, "erro": "JSON invalido"}, status=400)
+            return
+        if _leitura_pelo_cabo():
+            self._responder_json({"ok": False, "erro": "A leitura do Coletor Central está ligada pelo cabo USB: pause a "
+                                  "leitura antes (abrir uma porta USB reinicia a placa ligada nela)."}, status=409)
+            return
+        origem, autor = self._origem_autor()
+        porta = str(corpo.get("porta") or "").strip()
+        if not porta or porta not in [p["porta"] for p in provisionar_coletor.listar_portas()]:
+            self._responder_json({"ok": False, "erro": "Escolha a porta USB da placa (clique em Procurar)."}, status=400)
+            return
+        try:
+            if corpo.get("acao") == "ler":
+                st = provisionar_coletor.ler_aparelho(porta)
+                st.pop("saude", None)
+                existente = banco.obter_dispositivo(st.get("dispositivo", ""))
+                self._responder_json({"ok": True, "aparelho": st, "cadastro": existente})
+                return
+            if corpo.get("acao") != "preparar":
+                self._responder_json({"ok": False, "erro": "Ação inválida."}, status=400)
+                return
+            rede = _rede_coletores()
+            ssid = str(corpo.get("ssid") or "").strip()
+            senha = str(corpo.get("senha") or "")
+            if not senha and rede.get("ssid") == ssid:
+                senha = rede.get("senha", "")  # a guardada neste computador
+            servidor = str(corpo.get("servidor") or "").strip().rstrip("/")
+            st = provisionar_coletor.preparar_pela_usb(
+                porta, receptor_push.chave_mestra(), ssid, senha, servidor, ap_senha=provisionar_coletor.senha_ap(),
+                registro=os.path.join(dir_dados_usuario(), "coletores_provisionados.csv"))
+        except provisionar_coletor.ErroProvisionamento as erro:
+            self._responder_json({"ok": False, "erro": str(erro)[:1].upper() + str(erro)[1:]}, status=400)
+            return
+        if corpo.get("lembrar"):
+            banco.salvar_segredo(SEGREDO_REDE_COLETORES, json.dumps({"ssid": ssid, "senha": senha}))
+        st.pop("saude", None)
+        d = dispositivos.registrar_contato(banco, st["dispositivo"], "unitario", st.get("firmware"))
+        aviso = ""
+        try:
+            apelido = str(corpo.get("apelido") or "").strip()
+            if apelido:
+                d = dispositivos.renomear(banco, st["dispositivo"], apelido, autor)
+            if corpo.get("setor") and corpo.get("maquina") and d and d["situacao"] in ("novo", "reserva"):
+                d = dispositivos.adotar(banco, st["dispositivo"], corpo["setor"], corpo["maquina"], autor)
+                _cadastrar_maquina_do_aparelho(d, origem, autor)
+        except dispositivos.ErroDispositivo as erro:  # preparado, mas a adocao ficou para depois
+            aviso = f"Coletor preparado, mas não foi adotado: {erro}"
+        self._responder_json({"ok": True, "aparelho": st, "dispositivo": d, "aviso": aviso,
+                              "dispositivos": dispositivos.lista_para_painel(banco), "configRev": nuvem.versao_config()})
 
     def _salvar_config(self):
         try:

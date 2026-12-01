@@ -207,7 +207,7 @@ def renomear(banco, dispositivo, apelido, autor=""):
 # Ficam so na memoria: vao na resposta do proximo envio do aparelho (a cada
 # ~10 s) e expiram se ele nao aparecer. Nao vale para o Coletor Central (3.x
 # nao entende comandos).
-COMANDOS = ("identificar", "reiniciar")
+COMANDOS = ("identificar", "reiniciar", "ota")  # "ota" = atualizar o firmware pelo Wi-Fi
 VALIDADE_COMANDO_S = 120
 _comandos = {}
 _trava_comandos = threading.Lock()
@@ -241,13 +241,15 @@ def comando_pendente(dispositivo):
     return item[0] if item and item[1] >= time.monotonic() else None
 
 
-ACOES = {"adotar", "liberar", "trocar", "bloquear", "desbloquear", "renomear", "identificar", "reiniciar"}
+ACOES = {"adotar", "liberar", "trocar", "bloquear", "desbloquear", "renomear", "identificar", "reiniciar", "atualizar"}
 
 
 def executar(banco, acao, dados, autor=""):
     """POST /dispositivos {"acao": ..., ...} -> registro do aparelho."""
-    if acao in COMANDOS:
+    if acao in ("identificar", "reiniciar"):
         return pedir_comando(banco, dados.get("dispositivo"), acao)
+    if acao == "atualizar":  # firmware pelo Wi-Fi (o servidor confere antes se ha um .bin enviado)
+        return pedir_comando(banco, dados.get("dispositivo"), "ota")
     if acao == "adotar":
         return adotar(banco, dados.get("dispositivo"), dados.get("setor"), dados.get("maquina"), autor)
     if acao == "trocar":

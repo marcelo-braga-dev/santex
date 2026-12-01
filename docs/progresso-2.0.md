@@ -507,6 +507,13 @@ real), Wi-Fi `VIVOFIBRA-1D51`:
 - 25 envios OK e 2 falhas no começo (antes do Wi-Fi/servidor) — observar;
 - corrigido depois: o IP aparecia como `::ffff:192.168.15.7`.
 
+**alfa.6 (01/12/2026)**: preparo do Coletor Individual pelo painel (sem
+terminal) e firmware pelo Wi-Fi com conferência de SHA-256. `.bin` real
+reconhecido pelo servidor (versão lida de dentro). Placa 2 (CI-C4C01C,
+COM12) gravada com o 4.0.0-alfa.3; falta conferir na bancada o preparo pelo
+painel e a atualização para `distribuir/coletor_individual-4.0.0-teste.1.bin`
+(mesmo código, só a versão muda). Placa 1 ainda no alfa.2 (sem OTA).
+
 **Próximo passo (precisa de hardware)**: teste de bancada com 1 ESP32 livre
 (não o das Enfestadeiras) + RTC + um relé ou botão no GPIO 4 (D4): gravar o
 firmware 4.0, provisionar com `--servidor` apontando para um **servidor de

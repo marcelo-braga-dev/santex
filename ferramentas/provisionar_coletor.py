@@ -175,6 +175,104 @@ def registrar(st, ssid, servidor, caminho=ARQUIVO_REGISTRO):
                     st.get("firmware", ""), ssid, servidor])
 
 
+# ---------------------------------------------------------------------------
+# Pelo painel (2.0.0-alfa.6): Configuracoes -> Maquinas -> Coletores ->
+# "+ Novo coletor (USB)". O servidor do computador da fabrica chama estas
+# funcoes; ninguem precisa do terminal depois de gravar o firmware.
+# ---------------------------------------------------------------------------
+VIDS_USB_SERIAL = {"10C4": "Silicon Labs CP210x", "1A86": "WCH CH340/CH9102", "0403": "FTDI", "303A": "USB do próprio ESP32"}
+_trava_usb = __import__("threading").Lock()  # uma porta USB por vez
+
+
+def listar_portas():
+    """[{porta, descricao, provavelEsp}] das portas seriais do computador."""
+    import serial.tools.list_ports
+    saida = []
+    for p in serial.tools.list_ports.comports():
+        vid = f"{p.vid:04X}" if p.vid is not None else ""
+        saida.append({"porta": p.device, "descricao": p.description or "", "chip": VIDS_USB_SERIAL.get(vid, ""),
+                      "provavelEsp": vid in VIDS_USB_SERIAL})
+    return sorted(saida, key=lambda x: (not x["provavelEsp"], x["porta"]))
+
+
+def _abrir(porta):
+    import serial
+    try:
+        ser = serial.Serial(porta, BAUD, timeout=0.5)
+    except serial.SerialException:
+        raise ErroProvisionamento(f"não consegui abrir a {porta}: a placa está conectada (cabo de dados)? Feche o monitor "
+                                  "serial do Arduino IDE, se estiver aberto.") from None
+    time.sleep(2.0)  # abrir a porta reinicia a maioria das placas
+    ser.reset_input_buffer()
+    return ser
+
+
+def ler_aparelho(porta):
+    """Le o STATUS de um Coletor Individual na USB (sem gravar nada)."""
+    with _trava_usb, _abrir(porta) as ser:
+        aparelho = Aparelho(ser, log=lambda *_: None)
+        aparelho.identificar()
+        return aparelho.status()
+
+
+def preparar_pela_usb(porta, mestra, ssid, senha, servidor, ap_senha="", registro=None):
+    """Provisiona pela USB (o que o terminal fazia) e devolve o STATUS."""
+    with _trava_usb, _abrir(porta) as ser:
+        st = provisionar(Aparelho(ser, log=lambda *_: None), mestra, ssid, senha, servidor, ap_senha=ap_senha)
+    if registro:
+        try:
+            registrar(st, ssid, servidor, registro)
+        except OSError:
+            pass  # o registro e so conferencia
+    return st
+
+
+def enderecos_deste_computador():
+    """IPs IPv4 deste computador (para o coletor achar o servidor). O
+    primeiro e o da rota padrao (o mais provavel)."""
+    import socket
+    ips = []
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("10.255.255.255", 1))  # nao envia nada: so escolhe a placa de rede
+        ips.append(s.getsockname()[0])
+        s.close()
+    except OSError:
+        pass
+    try:
+        for ip in socket.gethostbyname_ex(socket.gethostname())[2]:
+            if ip not in ips:
+                ips.append(ip)
+    except OSError:
+        pass
+    return [ip for ip in ips if not ip.startswith(("127.", "169.254."))]
+
+
+# ---------------------------------------------------------------------------
+# Atualizacao pelo Wi-Fi (2.0.0-alfa.6): o .bin enviado pelo painel.
+# ---------------------------------------------------------------------------
+TAMANHO_MAX_FIRMWARE = 1310720  # particao de programa do esquema padrao (1,25 MB)
+
+
+def ler_firmware_bin(dados):
+    """Confere que `dados` e o firmware do Coletor Individual (.bin do Arduino)
+    e devolve {"versao", "sha256", "tamanho"}. ErroProvisionamento senao."""
+    import hashlib
+    import re
+    if not dados or len(dados) < 1024:
+        raise ErroProvisionamento("arquivo vazio ou pequeno demais para ser um firmware")
+    if len(dados) > TAMANHO_MAX_FIRMWARE:
+        raise ErroProvisionamento(f"arquivo maior que a área de programa do ESP32 ({TAMANHO_MAX_FIRMWARE} bytes)")
+    if dados[0] != 0xE9:
+        raise ErroProvisionamento("não é um firmware de ESP32 (use o .bin do sketch, não o .bootloader nem o .merged)")
+    if b"Coletor Individual - firmware " not in dados:
+        raise ErroProvisionamento("esse firmware não é o do Coletor Individual (firmware/coletor_individual)")
+    achou = re.search(rb"\x00(4\.\d+\.\d+(?:-[a-z]+\.\d+)?)\x00", dados)
+    if not achou:
+        raise ErroProvisionamento("não achei a versão dentro do firmware")
+    return {"versao": achou.group(1).decode("ascii"), "sha256": hashlib.sha256(dados).hexdigest(), "tamanho": len(dados)}
+
+
 def _porta_unica():
     import serial.tools.list_ports
     portas = list(serial.tools.list_ports.comports())

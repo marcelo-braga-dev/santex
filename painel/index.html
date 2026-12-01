@@ -1355,6 +1355,21 @@
   .dv-form { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; padding-top: 6px; border-top: 1px dashed var(--border); margin-top: 4px; }
   .dv-form .config-field { flex: 1 1 140px; min-width: 0; }
   .dv-form-acoes { display: flex; gap: 6px; }
+  .dv-barra { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: 0 0 12px; margin-bottom: 12px; border-bottom: 1px dashed var(--border); }
+  .dv-barra-acoes { display: flex; gap: 6px; flex-wrap: wrap; }
+  .dv-fw { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--ink-600); }
+  .dv-fw strong { color: var(--ink-900); font-family: var(--font-mono); }
+  .dv-fw-data { opacity: .8; }
+  .dv-fw label.btn { cursor: pointer; }
+  .dv-usb { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; margin-bottom: 14px; border-radius: 10px; border: 1.5px solid var(--accent); background: var(--accent-wash); }
+  .dv-usb-titulo { font-weight: 700; font-size: 13px; color: var(--ink-900); }
+  .dv-usb-titulo span { font-weight: 400; color: var(--ink-600); font-size: 12px; }
+  .dv-usb-grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; align-items: end; }
+  .dv-usb-linha { display: flex; gap: 6px; }
+  .dv-usb-linha .select { flex: 1; min-width: 0; }
+  .dv-usb-check { flex-direction: row !important; align-items: center; gap: 6px; font-size: 12px; }
+  .dv-usb-placa { font-size: 12.5px; color: var(--ink-700, var(--ink-600)); }
+  .dv-usb-ok { font-size: 12.5px; color: var(--ok, #1a7f37); font-weight: 600; }
   .cfg-acao { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 11px 14px; border-radius: 11px; border: 1px solid var(--border-strong); background: var(--surface-raised); color: var(--ink-900); font: inherit; text-align: left; cursor: pointer; transition: border-color .15s, transform .12s; }
   .cfg-acao:hover { border-color: var(--accent); transform: translateY(-1px); }
   .cfg-acao strong { font-size: 13.5px; }

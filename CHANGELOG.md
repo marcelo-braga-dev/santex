@@ -1,5 +1,30 @@
 # Histórico de versões
 
+## 2.0.0-alfa.6 — Coletor Individual preparado pelo painel e firmware pelo Wi-Fi (app 2.0.0-alfa.6 · firmware do Coletor Individual 4.0.0-alfa.3 · firmware 3.2 e programa remoto 1.2.0, sem mudança)
+
+- **Sem terminal depois de gravar o firmware**: Configurações → Máquinas →
+  Coletores → **"+ Novo coletor (USB)"** (só no computador da fábrica, onde a
+  placa está na USB). Procura as portas, lê a placa (etiqueta, firmware),
+  grava rede Wi-Fi + servidor (sugerido: o próprio endereço, com a porta em
+  que atende) + chave do aparelho + hora, e já sai **adotada** no setor e
+  na máquina escolhidos (a máquina é cadastrada se faltar). A rede pode ficar
+  guardada neste computador (a senha nunca volta para o painel nem vai para
+  a VPS). Recusa se a leitura do Coletor Central estiver ligada pelo cabo
+  (abrir uma porta USB reinicia a placa ligada nela). Rota `/coletores/usb`.
+- **Atualização do firmware pelo Wi-Fi** (Coletor Individual 4.0.0-alfa.3 ou
+  mais novo): envia-se o `.bin` uma vez pelo painel ("Enviar firmware") —
+  o servidor confere que é o firmware do Coletor Individual e lê a versão de
+  dentro do arquivo — e "Atualizar firmware" (um) ou "Atualizar todos" (os
+  que estão em outra versão). O aparelho baixa do próprio servidor local,
+  **confere o SHA-256 antes de ativar** (diferente = descarta e segue na
+  versão atual) e reinicia; o resultado vai na saúde ("última
+  atualização"). Rotas `/coletores/firmware` e `/coletores/firmware.bin`.
+  Sem ondas/canário nem volta automática ainda.
+- O servidor de teste em outra porta passou a sugerir o próprio endereço
+  (antes sugeria a porta 80, a do painel de produção).
+- `ferramentas/provisionar_coletor.py` entra no `.exe` e no pacote da VPS.
+- 106 testes.
+
 ## 2.0.0-alfa.5 — primeira bancada com ESP32 real (app 2.0.0-alfa.5 · firmware do Coletor Individual 4.0.0-alfa.2 · firmware 3.2 e programa remoto 1.2.0, sem mudança)
 
 - **Primeiro Coletor Individual de verdade** (ESP32-D0WD-V3, USB CH9102,

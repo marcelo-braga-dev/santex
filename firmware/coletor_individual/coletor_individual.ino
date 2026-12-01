@@ -31,6 +31,12 @@
 //   CHAVE <64 hex> | APSENHA <senha> | HORA <epoch local> | REINICIAR
 //   SIM 1 | SIM 0 | SIM -   (bancada: simula a maquina ligada/desligada/real)
 //
+// Atualizacao pelo Wi-Fi (4.0.0-alfa.3): o painel pede "ota" na resposta de um
+// envio, com ota_url (o .bin no proprio servidor local), ota_sha256 e
+// ota_versao. O aparelho baixa, confere o SHA-256 ANTES de ativar a imagem
+// nova (diferente = descarta e segue na versao atual) e reinicia. O resultado
+// vai na saude ("ota": ok / o erro).
+//
 // Sem watchdog customizado, de proposito (instavel no nucleo 3.3.12 - ver
 // docs/firmware.md "Watchdog: removido de proposito").
 // =====================================================================
@@ -46,8 +52,10 @@
 #include <time.h>
 #include <sys/time.h>
 #include "mbedtls/md.h"
+#include "mbedtls/sha256.h"
+#include <Update.h>
 
-const char *FIRMWARE_VERSAO = "4.0.0-alfa.2";
+const char *FIRMWARE_VERSAO = "4.0.0-alfa.3";
 
 // ---- pinos ----
 const uint8_t PINO_ENTRADA = 4;  // GPIO 4 (D4) - 01/12/2026: era 16 (ver o cabecalho)
@@ -162,6 +170,7 @@ volatile uint32_t enviosFalhos = 0;
 volatile unsigned long identificarAte = 0;
 volatile unsigned long reiniciarEmMs = 0;
 char erroEnvio[96] = "";
+char resultadoOta[80] = "";  // ultima atualizacao pelo Wi-Fi ("" = nenhuma neste boot)
 uint32_t seqEnvio = 0;
 uint8_t resets1h = 0;
 
@@ -764,6 +773,11 @@ String saudeJson() {
   j += rtcPresente ? F("DS3231") : F("nenhum");
   j += F("\",\"boots\":");
   j += contagemBoots;
+  if (resultadoOta[0]) {
+    j += F(",\"ota\":\"");
+    j += resultadoOta;
+    j += '"';
+  }
   j += '}';
   return j;
 }
@@ -840,6 +854,86 @@ void anotarErro(const char *texto) {
   strlcpy(erroEnvio, texto, sizeof(erroEnvio));
 }
 
+// Baixa o firmware novo do servidor local e grava na particao livre. So
+// ativa (Update.end) se o SHA-256 bater - senao descarta e segue na atual.
+bool atualizarPeloWifi(const String &url, const String &shaEsperado, const String &versao) {
+  if (!url.startsWith("http://") || shaEsperado.length() != 64) {
+    strlcpy(resultadoOta, "pedido de atualizacao invalido", sizeof(resultadoOta));
+    return false;
+  }
+  if (versao == FIRMWARE_VERSAO) {
+    strlcpy(resultadoOta, "ja estava nesta versao", sizeof(resultadoOta));
+    return false;
+  }
+  Serial.print(F("# Atualizando o firmware pelo Wi-Fi para "));
+  Serial.println(versao);
+  WiFiClient cliente;
+  HTTPClient http;
+  http.setConnectTimeout(5000);
+  http.setTimeout(15000);
+  if (!http.begin(cliente, url)) {
+    strlcpy(resultadoOta, "endereco do firmware invalido", sizeof(resultadoOta));
+    return false;
+  }
+  int codigo = http.GET();
+  int tamanho = http.getSize();
+  if (codigo != 200 || tamanho <= 0) {
+    snprintf(resultadoOta, sizeof(resultadoOta), "download falhou (HTTP %d)", codigo);
+    http.end();
+    return false;
+  }
+  if (!Update.begin(tamanho)) {
+    snprintf(resultadoOta, sizeof(resultadoOta), "sem espaco para o firmware (%d bytes)", tamanho);
+    http.end();
+    return false;
+  }
+  mbedtls_sha256_context sha;
+  mbedtls_sha256_init(&sha);
+  mbedtls_sha256_starts(&sha, 0);
+  WiFiClient *fluxo = http.getStreamPtr();
+  static uint8_t bloco[1024];
+  int recebido = 0;
+  unsigned long ultimoDado = millis();
+  while (recebido < tamanho && millis() - ultimoDado < 20000UL) {
+    size_t disponivel = fluxo->available();
+    if (!disponivel) {
+      if (!http.connected()) break;
+      vTaskDelay(pdMS_TO_TICKS(5));
+      continue;
+    }
+    size_t n = fluxo->readBytes(bloco, min(disponivel, sizeof(bloco)));
+    if (n == 0) continue;
+    if (Update.write(bloco, n) != n) break;
+    mbedtls_sha256_update(&sha, bloco, n);
+    recebido += n;
+    ultimoDado = millis();
+  }
+  http.end();
+  uint8_t resumo[32];
+  mbedtls_sha256_finish(&sha, resumo);
+  mbedtls_sha256_free(&sha);
+  char hex[65];
+  for (uint8_t i = 0; i < 32; i++) sprintf(hex + i * 2, "%02x", resumo[i]);
+  hex[64] = '\0';
+  if (recebido != tamanho) {
+    Update.abort();
+    snprintf(resultadoOta, sizeof(resultadoOta), "download incompleto (%d de %d bytes)", recebido, tamanho);
+    return false;
+  }
+  if (!shaEsperado.equalsIgnoreCase(hex)) {
+    Update.abort();  // arquivo diferente do enviado ao painel: nada muda
+    strlcpy(resultadoOta, "SHA-256 nao confere - atualizacao descartada", sizeof(resultadoOta));
+    return false;
+  }
+  if (!Update.end(true)) {
+    snprintf(resultadoOta, sizeof(resultadoOta), "falha ao ativar o firmware (erro %u)", (unsigned)Update.getError());
+    return false;
+  }
+  Serial.println(F("# Firmware novo gravado e conferido - reiniciando"));
+  reiniciarEmMs = millis() + 500;  // o loop salva o estado da maquina e reinicia
+  return true;
+}
+
 void aplicarComando(const String &comando) {
   if (comando == "identificar") {
     identificarAte = millis() + IDENTIFICAR_MS;
@@ -897,7 +991,11 @@ int enviarLote(Preferences &p, WiFiClient &cliente, HTTPClient &http) {
       p.putUShort("deb", valor);
     }
     String comando = jsonTexto(resposta, "comando");
-    if (comando.length()) aplicarComando(comando);
+    if (comando == "ota") {
+      atualizarPeloWifi(jsonTexto(resposta, "ota_url"), jsonTexto(resposta, "ota_sha256"), jsonTexto(resposta, "ota_versao"));
+    } else if (comando.length()) {
+      aplicarComando(comando);
+    }
     ultimoEnvioOkMs = millis();
     enviosOk = enviosOk + 1;
     falhasSeguidas = 0;

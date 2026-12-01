@@ -262,7 +262,7 @@ Gravação: Arduino IDE, placa **ESP32 Dev Module**, esquema de partição padr�
 máquina (firmware 4.0).
 
 Código: **`firmware/coletor_individual/coletor_individual.ino`**
-(`4.0.0-alfa.2`, sketch separado — o 3.2 não muda). Compila no núcleo
+(`4.0.0-alfa.3`, sketch separado — o 3.2 não muda). Compila no núcleo
 3.3.12 (`arduino-cli compile --fqbn esp32:esp32:esp32 firmware/coletor_individual`,
 80% da flash). **Ainda sem teste em bancada.**
 
@@ -277,9 +277,19 @@ Código: **`firmware/coletor_individual/coletor_individual.ino`**
 | LED (GPIO 2) | aceso = máquina ligada; piscando rápido = comando "identificar" (30 s) |
 | Serial 115200 | `ID`, `STATUS`, `SSID`, `SENHA`, `SERVIDOR`, `CHAVE`, `APSENHA`, `HORA`, `REINICIAR`, `AP`, `SIM 1/0/-` (bancada) — usados pelo `ferramentas/provisionar_coletor.py` |
 
-Passo a passo de um coletor novo: gravar o firmware (USB, uma vez) →
-`python ferramentas/provisionar_coletor.py` → instalar na máquina → adotar
-em Configurações → Máquinas → Coletores.
+Passo a passo de um coletor novo: gravar o firmware (USB, uma vez, pelo
+Arduino IDE) → com a placa ainda na USB do computador da fábrica, no painel:
+Configurações → Máquinas → Coletores → **"+ Novo coletor (USB)"** (rede,
+servidor e máquina; já sai adotado) → desconectar e instalar na máquina. O
+terminal (`python ferramentas/provisionar_coletor.py`) continua valendo.
+
+**Atualização pelo Wi-Fi** (4.0.0-alfa.3 ou mais novo): no Arduino IDE,
+*Sketch → Exportar binário compilado* gera o `coletor_individual.ino.bin`;
+no painel, "Enviar firmware (.bin)" e "Atualizar firmware" (ou "Atualizar
+todos"). O aparelho recebe `comando: "ota"` com `ota_url`, `ota_sha256` e
+`ota_versao` na resposta de um envio, baixa do servidor local, confere o
+SHA-256 antes de ativar e reinicia. Aparelhos com o 4.0.0-alfa.1/alfa.2 não
+sabem se atualizar: precisam de uma gravação pela USB.
 
 O **4.0** é o do coletor de **uma máquina** (fase 3 do
 [plano da 2.0](plano-2.0.md), seções 7 e 8). O lado do servidor já está
