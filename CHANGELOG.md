@@ -1,5 +1,15 @@
 # Histórico de versões
 
+## 2.0.0-alfa.7 — correção do .exe da alfa.6 (app 2.0.0-alfa.7 · firmwares sem mudança)
+
+- **O `.exe` da alfa.6 não abria** (`ModuleNotFoundError: getpass`): as
+  ferramentas entram no `.exe` como arquivos soltos e o PyInstaller não viu o
+  `import getpass` da ferramenta de provisionamento. Agora ela só importa
+  `getpass`/`argparse` quando roda pelo terminal, o gerador declara esses
+  módulos (`--hidden-import`) e um teste confere, a cada execução, que todo
+  módulo da biblioteca padrão importado no topo das ferramentas do `.exe`
+  está garantido no pacote. A VPS não foi afetada (roda o código-fonte).
+
 ## 2.0.0-alfa.6 — Coletor Individual preparado pelo painel e firmware pelo Wi-Fi (app 2.0.0-alfa.6 · firmware do Coletor Individual 4.0.0-alfa.3 · firmware 3.2 e programa remoto 1.2.0, sem mudança)
 
 - **Sem terminal depois de gravar o firmware**: Configurações → Máquinas →

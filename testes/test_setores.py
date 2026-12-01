@@ -697,6 +697,48 @@ class TesteGeradoresLevamOsModulos(unittest.TestCase):
         self.assertIn(r'painel\js', pacote)
         self.assertIn("'js'", exe)
 
+    def test_biblioteca_padrao_das_ferramentas_esta_no_exe(self):
+        """2.0.0-alfa.7: as ferramentas entram no .exe como arquivos soltos
+        (--add-data) e o PyInstaller nao analisa os imports delas - o alfa.6
+        nao abria por falta do getpass. Todo modulo da biblioteca padrao
+        importado por elas precisa estar garantido: importado pelo codigo do
+        app (que o PyInstaller analisa), ja congelado no base_library ou
+        declarado com --hidden-import no gerador."""
+        import re
+        from test_nuvem import RAIZ
+        ler = lambda *p: open(os.path.join(RAIZ, *p), encoding="utf-8").read()  # noqa: E731
+        exe = ler("gerar", "exe_fabrica.py")
+        empacotadas = set(re.findall(r'"ferramentas",\s*"(\w+)\.py"', exe))
+        self.assertIn("provisionar_coletor", empacotadas)
+
+        def imports(texto):
+            nomes = set(re.findall(r"^\s*import\s+([\w.]+)", texto, re.M)) | set(re.findall(r"^\s*from\s+([\w.]+)\s+import", texto, re.M))
+            nomes |= set(re.findall(r'__import__\("([\w.]+)"\)', texto))
+            return {n.split(".")[0] for n in nomes}
+
+        padrao = set(sys.stdlib_module_names)
+        app = set()
+        for nome in os.listdir(os.path.join(RAIZ, "app")):
+            if nome.endswith(".py"):
+                app |= imports(ler("app", nome))
+        # o que o app importa puxa junto o que esses modulos importam (o
+        # PyInstaller segue a cadeia); os do base_library vem sempre
+        garantidos = {m for m in app if m in padrao} | set(sys.builtin_module_names) | {
+            "os", "re", "sys", "io", "time", "json", "codecs", "collections", "functools", "datetime", "hashlib",
+            "hmac", "threading", "socket", "struct", "base64", "random", "math", "string", "copy", "types",
+            "warnings", "weakref", "enum", "operator", "keyword", "traceback", "linecache", "tempfile", "shutil",
+            "urllib", "http", "email", "glob", "fnmatch", "stat", "posixpath", "ntpath", "genericpath", "subprocess",
+            "unicodedata", "secrets", "uuid", "zipfile", "gzip", "zlib", "contextlib", "sqlite3", "logging", "platform"}
+        declarados = set(re.findall(r'--hidden-import=([\w.]+)', exe))
+        for modulo in sorted(empacotadas):
+            caminho = os.path.join(RAIZ, "ferramentas", f"{modulo}.py")
+            if not os.path.isfile(caminho):
+                continue
+            faltam = sorted(m for m in imports(ler("ferramentas", f"{modulo}.py"))
+                            if m in padrao and m not in garantidos and m not in {d.split(".")[0] for d in declarados})
+            with self.subTest(modulo=modulo):
+                self.assertEqual(faltam, [], f"declare em gerar/exe_fabrica.py: --hidden-import={faltam}")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -27,10 +27,10 @@ Registro dos aparelhos provisionados (sem chave nem senha):
 distribuir/coletores_provisionados.csv (fora do git).
 """
 
-import argparse
+# argparse e getpass so no terminal (main): o .exe carrega este modulo como
+# arquivo solto, e o PyInstaller nao empacotou o getpass (2.0.0-alfa.6 nao abria)
 import calendar
 import csv
-import getpass
 import json
 import os
 import sys
@@ -283,6 +283,8 @@ def _porta_unica():
 
 
 def main(argv=None):
+    import argparse
+    import getpass
     env = ler_env()
     ap = argparse.ArgumentParser(description="Provisiona um Coletor Individual (firmware 4.0) pela USB.")
     ap.add_argument("--porta", help="porta USB (ex.: COM5); sem ela, usa a única encontrada")

@@ -94,6 +94,15 @@ ARGS = [
     f"--add-data={SEGREDOS_APP}{SEP}app",
     f"--add-data={BUILD_INFO}{SEP}app",
     "--hidden-import=serial.tools.list_ports",
+    # 2.0.0-alfa.7: modulos da biblioteca padrao usados so pelas ferramentas
+    # carregadas como arquivo solto (o PyInstaller nao os ve): o alfa.6 nao
+    # abria por falta do getpass.
+    "--hidden-import=getpass",
+    "--hidden-import=csv",
+    "--hidden-import=calendar",
+    "--hidden-import=hashlib",
+    "--hidden-import=argparse",
+    "--hidden-import=html",
     # monitor_serial.py e banco_dados.py entram como --add-data (arquivos de
     # dados, carregados via sys.path em tempo de execucao) - o PyInstaller
     # nunca analisa o "import sqlite3" la dentro, entao sem isso a extensao
