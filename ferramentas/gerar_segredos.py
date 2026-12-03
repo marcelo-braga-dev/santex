@@ -15,6 +15,10 @@ e criada e acrescentada ao .env automaticamente.
 segredos_app.json - nunca no segredos.h (os coletores recebem uma chave
 derivada, por aparelho).
 
+Rede (2.0.0-alfa.8): nomes mDNS, IP da rede propria do ESP32 e servidores
+de hora tambem vem do .env (CHAVES_REDE); o que faltar entra com o padrao.
+Gera tambem firmware/coletor_individual/segredos.h (so o servidor padrao).
+
 Depois de rodar: grave o firmware E gere o .exe de novo (os dois precisam
 da mesma chave).
 
@@ -31,6 +35,7 @@ RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ARQ_ENV = os.path.join(RAIZ, ".env")
 ARQ_SAIDA = os.path.join(RAIZ, "firmware", "controle_producao_horimetro", "segredos.h")
 ARQ_SAIDA_APP = os.path.join(RAIZ, "app", "segredos_app.json")
+ARQ_SAIDA_COLETOR = os.path.join(RAIZ, "firmware", "coletor_individual", "segredos.h")
 
 # chave do .env -> comentario no segredos.h
 CHAVES = {
@@ -44,8 +49,19 @@ CHAVES = {
 # Acesso remoto (firmware 3.0 / app 1.1.0) - opcionais: NUVEM_URL vazia =
 # ESP32 e notebook nao enviam nada para a VPS.
 CHAVES_NUVEM = {
-    "NUVEM_URL": "Endereco da VPS (acesso de fora da rede), ex. https://santex.rexar.com.br - vazio = desligado",
+    "NUVEM_URL": "Endereco da VPS (acesso de fora da rede), ex. https://painel.exemplo.com.br - vazio = desligado",
     "NUVEM_CHAVE": "Chave que o ESP32 e o notebook enviam para a VPS (cabecalho X-Chave-Nuvem)",
+}
+
+# Rede (2.0.0-alfa.8): nomes e enderecos que antes ficavam fixos no codigo.
+# Se faltar no .env, entra com o valor padrao (e e acrescentado ao .env, que
+# fica sendo o lugar unico para mudar).
+CHAVES_REDE = {
+    "PAINEL_NOME_REDE": ("painel", "Nome do painel na rede local (mDNS): http://<nome>.local - servidor padrao dos coletores"),
+    "ESP32_NOME_REDE": ("horimetro", "Nome do Coletor Central na rede local (mDNS): http://<nome>.local"),
+    "ESP32_AP_IP": ("192.168.4.1", "IP do Coletor Central na rede propria dele"),
+    "NTP_SERVIDOR_1": ("a.st1.ntp.br", "Servidor de hora (NTP) principal do Coletor Central"),
+    "NTP_SERVIDOR_2": ("pool.ntp.org", "Servidor de hora (NTP) reserva do Coletor Central"),
 }
 
 
@@ -100,6 +116,18 @@ def main():
                           "# TROCAR invalida a chave de TODOS os coletores ja provisionados.\n"
                           f"COLETOR_CHAVE_MESTRA={valores['COLETOR_CHAVE_MESTRA']}\n")
         print("COLETOR_CHAVE_MESTRA criada e acrescentada ao .env.")
+    faltando_rede = [c for c in CHAVES_REDE if not valores.get(c)]
+    if faltando_rede:
+        with open(ARQ_ENV, "a", encoding="utf-8") as arquivo:
+            arquivo.write("\n# Rede: nomes e enderecos usados pelo painel e pelos ESP32 (valores padrao;\n"
+                          "# mude aqui e rode gerar_segredos.py de novo - depois grave o firmware e gere o .exe).\n")
+            for chave in faltando_rede:
+                valores[chave] = CHAVES_REDE[chave][0]
+                arquivo.write(f"# {CHAVES_REDE[chave][1]}\n{chave}={valores[chave]}\n")
+        print("Acrescentado ao .env (valores padrao de rede): " + ", ".join(faltando_rede))
+    partes_ip = valores["ESP32_AP_IP"].split(".")
+    if len(partes_ip) != 4 or not all(p.isdigit() and 0 <= int(p) <= 255 for p in partes_ip):
+        sys.exit("ERRO: ESP32_AP_IP invalido (use o formato 192.168.4.1).")
     url = valores.get("NUVEM_URL", "").strip().rstrip("/")
     if url and not url.startswith("https://"):
         sys.exit("ERRO: NUVEM_URL precisa comecar com https:// (o ESP32 so envia por HTTPS).")
@@ -115,17 +143,33 @@ def main():
         "// (altere o .env e rode o script de novo). Fora do git (.gitignore).",
         "",
     ]
-    for chave, comentario in {**CHAVES, **CHAVES_NUVEM}.items():
+    comentarios_rede = {chave: comentario for chave, (_, comentario) in CHAVES_REDE.items()
+                        if chave != "PAINEL_NOME_REDE"}
+    for chave, comentario in {**CHAVES, **CHAVES_NUVEM, **comentarios_rede}.items():
         linhas += [f"// {comentario}", f"const char *{chave} = {literal_c(valores[chave])};", ""]
     with open(ARQ_SAIDA, "w", encoding="utf-8", newline="\n") as arquivo:
         arquivo.write("\n".join(linhas))
+    # Coletor Individual: nao leva senha nem chave (recebe tudo no
+    # provisionamento) - so o servidor padrao, usado antes de ser preparado.
+    with open(ARQ_SAIDA_COLETOR, "w", encoding="utf-8", newline="\n") as arquivo:
+        arquivo.write("\n".join([
+            "// GERADO por ferramentas/gerar_segredos.py a partir do .env - NAO EDITE",
+            "// (altere o .env e rode o script de novo). Fora do git (.gitignore).",
+            "",
+            "// Servidor padrao (PAINEL_NOME_REDE do .env) - o painel grava o certo ao preparar o coletor",
+            f"const char *SERVIDOR_PADRAO = {literal_c('http://' + valores['PAINEL_NOME_REDE'] + '.local')};",
+            ""]))
     with open(ARQ_SAIDA_APP, "w", encoding="utf-8") as arquivo:
         # ap_senha (1.7.4): o notebook atualiza o firmware do ESP32 pelo painel
         # sem pedir a senha do equipamento (POST /atualizar exige X-Senha)
         json.dump({"api_chave": valores["API_CHAVE"], "nuvem_url": valores["NUVEM_URL"],
                    "nuvem_chave": valores["NUVEM_CHAVE"], "ap_senha": valores["AP_SENHA"],
-                   "coletor_chave_mestra": valores["COLETOR_CHAVE_MESTRA"]}, arquivo)
-    print(f"OK: {os.path.relpath(ARQ_SAIDA, RAIZ)} e {os.path.relpath(ARQ_SAIDA_APP, RAIZ)} atualizados a partir do .env.")
+                   "coletor_chave_mestra": valores["COLETOR_CHAVE_MESTRA"],
+                   "rede": {"painel_nome_rede": valores["PAINEL_NOME_REDE"],
+                            "esp32_nome_rede": valores["ESP32_NOME_REDE"],
+                            "esp32_ap_ip": valores["ESP32_AP_IP"]}}, arquivo)
+    print(f"OK: {os.path.relpath(ARQ_SAIDA, RAIZ)}, {os.path.relpath(ARQ_SAIDA_COLETOR, RAIZ)} e "
+          f"{os.path.relpath(ARQ_SAIDA_APP, RAIZ)} atualizados a partir do .env.")
     print("Grave o firmware E gere o .exe de novo (gerar/gerar.bat) - os dois usam as mesmas chaves.")
     print(f"Acesso remoto: {'ligado -> ' + valores['NUVEM_URL'] if valores['NUVEM_URL'] else 'desligado (NUVEM_URL vazia)'}")
 

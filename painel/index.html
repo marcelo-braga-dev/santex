@@ -244,6 +244,7 @@
   .brand-text { display: flex; flex-direction: column; gap: 2px; line-height: 1.15; min-width: 0; padding-left: 14px; border-left: 1px solid var(--border-strong); }
   .brand-title { font-family: var(--font-display); font-size: 16px; font-weight: 700; letter-spacing: 0.005em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .brand-sector { display: flex; align-items: center; gap: 7px; font-size: 11px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; color: var(--ink-600); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .brand-sector[hidden] { display: none; }
   .brand-pulse { width: 6px; height: 6px; border-radius: 50%; flex: none; background: #fde68a; box-shadow: 0 0 0 3px rgba(253, 230, 138, 0.3); }
 
   /* Abas: trilho translucido com a aba ativa em pilula branca */
@@ -733,61 +734,73 @@
   .hist-row .input { height: 30px; padding: 0 6px; }
   .hist-row .atual { color: var(--good); font-weight: 700; font-size: 11px; }
   .hist-val { font-family: var(--font-mono); color: var(--ink-900); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .machine-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); gap: 14px; }
+  /* 2.0: cartao compacto (setores com 20+ maquinas). 4 faixas:
+     [num + nome ........ estado ao vivo]
+     [horimetro ................. acoes]
+     [barra da meta ............... 72%]
+     [Parado | Rendimento | Producao    ] */
+  .machine-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(212px, 100%), 1fr)); gap: 10px; }
   /* --m-color e aplicada via style inline (ver cartaoMaquina), nao por
      classe fixa - assim qualquer id de maquina, de qualquer setor, funciona. */
   .machine-card {
-    position: relative; overflow: hidden;
+    position: relative; overflow: hidden; min-width: 0;
     background:
-      radial-gradient(260px 140px at 100% 0%, color-mix(in srgb, var(--m-color) 14%, transparent), transparent 70%),
+      radial-gradient(180px 90px at 100% 0%, color-mix(in srgb, var(--m-color) 12%, transparent), transparent 70%),
       var(--surface-sunken);
-    border: 1px solid var(--border); border-radius: 14px; padding: 15px 16px 14px;
-    display: flex; flex-direction: column; gap: 12px;
+    border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px 10px 14px;
+    display: flex; flex-direction: column; gap: 7px;
     transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
   }
-  .machine-card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--m-color); box-shadow: 0 0 14px var(--m-color); }
-  .machine-card:hover { transform: translateY(-3px); border-color: color-mix(in srgb, var(--m-color) 45%, var(--border)); box-shadow: var(--shadow); }
+  .machine-card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--m-color); box-shadow: 0 0 10px var(--m-color); }
+  .machine-card:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--m-color) 45%, var(--border)); box-shadow: var(--shadow); }
   .machine-card.is-running { border-color: color-mix(in srgb, var(--good) 45%, var(--border)); }
   .machine-card.is-running::after {
     content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--good) 35%, transparent), inset 0 0 24px color-mix(in srgb, var(--good) 10%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--good) 35%, transparent), inset 0 0 18px color-mix(in srgb, var(--good) 10%, transparent);
     animation: running-glow 2.4s ease-in-out infinite;
   }
   @keyframes running-glow { 50% { opacity: 0.35; } }
 
-  .mc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .mc-id { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .mc-head { display: flex; align-items: center; gap: 7px; min-width: 0; }
   .mc-badge {
-    width: 32px; height: 32px; border-radius: 9px; flex: none; display: flex; align-items: center; justify-content: center;
-    font-family: var(--font-mono); font-size: 12px; font-weight: 700; color: var(--m-color);
+    width: 24px; height: 24px; border-radius: 7px; flex: none; display: flex; align-items: center; justify-content: center;
+    font-family: var(--font-mono); font-size: 11px; font-weight: 700; color: var(--m-color);
     background: color-mix(in srgb, var(--m-color) 14%, transparent); border: 1px solid color-mix(in srgb, var(--m-color) 35%, transparent);
   }
-  .machine-name { font-weight: 700; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .machine-name { font-weight: 700; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .machine-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--m-color); flex: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--m-color) 20%, transparent); }
 
-  .machine-live { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 2px 9px 2px 7px; border-radius: 999px; font-size: 11.5px; font-weight: 700; white-space: nowrap; color: var(--ink-600); background: var(--surface-card); border: 1px solid var(--border); }
+  .machine-live { display: inline-flex; align-items: center; gap: 5px; flex: none; padding: 1px 8px 1px 6px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; color: var(--ink-600); background: var(--surface-card); border: 1px solid var(--border); }
   .machine-live:empty { display: none; }
-  .machine-live .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-400); flex: none; }
+  .machine-live .live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-400); flex: none; }
   .machine-live.is-on { color: var(--good); border-color: color-mix(in srgb, var(--good) 35%, var(--border)); background: var(--good-wash); }
   .machine-live.is-on .live-dot { background: var(--good); box-shadow: 0 0 8px var(--good); animation: sync-pulse 1.6s ease-in-out infinite; }
   .machine-live.is-stale { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 35%, var(--border)); }
   .machine-live.is-stale .live-dot { background: var(--warning); }
 
-  .mc-main { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-  .mc-caption { font-size: 10.5px; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; color: var(--ink-400); }
-  .machine-hero-num { font-family: var(--font-mono); font-size: 28px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; margin-top: 2px; color: var(--ink-900); white-space: nowrap; }
-  .ring { position: relative; width: 66px; height: 66px; flex: none; }
-  .ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
-  .ring-track { fill: none; stroke: var(--border); stroke-width: 6; }
-  .ring-fill { fill: none; stroke: var(--m-color); stroke-width: 6; stroke-linecap: round; transition: stroke-dashoffset 0.5s ease; filter: drop-shadow(0 0 4px color-mix(in srgb, var(--m-color) 60%, transparent)); }
-  .ring-text { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; }
-  .ring-text strong { font-family: var(--font-mono); font-size: 13.5px; font-weight: 700; }
-  .ring-text span { font-size: 8.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-400); margin-top: 2px; }
+  /* [tempo ligado | barra do rendimento + %] dividindo a linha ao meio */
+  .mc-main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 10px; min-width: 0; }
+  .mc-estado { display: flex; align-items: center; gap: 6px; min-height: 24px; min-width: 0; }
+  .mc-estado .mc-acoes { margin-left: auto; }
+  .machine-hero-num { font-family: var(--font-mono); font-size: 18px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; color: var(--ink-900); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .mc-acoes { display: flex; align-items: center; gap: 4px; flex: none; }
 
-  .machine-substats { display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); gap: 8px; }
-  .machine-substats > div { padding: 8px 10px; border-radius: 9px; background: var(--surface-card); border: 1px solid var(--border); min-width: 0; }
-  .machine-substat-label { display: block; font-size: 9.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-400); }
-  .machine-substat-value { display: block; font-size: 13.5px; font-weight: 600; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* Meta: barra fina na cor da maquina + percentual */
+  .mc-meta { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .mc-bar { position: relative; flex: 1; height: 5px; border-radius: 999px; background: var(--border); overflow: hidden; }
+  .mc-bar i { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: inherit; background: var(--m-color); box-shadow: 0 0 6px color-mix(in srgb, var(--m-color) 60%, transparent); transition: width 0.5s ease; }
+  .mc-bar { overflow: visible; }
+  .mc-bar-alvo { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink-600); opacity: .55; }
+  .mc-meta-pct { flex: none; min-width: 34px; text-align: right; font-size: 13px; font-weight: 700; color: var(--ink-900); white-space: nowrap; }
+  .machine-card.bateu-meta .mc-meta-pct { color: var(--good); }
+
+  /* Parado | Rendimento | Producao: numa linha, sem caixas */
+  .machine-substats { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); padding-top: 7px; border-top: 1px solid var(--border); }
+  .machine-substats > div { min-width: 0; padding: 0 6px; border-left: 1px solid var(--border); }
+  .machine-substats > div:first-child { padding-left: 0; border-left: none; }
+  .machine-substats > div[hidden] { display: none; }
+  .machine-substat-label { display: block; font-size: 9px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: var(--ink-400); }
+  .machine-substat-value { display: block; font-size: 12.5px; font-weight: 600; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
   /* =====================================================================
      EDICAO DIRETA (clicar no proprio valor para editar)
@@ -1233,28 +1246,26 @@
   .logo-status.ok { color: var(--good); } .logo-status.erro { color: var(--critical); }
 
   /* Maquina Com / Sem producao */
-  .mc-prod-linha { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 24px; }
-  /* 1.7.5: nome e selo Produção so de leitura no cartao (editam na engrenagem) */
+  /* 1.7.5: nome so de leitura no cartao (edita na engrenagem) */
   span.mc-name-btn, span.mc-name-btn:hover { cursor: default; background: transparent; border-color: transparent; }
   .machine-card [data-dica] { cursor: help; }
   .machine-card [data-dica][title=""], .machine-card [data-dica]:not([title]) { cursor: default; }
   .machine-card span.mc-name-btn[data-dica] { cursor: default; }
-  .mc-prod-linha .mc-hist[data-hist-paradas] { margin-left: auto; } /* 1.7.5: a taxa saiu desta linha - os icones vao para a direita */
-  .mc-prod { flex: none; display: inline-flex; align-items: center; gap: 7px; padding: 3px 10px 3px 6px; border-radius: 8px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; color: var(--good); background: var(--good-wash); border: 1px solid color-mix(in srgb, var(--good) 35%, var(--border)); white-space: nowrap; }
-  .mc-check { position: relative; width: 16px; height: 16px; flex: none; border-radius: 4px; background: var(--good); border: 1.5px solid var(--good); }
-  .mc-check::after { content: ""; position: absolute; left: 4.5px; top: 1px; width: 4px; height: 8px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
-  .mc-prod.sem { color: var(--ink-600); background: var(--surface-sunken); border-color: color-mix(in srgb, #64748b 45%, var(--border)); }
-  .mc-prod.sem .mc-check { background: var(--surface-card); border-color: #64748b; }
-  .mc-prod.sem .mc-check::after { display: none; }
-  .mc-prod:disabled { cursor: default; opacity: .85; }
-  .mc-prod:not(:disabled):hover { filter: brightness(1.08); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink-400) 25%, transparent); }
-  .mc-sp-info { display: flex; flex-direction: column; gap: 5px; padding: 8px 10px; border-radius: 10px; font-size: 12px; color: var(--ink-900); background: repeating-linear-gradient(-45deg, color-mix(in srgb, #64748b 10%, var(--surface-card)) 0 8px, var(--surface-card) 8px 16px); border: 1px dashed color-mix(in srgb, #64748b 45%, var(--border)); }
+  /* 2.0: Com/Sem producao virou icone nas acoes (marcado = com producao) */
+  .mc-prod .ico-sem { display: none; }
+  .mc-prod.sem { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 45%, var(--border)); background: color-mix(in srgb, var(--warning) 12%, var(--surface-card)); }
+  .mc-prod.sem .ico-com { display: none; }
+  .mc-prod.sem .ico-sem { display: block; }
+  .mc-prod:disabled { cursor: default; }
+  .mc-prod:disabled:not(.sem) { display: none; } /* so leitura: o icone so aparece quando ha algo a dizer */
+  .mc-prod-txt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .mc-sp-info { display: flex; flex-direction: column; gap: 4px; padding: 5px 8px; border-radius: 8px; font-size: 11.5px; line-height: 1.3; color: var(--ink-900); background: repeating-linear-gradient(-45deg, color-mix(in srgb, #64748b 10%, var(--surface-card)) 0 8px, var(--surface-card) 8px 16px); border: 1px dashed color-mix(in srgb, #64748b 45%, var(--border)); }
   .mc-sp-info[hidden] { display: none; }
-  .mc-sp-info small { color: var(--ink-600); font-size: 11px; }
-  .mc-sp-volta { position: relative; height: 5px; border-radius: 4px; background: var(--surface-sunken); overflow: hidden; }
+  .mc-sp-info span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mc-sp-volta { position: relative; height: 4px; border-radius: 4px; background: var(--surface-sunken); overflow: hidden; }
   .mc-sp-volta i { position: absolute; inset: 0 auto 0 0; background: var(--good); border-radius: 4px; }
   .machine-card.sem-producao { border-style: dashed; border-color: color-mix(in srgb, #64748b 50%, var(--border)); }
-  .machine-card.sem-producao .machine-hero-num, .machine-card.sem-producao .ring, .machine-card.sem-producao .machine-substats { opacity: .55; }
+  .machine-card.sem-producao .machine-hero-num, .machine-card.sem-producao .mc-meta, .machine-card.sem-producao .machine-substats { opacity: .55; }
   .kpi-dots span.sem-producao { background: repeating-linear-gradient(-45deg, #94a3b8 0 4px, #cbd5e1 4px 8px); color: #1f2937; border-color: transparent; }
   .kpi-dots span.on.sem-producao { background: repeating-linear-gradient(-45deg, var(--good) 0 4px, #86efac 4px 8px); color: #fff; }
   .sp-desde-aviso { font-size: 12px; line-height: 1.4; margin-top: 4px; min-height: 0; }
@@ -1268,11 +1279,11 @@
   @media (max-width: 640px) { .sp-maq { grid-template-columns: auto 1fr; } .sp-maq span:last-of-type { grid-column: 1 / -1; } }
 
   /* Pagina Configuracoes */
-  .cfg-hero { display: flex; gap: 16px; align-items: flex-start; margin-bottom: 16px; padding: 20px 22px; border-radius: var(--radius-lg); border: 1px solid var(--border); background: radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--accent) 12%, var(--surface-card)), var(--surface-card) 60%); }
-  .cfg-hero-ico { display: grid; place-items: center; width: 50px; height: 50px; flex: none; border-radius: 14px; color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: var(--glow-accent); }
-  .cfg-hero-ico svg { width: 26px; height: 26px; }
-  .cfg-hero h2 { margin: 0; font-family: var(--font-display); font-size: 21px; }
-  .cfg-hero p { margin: 4px 0 0; color: var(--ink-600); font-size: 13px; max-width: 820px; line-height: 1.5; }
+  .cfg-hero { display: flex; gap: 14px; align-items: center; margin-bottom: 12px; padding: 14px 18px; border-radius: var(--radius-lg); border: 1px solid var(--border); background: radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--accent) 12%, var(--surface-card)), var(--surface-card) 60%); }
+  .cfg-hero-ico { display: grid; place-items: center; width: 42px; height: 42px; flex: none; border-radius: 14px; color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: var(--glow-accent); }
+  .cfg-hero-ico svg { width: 22px; height: 22px; }
+  .cfg-hero h2 { margin: 0; font-family: var(--font-display); font-size: 19px; }
+  .cfg-hero p { margin: 2px 0 0; color: var(--ink-600); font-size: 12.5px; max-width: 820px; line-height: 1.5; }
   .cfg-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 16px; align-items: start; }
   .cfg-card { display: flex; flex-direction: column; border-radius: var(--radius-lg); border: 1px solid var(--border); background: var(--surface-card); box-shadow: var(--shadow-sm, none); min-width: 0; }
   .cfg-card.cfg-largo { grid-column: span 2; }
@@ -1300,58 +1311,189 @@
   .cfg-lista .cfg-linha span:last-child { font-family: var(--font-mono); color: var(--ink-900); }
   .cfg-botoes { display: flex; flex-direction: column; gap: 8px; }
   /* 2.0: cadastro de setores (js/setores.js) */
-  .st-lista { display: flex; flex-direction: column; gap: 6px; }
-  .st-linha { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 10px; border-radius: 9px; background: var(--surface-sunken); font-size: 12.5px; }
-  .st-linha.inativo { opacity: 0.62; }
-  .st-linha .st-nome { font-weight: 600; color: var(--ink-900); min-width: 0; overflow-wrap: anywhere; }
-  .st-linha .st-info { color: var(--ink-600); font-size: 11.5px; }
-  .st-linha .st-acoes { display: flex; gap: 6px; margin-left: auto; flex-wrap: wrap; }
-  .st-linha .input { height: 30px; min-width: 0; flex: 1 1 160px; }
-  .st-selo { font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; padding: 2px 7px; border-radius: 999px; background: var(--accent-wash); color: var(--accent); white-space: nowrap; }
+  /* 2.0: Setores e maquinas - lista de setores (esquerda) + setor aberto (direita) */
+  .st-mestre { display: grid; grid-template-columns: 236px minmax(0, 1fr); gap: 18px; align-items: start; }
+  .st-nav { display: flex; flex-direction: column; gap: 4px; padding: 8px; border-radius: 12px; background: var(--surface-sunken); border: 1px solid var(--border); position: sticky; top: calc(var(--topnav-h, 68px) + 12px); }
+  .st-nav-tit { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px 6px; font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-400); }
+  .st-nav-tit span { font-family: var(--font-mono); padding: 1px 7px; border-radius: 999px; background: var(--surface-card); border: 1px solid var(--border); color: var(--ink-600); letter-spacing: 0; }
+  .st-item { all: unset; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px; padding: 9px 11px; border-radius: 9px; cursor: pointer; border: 1px solid transparent; transition: background .15s ease, border-color .15s ease; }
+  .st-item:hover { background: var(--surface-card); border-color: var(--border); }
+  .st-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .st-item.sel { background: var(--surface-card); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); box-shadow: inset 3px 0 0 var(--accent), var(--shadow-sm, none); }
+  .st-item.inativo { opacity: .6; }
+  .st-item-nome { display: flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 700; color: var(--ink-900); overflow-wrap: anywhere; }
+  .st-item.sel .st-item-nome { color: var(--accent); }
+  .st-item-tela { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--good); box-shadow: 0 0 0 3px var(--good-wash); }
+  .st-item-info { font-size: 11.5px; color: var(--ink-600); }
+  .st-item-novo { margin-top: 4px; justify-content: center; align-items: center; flex-direction: row; font-size: 12.5px; font-weight: 700; color: var(--accent); border: 1px dashed color-mix(in srgb, var(--accent) 45%, var(--border)); }
+  .st-item-novo:hover, .st-item-novo.sel { background: var(--accent-wash); border-color: var(--accent); }
+
+  .st-det { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .st-det-cab { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+  .st-det-tit { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+  .st-det-tit h4 { margin: 0; font-family: var(--font-display); font-size: 18px; color: var(--ink-900); overflow-wrap: anywhere; }
+  .st-det-selos { display: flex; gap: 6px; flex-wrap: wrap; }
+  .st-det-acoes { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+  .st-tipo { font-size: 11px; font-weight: 700; padding: 2px 9px; border-radius: 999px; color: var(--ink-600); background: var(--surface-sunken); border: 1px solid var(--border); }
+  .st-selo { font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; background: var(--accent-wash); color: var(--accent); }
   .st-selo.off { background: var(--surface-raised); color: var(--ink-600); box-shadow: 0 0 0 1px var(--border); }
-  .st-novo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 90px; gap: 10px; align-items: end; }
-  @media (max-width: 640px) { .st-novo { grid-template-columns: 1fr; } }
+  .st-ordem { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 9px; overflow: hidden; }
+  .st-ico { display: grid; place-items: center; width: 30px; height: 28px; padding: 0; border: 0; background: var(--surface-raised); color: var(--ink-600); cursor: pointer; }
+  .st-ico + .st-ico { border-left: 1px solid var(--border); }
+  .st-ico:hover:not(:disabled) { color: var(--accent); background: var(--accent-wash); }
+  .st-ico:disabled { opacity: .35; cursor: default; }
+  .btn.st-perigo { color: var(--critical); }
+  .btn.st-perigo:hover { border-color: var(--critical); background: var(--critical-wash); }
+  .st-renomear { display: flex; gap: 8px; align-items: center; flex: 1; flex-wrap: wrap; }
+  .st-renomear .input { flex: 1 1 220px; height: 34px; font-size: 15px; font-weight: 700; }
+  .st-novo { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.4fr) 110px; gap: 10px; align-items: end; }
   .st-erro { color: var(--danger, #c0392b); font-size: 12px; min-height: 1em; }
+  .st-erro:empty { display: none; }
   .cfg-card.cfg-total { grid-column: 1 / -1; }
-  .st-linha.aberto { box-shadow: inset 0 0 0 1.5px var(--accent); background: var(--accent-wash); }
-  .st-nome-btn { all: unset; cursor: pointer; font-weight: 600; color: var(--ink-900); overflow-wrap: anywhere; display: inline-flex; align-items: center; gap: 6px; }
-  .st-nome-btn:hover, .st-nome-btn:focus-visible { color: var(--accent); text-decoration: underline; }
-  .st-seta { font-size: 10px; color: var(--ink-600); transition: transform .15s; }
-  .st-linha.aberto .st-seta { transform: rotate(90deg); color: var(--accent); }
-  .stm { margin: -2px 0 6px 14px; padding: 12px 14px; border-left: 2px solid var(--accent); background: var(--surface-raised); border-radius: 0 9px 9px 0; display: flex; flex-direction: column; gap: 8px; }
-  .stm-titulo { font-size: 12.5px; font-weight: 700; color: var(--ink-900); }
-  .stm-tabela { display: grid; grid-template-columns: 44px minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1.2fr) auto; gap: 6px 10px; align-items: center; font-size: 12.5px; }
-  .stm-cab { font-size: 10.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--ink-600); }
-  .stm-num { font-family: var(--font-mono); font-weight: 700; color: var(--ink-900); }
-  .stm-tabela .input { height: 30px; min-width: 0; width: 100%; box-sizing: border-box; }
-  .stm-coletor { color: var(--ink-600); font-size: 11.5px; overflow-wrap: anywhere; }
-  .stm-coletor.semsinal { color: var(--danger, #c0392b); font-weight: 600; }
-  .stm-acoes { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; align-items: end; }
-  .stm-meta { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; }
-  .stm-meta .config-field { width: 190px; }
-  .stm-tabela .btn.small { justify-self: start; }
+
+  .stm { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .stm-resumo { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .stm-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 999px; font-size: 12px; color: var(--ink-600); background: var(--surface-sunken); border: 1px solid var(--border); white-space: nowrap; }
+  .stm-chip strong { font-family: var(--font-mono); color: var(--ink-900); }
+  .stm-chip i, .stm-col i { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--ink-400); }
+  .stm-chip.ok i, .stm-col.ok i { background: var(--good); box-shadow: 0 0 0 3px var(--good-wash); }
+  .stm-chip.semsinal i, .stm-col.semsinal i { background: var(--critical); box-shadow: 0 0 0 3px var(--critical-wash); }
+  .stm-chip.vazio i, .stm-col.vazio i { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ink-400); }
+  .stm-resumo-dir { margin-left: auto; }
+  .stm-meta { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--ink-600); }
+  .stm-meta .stm-taxa { width: 92px; }
+  .stm-ferr { display: flex; align-items: center; gap: 8px; }
+  .stm-busca { position: relative; flex: 1; max-width: 360px; display: flex; align-items: center; }
+  .stm-busca svg { position: absolute; left: 10px; color: var(--ink-400); pointer-events: none; }
+  .stm-busca .input { width: 100%; height: 34px; padding-left: 32px; }
+  .stm-ferr .btn { margin-left: auto; }
+
+  /* tabela: cabecalho fixo e rolagem propria (setor com 20, 50 maquinas) */
+  .stm-tabela { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 11px; overflow: auto; max-height: min(62vh, 620px); background: var(--surface-card); }
+  .stm-linha { display: grid; grid-template-columns: 46px minmax(0, 1.7fr) minmax(110px, .8fr) minmax(0, 1fr) 40px; gap: 10px; align-items: center; padding: 3px 10px; border-top: 1px solid var(--border); font-size: 12.5px; }
+  .stm-linha[hidden] { display: none; }
+  .stm-linha:not(.stm-cab):hover { background: var(--surface-sunken); }
+  .stm-cab { position: sticky; top: 0; z-index: 1; border-top: 0; padding-top: 8px; padding-bottom: 8px; background: var(--surface-raised); box-shadow: 0 1px 0 var(--border); font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-400); }
+  .stm-cab + .stm-linha { border-top: 0; }
+  .stm-num { justify-self: start; min-width: 30px; padding: 3px 0; text-align: center; border-radius: 7px; font-family: var(--font-mono); font-size: 11.5px; font-weight: 700; color: var(--accent); background: var(--accent-wash); }
+  .stm-tabela .input { height: 32px; min-width: 0; width: 100%; box-sizing: border-box; border-color: transparent; background: transparent; transition: border-color .15s ease, background .15s ease; }
+  .stm-linha:hover .input, .stm-tabela .input:focus { border-color: var(--border-strong); background: var(--surface-raised); }
+  .stm-tabela .input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-wash); outline: none; }
+  .stm-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-900); padding: 0 4px; }
+  .stm-taxa { position: relative; display: flex; align-items: center; min-width: 0; }
+  .stm-taxa .input { padding-right: 38px; text-align: right; font-family: var(--font-mono); }
+  .stm-taxa small { position: absolute; right: 9px; font-size: 11px; font-weight: 600; color: var(--ink-400); pointer-events: none; }
+  .stm-meta .stm-taxa .input { height: 32px; border: 1px solid var(--border-strong); background: var(--surface-raised); padding-right: 26px; }
+  .stm-col { display: inline-flex; align-items: center; gap: 7px; min-width: 0; font-family: var(--font-mono); font-size: 11.5px; color: var(--ink-900); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stm-col.vazio { font-family: inherit; color: var(--ink-400); }
+  .stm-col.semsinal { color: var(--critical); font-weight: 600; }
+  .stm-fim { display: flex; justify-content: flex-end; }
+  .stm-remover { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--ink-400); cursor: pointer; opacity: .55; transition: opacity .15s, color .15s, background .15s, border-color .15s; }
+  .stm-linha:hover .stm-remover, .stm-remover:focus-visible { opacity: 1; }
+  .stm-remover:hover, .stm-remover:focus-visible { color: var(--critical); border-color: color-mix(in srgb, var(--critical) 40%, var(--border)); background: var(--critical-wash); }
+  .stm-nada, .stm-vazio { padding: 18px; text-align: center; font-size: 12.5px; color: var(--ink-600); }
+  .stm-vazio { border: 1px dashed var(--border-strong); border-radius: 11px; }
+
+  /* barra de salvar: fica presa no rodape da tela enquanto ha alteracao */
+  .stm-salvar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; border-radius: 11px; border: 1px solid var(--border); background: var(--surface-sunken); }
+  .stm-sujo { display: none; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 700; color: var(--warning); }
+  .stm-sujo i { width: 8px; height: 8px; border-radius: 50%; background: var(--warning); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warning) 22%, transparent); }
+  .stm-salvar-dica { font-size: 11.5px; color: var(--ink-400); margin-right: auto; }
+  .stm-salvar .btn[data-st="descartar"] { display: none; }
+  .stm:not(.sujo) .stm-salvar .btn[data-st="salvar-maquinas"] { margin-left: auto; }
+  .stm.sujo .stm-salvar { position: sticky; bottom: 12px; z-index: 2; border-color: color-mix(in srgb, var(--warning) 45%, var(--border)); background: color-mix(in srgb, var(--warning) 8%, var(--surface-card)); box-shadow: 0 8px 24px rgba(15, 23, 42, .16); }
+  .stm.sujo .stm-sujo { display: inline-flex; }
+  .stm.sujo .stm-salvar-dica { display: none; }
+  .stm.sujo .stm-salvar .btn[data-st="descartar"] { display: inline-flex; margin-left: auto; }
+  @media (max-width: 900px) {
+    .st-mestre { grid-template-columns: minmax(0, 1fr); }
+    .st-nav { position: static; flex-direction: row; overflow-x: auto; scrollbar-width: none; }
+    .st-nav-tit { display: none; }
+    .st-item { flex: none; max-width: 220px; }
+    .st-item-novo { margin-top: 0; }
+    .stm-resumo-dir { margin-left: 0; width: 100%; }
+  }
+  @media (max-width: 640px) {
+    .stm-linha { grid-template-columns: 38px minmax(0, 1fr) 96px 32px; }
+    .stm-linha > :nth-child(4) { display: none; } /* coletor: some no celular (fica na aba Coletores) */
+    .st-novo { grid-template-columns: minmax(0, 1fr); }
+    .stm-salvar-dica { display: none; }
+  }
   @media (max-width: 640px) { .stm-tabela { grid-template-columns: 34px minmax(0, 1fr) 90px auto; } .stm-tabela .stm-col-coletor { display: none; } .stm { margin-left: 0; } }
+  /* 2.0.0-alfa.8: aba Sistema (js/sistema.js) */
+  .sis-topo { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .sis-grande { font-family: var(--font-mono); font-size: 15px; font-weight: 700; color: var(--ink-900); }
+  .sis-sub { margin-top: 4px; font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--ink-400); }
+  .sis-mono { font-family: var(--font-mono); font-size: 12px; color: var(--ink-900); overflow-wrap: anywhere; }
+  .sis-pasta { font-family: var(--font-mono); font-size: 11px; max-width: 230px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom; direction: rtl; text-align: left; }
+  .sis-erro { font-size: 12px; font-weight: 600; color: var(--critical); padding: 7px 10px; border-radius: 8px; background: var(--critical-wash); overflow-wrap: anywhere; }
+  .cfg-lista .cfg-linha small { color: var(--ink-400); font-family: var(--font-body, inherit); font-size: 11px; }
+  .cfg-lista .cfg-linha.sis-atencao span:last-child { color: var(--warning); font-weight: 700; }
+  .sis-selo { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 999px; font-family: var(--font-body, inherit); font-size: 11.5px; font-weight: 700; color: var(--ink-600); background: var(--surface-sunken); border: 1px solid var(--border); white-space: nowrap; }
+  .sis-selo i { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-400); }
+  .sis-selo.ok { color: var(--good); background: var(--good-wash); border-color: color-mix(in srgb, var(--good) 35%, var(--border)); }
+  .sis-selo.ok i { background: var(--good); }
+  .sis-selo.aviso { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 40%, var(--border)); background: color-mix(in srgb, var(--warning) 10%, var(--surface-card)); }
+  .sis-selo.aviso i { background: var(--warning); }
+  .sis-selo.erro { color: var(--critical); background: var(--critical-wash); border-color: color-mix(in srgb, var(--critical) 40%, var(--border)); }
+  .sis-selo.erro i { background: var(--critical); }
+  .sis-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .sis-kpi { display: flex; flex-direction: column; gap: 3px; padding: 11px 13px; border-radius: 10px; background: var(--surface-sunken); border: 1px solid var(--border); min-width: 0; }
+  .sis-kpi span { font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-400); }
+  .sis-kpi strong { font-family: var(--font-mono); font-size: 16px; color: var(--ink-900); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sis-kpi small { font-size: 11px; color: var(--ink-400); }
+  .sis-kpi.pouco strong { color: var(--critical); }
+  .sis-disco { height: 6px; border-radius: 999px; background: var(--surface-sunken); border: 1px solid var(--border); overflow: hidden; }
+  .sis-disco i { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
+  .sis-disco.pouco i { background: var(--critical); }
+  .sis-tabela-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; }
+  .sis-tabela { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  .sis-tabela th { text-align: left; padding: 8px 12px; font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-400); background: var(--surface-raised); border-bottom: 1px solid var(--border); white-space: nowrap; }
+  .sis-tabela td { padding: 8px 12px; border-top: 1px solid var(--border); color: var(--ink-900); white-space: nowrap; }
+  .sis-tabela tr:first-child td { border-top: 0; }
+  .sis-tabela .num { text-align: right; font-family: var(--font-mono); }
+  .sis-conts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+  .sis-cont { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 9px 4px; border-radius: 10px; background: var(--surface-sunken); border: 1px solid var(--border); }
+  .sis-cont strong { font-family: var(--font-mono); font-size: 18px; color: var(--ink-900); }
+  .sis-cont span { font-size: 10.5px; font-weight: 600; color: var(--ink-600); text-align: center; }
+  .sis-cont.ok strong { color: var(--good); } .sis-cont.aviso strong { color: var(--warning); } .sis-cont.erro strong { color: var(--critical); }
   /* 2.0: coletores (js/dispositivos.js) */
   .dv-alertas { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
   .dv-aviso { font-size: 12.5px; padding: 7px 10px; border-radius: 8px; background: var(--surface-sunken); border-left: 3px solid var(--ink-400, #999); }
   .dv-aviso.dv-critico { border-left-color: var(--danger, #c0392b); color: var(--danger, #c0392b); font-weight: 600; }
   .dv-aviso.dv-atencao { border-left-color: var(--warning, #b7791f); }
-  .dv-grupo { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
-  .dv-grupo-titulo { font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--ink-600); }
-  .dv-grupo-titulo span { font-family: var(--font-mono); margin-left: 4px; }
-  .dv-linha { display: flex; flex-direction: column; gap: 4px; padding: 9px 11px; border-radius: 9px; background: var(--surface-sunken); font-size: 12.5px; }
+  /* 2.0: lista de coletores - uma linha por aparelho, acao principal a vista */
+  .dv-grupo { display: flex; flex-direction: column; margin-bottom: 14px; border: 1px solid var(--border); border-radius: 11px; overflow: visible; background: var(--surface-card); }
+  .dv-grupo-titulo { display: flex; align-items: center; gap: 6px; padding: 8px 12px; font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--ink-400); background: var(--surface-raised); border-bottom: 1px solid var(--border); border-radius: 11px 11px 0 0; }
+  .dv-grupo-titulo span { font-family: var(--font-mono); margin-left: 2px; padding: 0 7px; border-radius: 999px; background: var(--surface-sunken); border: 1px solid var(--border); color: var(--ink-600); letter-spacing: 0; }
+  .dv-linha { display: flex; flex-direction: column; gap: 3px; padding: 9px 12px; border-top: 1px solid var(--border); font-size: 12.5px; }
+  .dv-grupo-titulo + .dv-linha { border-top: 0; }
+  .dv-linha:hover { background: var(--surface-sunken); }
   .dv-linha.dv-alerta { box-shadow: inset 3px 0 0 var(--danger, #c0392b); }
-  .dv-topo { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .dv-topo { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 30px; }
+  .dv-ponto { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--ink-400); }
+  .dv-st-ok .dv-ponto { background: var(--good); box-shadow: 0 0 0 3px var(--good-wash); }
+  .dv-st-semsinal .dv-ponto { background: var(--critical); box-shadow: 0 0 0 3px var(--critical-wash); }
+  .dv-st-espera .dv-ponto { background: var(--warning); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warning) 22%, transparent); }
+  .dv-st-bloqueado { opacity: .7; }
   .dv-etiqueta { font-family: var(--font-mono); font-weight: 700; color: var(--ink-900); }
   .dv-apelido { font-weight: 600; color: var(--ink-900); }
-  .dv-onde { color: var(--ink-700, var(--ink-600)); }
+  .dv-onde { color: var(--ink-600); }
   .dv-contato { margin-left: auto; color: var(--ink-600); font-size: 11.5px; white-space: nowrap; }
   .dv-semsinal { color: var(--danger, #c0392b); font-weight: 600; }
   .dv-ok { color: var(--ink-600); }
   .dv-sinal.dv-fraco, .dv-sinal.dv-ruim { color: var(--danger, #c0392b); font-weight: 600; }
-  .dv-detalhes { color: var(--ink-600); font-size: 11.5px; display: flex; gap: 8px; flex-wrap: wrap; }
+  .dv-detalhes { color: var(--ink-400); font-size: 11px; display: flex; gap: 8px; flex-wrap: wrap; padding-left: 18px; }
   .dv-id { font-family: var(--font-mono); opacity: .75; margin-left: auto; }
-  .dv-acoes { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+  .dv-acoes { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .dv-mais { position: relative; }
+  .dv-mais summary { list-style: none; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+  .dv-mais summary::-webkit-details-marker { display: none; }
+  .dv-mais[open] summary { border-color: var(--accent); color: var(--accent); }
+  .dv-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; display: flex; flex-direction: column; gap: 2px; min-width: 190px; padding: 6px; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--surface-card); box-shadow: var(--shadow); }
+  .dv-menu .btn { justify-content: flex-start; width: 100%; border-color: transparent; background: transparent; }
+  .dv-menu .btn:hover { background: var(--surface-sunken); border-color: var(--border); }
+  .dv-menu [data-dv="bloquear"] { color: var(--critical); }
   .dv-form { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; padding-top: 6px; border-top: 1px dashed var(--border); margin-top: 4px; }
   .dv-form .config-field { flex: 1 1 140px; min-width: 0; }
   .dv-form-acoes { display: flex; gap: 6px; }
@@ -1370,16 +1512,20 @@
   .dv-usb-check { flex-direction: row !important; align-items: center; gap: 6px; font-size: 12px; }
   .dv-usb-placa { font-size: 12.5px; color: var(--ink-700, var(--ink-600)); }
   .dv-usb-ok { font-size: 12.5px; color: var(--ok, #1a7f37); font-weight: 600; }
+  .dv-wifi-lista { display: flex; flex-direction: column; gap: 6px; }
+  .dv-wifi-item { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px; background: var(--surface-raised); font-size: 12.5px; cursor: pointer; }
+  .dv-wifi-item span { color: var(--ink-600); }
   .cfg-acao { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 11px 14px; border-radius: 11px; border: 1px solid var(--border-strong); background: var(--surface-raised); color: var(--ink-900); font: inherit; text-align: left; cursor: pointer; transition: border-color .15s, transform .12s; }
   .cfg-acao:hover { border-color: var(--accent); transform: translateY(-1px); }
   .cfg-acao strong { font-size: 13.5px; }
   .cfg-acao small { font-size: 11.5px; color: var(--ink-600); }
 
   /* Botao e janela "Historico de paradas" */
-  .mc-id { min-width: 0; }
-  /* icone do historico na linha de baixo, logo depois da pill de producao (m/h) */
-  .mc-hist { margin-left: 0; flex: none; width: 26px; height: 26px; display: inline-grid; place-items: center; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-raised); color: var(--ink-600); cursor: pointer; }
-  .mc-hist:hover, .mc-hist:focus-visible { color: var(--accent); border-color: var(--accent); background: var(--accent-wash); }
+  /* acoes do cartao (producao, historico, engrenagem): discretas ate passar o mouse */
+  .mc-hist { position: relative; margin-left: 0; flex: none; width: 24px; height: 24px; padding: 0; display: inline-grid; place-items: center; border-radius: 7px; border: 1px solid transparent; background: transparent; color: var(--ink-400); cursor: pointer; transition: color .15s ease, background .15s ease, border-color .15s ease; }
+  .machine-card:hover .mc-hist, .mc-hist:focus-visible { color: var(--ink-600); border-color: var(--border); background: var(--surface-raised); }
+  .mc-hist:hover, .mc-hist:focus-visible { color: var(--accent) !important; border-color: var(--accent) !important; background: var(--accent-wash) !important; }
+  @media (hover: none) { .mc-hist { color: var(--ink-600); border-color: var(--border); background: var(--surface-raised); } }
   /* 1.7.5: popup Configurar maquina */
   .mq-corpo { display: flex; flex-direction: column; gap: 12px; }
   .mq-cores { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 4px; }
@@ -1895,6 +2041,30 @@
   .fb-label { font-size: 11px; }
   .fb-controls { gap: 8px; flex-wrap: nowrap; }
   .sector-select { height: 36px; min-width: 0; font-size: 17px; }
+  /* Setor em destaque: "pilula" na cor da marca, com o nome do setor
+     selecionado bem visivel (e o que define tudo o que a tela mostra) */
+  .fb-sector .fb-label { color: var(--accent); font-weight: 800; }
+  .fb-sector .select-wrap { display: inline-flex; align-items: center; }
+  .filterbar .sector-select {
+    height: 40px; min-width: 170px; padding: 0 38px 0 14px;
+    border: 2px solid var(--accent); border-radius: 999px;
+    background: var(--accent-wash); color: var(--accent);
+    font-family: var(--font-display); font-size: 17px; font-weight: 800; letter-spacing: -0.01em;
+    box-shadow: 0 0 0 3px var(--accent-wash), 0 2px 8px color-mix(in srgb, var(--accent) 25%, transparent);
+    transition: background 0.15s ease, box-shadow 0.15s ease, color 0.15s ease;
+  }
+  .filterbar .sector-select:hover, .filterbar .sector-select:focus-visible {
+    background: var(--accent); color: var(--accent-ink); outline: none;
+    box-shadow: 0 0 0 4px var(--accent-wash), 0 4px 14px color-mix(in srgb, var(--accent) 40%, transparent);
+  }
+  .fb-sector .select-chevron { right: 14px; color: var(--accent); width: 16px; height: 16px; }
+  .fb-sector .select-wrap:hover .select-chevron, .fb-sector .select-wrap:focus-within .select-chevron { color: var(--accent-ink); }
+  .fb-sector.single .sector-select { padding-right: 14px; } /* um setor so: continua em destaque, sem cara de lista */
+  @media (max-width: 760px) {
+    .fb-main > .fb-sector { flex: 1 1 100%; }
+    .filterbar .fb-sector .select-wrap { width: 100%; }
+    .filterbar .fb-sector .sector-select { width: 100%; height: 38px; font-size: 16px; }
+  }
   .filterbar .segmented-btn { height: 32px; padding: 0 14px; font-size: 13.5px; }
   .period-nav { height: 38px; }
   .period-nav button { width: 36px; }
@@ -1913,7 +2083,6 @@
     .fb-main > .fb-field:nth-child(2) { flex: 1 1 100%; }
     .fb-main > .fb-field:nth-child(3) { flex: 1 1 100%; }
     .fb-label { display: none; }
-    .fb-sector.single { display: none; } /* um setor so: o nome ja esta no menu superior */
     .fb-field, .fb-main .fb-field:last-child { flex: 1 1 auto; }
     .fb-controls { flex-wrap: wrap; gap: 5px; }
     .filterbar .segmented-btn { height: 30px; padding: 0 10px; font-size: 12.5px; }
@@ -2100,7 +2269,7 @@
       </div>
       <div class="brand-text">
         <div class="brand-title" id="brand-title">Painel de Produção</div>
-        <div class="brand-sector"><span class="brand-pulse"></span><span id="brand-sector">—</span></div>
+        <div class="brand-sector" hidden><span class="brand-pulse"></span><span id="brand-sector">—</span></div><!-- setor so na barra de filtros (seletor em destaque) -->
       </div>
     </div>
 
@@ -2138,7 +2307,7 @@
         <div class="menu config-menu" id="config-menu" role="menu">
           <button class="menu-item" type="button" role="menuitem" data-abrir="configuracoes">
             <span class="mi-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.8"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z" stroke="currentColor" stroke-width="1.6"/></svg></span>
-            <span>Configurações<small>Máquinas, alertas, acesso remoto, dados, aparência e controlador</small></span>
+            <span>Configurações<small>Máquinas, alertas, acesso remoto e sistema</small></span>
           </button>
           <button class="menu-item" type="button" role="menuitem" data-abrir="pagina-turnos">
             <span class="mi-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><rect x="3.5" y="4.5" width="17" height="16" rx="2.5" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 9.5h17M8 2.5v4M16 2.5v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
@@ -2506,13 +2675,11 @@
       <button class="cfg-aba" type="button" role="tab" data-cfg-aba="maquinas">Máquinas</button>
       <button class="cfg-aba" type="button" role="tab" data-cfg-aba="alertas">Alertas</button>
       <button class="cfg-aba" type="button" role="tab" data-cfg-aba="acesso">Acesso remoto</button>
-      <button class="cfg-aba" type="button" role="tab" data-cfg-aba="aparencia">Aparência</button>
-      <button class="cfg-aba" type="button" role="tab" data-cfg-aba="dados">Dados</button>
       <button class="cfg-aba" type="button" role="tab" data-cfg-aba="sistema">Sistema</button>
     </div>
     <div class="cfg-grade" id="cfg-grade">
       <section class="cfg-card cfg-largo cfg-total" data-cfg="setores" data-aba="maquinas" id="cfg-setores">
-        <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="3" y="3" width="7.5" height="7.5" rx="1.8" stroke="currentColor" stroke-width="1.8"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.8" stroke="currentColor" stroke-width="1.8"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.8" stroke="currentColor" stroke-width="1.8"/><path d="M17.25 14v6.5M14 17.25h6.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><div><h3>Setores e máquinas</h3><p>Os setores da fábrica — clique num setor para abrir e configurar as máquinas dele (nome, produção por hora e coletor)</p></div></header>
+        <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="3" y="3" width="7.5" height="7.5" rx="1.8" stroke="currentColor" stroke-width="1.8"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.8" stroke="currentColor" stroke-width="1.8"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.8" stroke="currentColor" stroke-width="1.8"/><path d="M17.25 14v6.5M14 17.25h6.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><div><h3>Setores e máquinas</h3><p>Escolha um setor para ver e editar as máquinas dele: nome, produção por hora, meta e o coletor de cada uma</p></div></header>
         <div class="cfg-card-corpo" id="cfg-setores-corpo"><div class="cfg-nota">Carregando…</div></div>
       </section>
       <section class="cfg-card" data-cfg="turnos" data-aba="producao" id="cfg-turnos">
@@ -2541,34 +2708,45 @@
         <div class="cfg-card-corpo"><div id="cfg-acesso-corpo"></div></div>
         <footer class="cfg-card-acoes"><span id="cfg-acesso-acoes" class="cfg-acoes-dir"></span></footer>
       </section>
-      <section class="cfg-card" data-cfg="dados" data-aba="dados" id="cfg-dados">
+      <section class="cfg-card" data-cfg="sobre" data-aba="sistema" id="cfg-sobre">
+        <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.8"/><path d="M12 10.5v6M12 7.5v.01" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></span><div><h3>Sobre</h3><p>Versão, de onde o painel foi aberto e há quanto tempo o servidor está no ar</p></div></header>
+        <div class="cfg-card-corpo"><div class="cfg-lista" id="cfg-sobre-lista"></div><div class="cfg-lista" id="cfg-sis-sobre"></div></div>
+
+      </section>
+      <section class="cfg-card" data-cfg="sis-backup" data-aba="sistema" id="cfg-sis-backup">
+        <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6l7-3z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 12l2.2 2.2L15.5 10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div><h3>Backup</h3><p>Cópia diária do banco, conferida antes de valer</p></div></header>
+        <div class="cfg-card-corpo" id="cfg-sis-backup-corpo"><div class="cfg-nota">Carregando…</div></div>
+      </section>
+      <section class="cfg-card" data-cfg="sis-sinc" data-aba="sistema" id="cfg-sis-sinc">
+        <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M20 12a8 8 0 01-14 5.3M4 12a8 8 0 0114-5.3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M18 3v4h-4M6 21v-4h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div><h3>Sincronização</h3><p>Acesso remoto (VPS) e a leitura do Coletor Central</p></div></header>
+        <div class="cfg-card-corpo" id="cfg-sis-sinc-corpo"><div class="cfg-nota">Carregando…</div></div>
+      </section>
+      <section class="cfg-card cfg-largo cfg-total" data-cfg="sis-banco" data-aba="sistema" id="cfg-sis-banco">
+        <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><ellipse cx="12" cy="6" rx="8" ry="3" stroke="currentColor" stroke-width="1.8"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" stroke="currentColor" stroke-width="1.8"/></svg></span><div><h3>Banco de dados</h3><p>Quanto está guardado, por setor, e o espaço em disco</p></div></header>
+        <div class="cfg-card-corpo" id="cfg-sis-banco-corpo"><div class="cfg-nota">Carregando…</div></div>
+      </section>
+      <section class="cfg-card" data-cfg="sis-coletores" data-aba="sistema" id="cfg-sis-coletores">
+        <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="6" y="6" width="12" height="12" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><div><h3>Coletores e máquinas</h3><p>Quantos aparelhos, em que situação, e o firmware disponível</p></div></header>
+        <div class="cfg-card-corpo" id="cfg-sis-coletores-corpo"><div class="cfg-nota">Carregando…</div></div>
+      </section>
+      <section class="cfg-card" data-cfg="dados" data-aba="sistema" id="cfg-dados">
         <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><ellipse cx="12" cy="6" rx="8" ry="3" stroke="currentColor" stroke-width="1.8"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" stroke="currentColor" stroke-width="1.8"/></svg></span><div><h3>Dados</h3><p>Importar um arquivo de ciclos, salvar uma cópia de tudo e baixar relatórios</p></div></header>
         <div class="cfg-card-corpo"><div class="cfg-botoes"><button class="cfg-acao" type="button" id="cfg-importar"><strong>Importar dados</strong><small>Carregar um arquivo CSV (ou arraste o arquivo na tela)</small></button><button class="cfg-acao" type="button" id="cfg-backup"><strong>Backup dos dados</strong><small>Baixar uma cópia de todos os ciclos (CSV)</small></button><button class="cfg-acao" type="button" data-cfg-ir="relatorios"><strong>Exportar relatórios</strong><small>Excel e PDF na aba Relatórios</small></button></div></div>
         
       </section>
-      <section class="cfg-card" data-cfg="aparencia" data-aba="aparencia" id="cfg-aparencia">
+      <section class="cfg-card" data-cfg="aparencia" data-aba="sistema" id="cfg-aparencia">
         <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M12 3a9 9 0 100 18c1.1 0 1.6-.8 1.6-1.6 0-.5-.2-.8-.4-1.1-.3-.3-.4-.6-.4-1.1 0-.9.7-1.6 1.6-1.6H16a5 5 0 005-5C21 6.5 17 3 12 3z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="7.5" cy="11.5" r="1.3" fill="currentColor"/><circle cx="10.5" cy="7.5" r="1.3" fill="currentColor"/><circle cx="15.5" cy="8" r="1.3" fill="currentColor"/></svg></span><div><h3>Aparência</h3><p>Logo, ícone do navegador, cores, tema e a tela do chão de fábrica</p></div></header>
         <div class="cfg-card-corpo"><div class="cfg-botoes"><button class="cfg-acao" type="button" data-cfg-ir="identidade"><strong>Identidade visual</strong><small>Logo, ícone do navegador e paleta de cores</small></button><button class="cfg-acao" type="button" data-abrir-popup="modo-tv"><strong>Modo TV</strong><small>Tela cheia para o chão de fábrica (endereço com #tv abre direto)</small></button><button class="cfg-acao" type="button" id="cfg-tema"><strong>Tema escuro</strong><small id="cfg-tema-estado">—</small></button></div></div>
         
       </section>
-      <section class="cfg-card cfg-largo" data-cfg="dispositivos" data-aba="maquinas" id="cfg-dispositivos">
+      <section class="cfg-card cfg-largo cfg-total" data-cfg="dispositivos" data-aba="maquinas" id="cfg-dispositivos">
         <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="4" y="9" width="7" height="11" rx="1.6" stroke="currentColor" stroke-width="1.8"/><rect x="13" y="9" width="7" height="11" rx="1.6" stroke="currentColor" stroke-width="1.8"/><path d="M7.5 9V6.5a4.5 4.5 0 019 0V9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M7.5 13v3M16.5 13v3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><div><h3>Coletores</h3><p>Coletor Central (várias máquinas num ESP32) e Coletores Individuais (um ESP32 por máquina): adoção, troca, sinal e alertas</p></div></header>
         <div class="cfg-card-corpo" id="cfg-dispositivos-corpo"><div class="cfg-nota">Carregando…</div></div>
-      </section>
-      <section class="cfg-card" data-cfg="esp" data-aba="maquinas" id="cfg-esp">
-        <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="6" y="6" width="12" height="12" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span><div><h3>Coletor Central (ESP32)</h3><p>O controlador das Enfestadeiras: relógio, rede, memória, eventos, ações e a conexão (Wi-Fi ou cabo)</p></div></header>
-        <div class="cfg-card-corpo"><div class="cfg-lista" id="cfg-esp-lista"></div></div>
-        <footer class="cfg-card-acoes"><button class="btn small primary" type="button" data-cfg-ir="esp">Abrir diagnóstico</button></footer>
       </section>
       <section class="cfg-card menu-app-remoto" data-cfg="app" data-aba="acesso" id="cfg-app">
         <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="3" y="4" width="18" height="12" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M8 20h8M12 16v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><div><h3>Aplicativo para Windows</h3><p>O Painel de Produção como programa no computador (sem precisar do navegador)</p></div></header>
         <div class="cfg-card-corpo"><div class="cfg-lista"><span>Abre direto o painel do acesso remoto, com o login guardado.</span></div></div>
         <footer class="cfg-card-acoes"><button class="btn small primary" type="button" data-abrir-popup="app-remoto">Baixar o aplicativo</button></footer>
-      </section>
-      <section class="cfg-card" data-cfg="sobre" data-aba="sistema" id="cfg-sobre">
-        <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.8"/><path d="M12 10.5v6M12 7.5v.01" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></span><div><h3>Sobre</h3><p>Versão e de onde os dados vêm</p></div></header>
-        <div class="cfg-card-corpo"><div class="cfg-lista" id="cfg-sobre-lista"></div></div>
-        
       </section>
     </div>
   </section>
@@ -4978,9 +5156,6 @@
   // Os cartoes sao montados uma vez so (estrutura fixa) e depois so tem
   // texto e largura da barra trocados - nenhum elemento e recriado a cada
   // segundo (ciclo em andamento), entao nada pisca nem perde o hover.
-  const RAIO_ANEL = 27;
-  const CIRC_ANEL = 2 * Math.PI * RAIO_ANEL; // anel de progresso da meta no cartao
-
   function cartaoMaquina(grid, id) {
     let card = grid.querySelector(`.machine-card[data-maquina="${id}"]`);
     if (!card) {
@@ -4990,32 +5165,28 @@
       card.style.setProperty("--m-color", `var(${MACHINE_META[id].colorVar})`);
       card.innerHTML = `
         <div class="mc-head">
-          <div class="mc-id">
-            <span class="mc-badge">${String(MACHINE_IDS.indexOf(id) + 1).padStart(2, "0")}</span>
-            <!-- 1.7.5: so leitura no cartao - nome, situacao e producao se alteram na engrenagem -->
-            <span class="mc-name-btn" data-dica="nome"><span class="machine-name" data-campo="nome"></span></span>
-          </div>
-          <button class="mc-prod" type="button" role="checkbox" aria-checked="true" data-sp-toggle="${id}" data-sp-status="${id}"><span class="mc-check" aria-hidden="true"></span><span class="mc-prod-txt"></span></button>
+          <span class="mc-badge">${String(MACHINE_IDS.indexOf(id) + 1).padStart(2, "0")}</span>
+          <!-- 1.7.5: so leitura no cartao - nome, situacao e producao se alteram na engrenagem -->
+          <span class="mc-name-btn" data-dica="nome"><span class="machine-name" data-campo="nome"></span></span>
         </div>
-        <div class="mc-prod-linha">
-          <div class="machine-live" id="live-${id}"></div>
-          <button class="mc-hist" type="button" data-hist-paradas="${id}" title="Histórico de paradas — ver e registrar paradas" aria-label="Histórico de paradas"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M3 4v4h4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 7.5V12l3 2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-          <button class="mc-hist mc-cfg" type="button" data-cfg-maquina="${id}" title="Configurar máquina — nome, produção, cor e situação" aria-label="Configurar máquina"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="2"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z" stroke="currentColor" stroke-width="1.6"/></svg></button>
+        <div class="mc-main">
+          <div class="machine-hero-num" data-campo="ligado" data-dica="ligado"></div>
+          <div class="mc-meta" data-dica="rendimento">
+            <div class="mc-bar"><i data-campo="barra-rend"></i><b class="mc-bar-alvo" data-campo="alvo"></b></div>
+            <strong class="mc-meta-pct mono" data-campo="rendimento"></strong>
+          </div>
         </div>
         <div class="mc-sp-info" data-campo="sp-info" hidden></div>
-        <div class="mc-main">
-          <div data-dica="ligado">
-            <div class="mc-caption">Horímetro · tempo ligado</div>
-            <div class="machine-hero-num" data-campo="ligado"></div>
-          </div>
-          <div class="ring" title="Progresso da meta">
-            <svg viewBox="0 0 66 66" aria-hidden="true"><circle class="ring-track" cx="33" cy="33" r="${RAIO_ANEL}"/><circle class="ring-fill" data-campo="anel" cx="33" cy="33" r="${RAIO_ANEL}" stroke-dasharray="${CIRC_ANEL}" stroke-dashoffset="${CIRC_ANEL}"/></svg>
-            <div class="ring-text"><strong data-campo="meta-pct"></strong><span>meta</span></div>
+        <div class="mc-estado">
+          <div class="machine-live" id="live-${id}"></div>
+          <div class="mc-acoes">
+            <button class="mc-hist mc-prod" type="button" role="checkbox" aria-checked="true" data-sp-toggle="${id}" data-sp-status="${id}"><svg class="ico-com" width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="2"/><path d="M8.5 12.2l2.4 2.4 4.6-4.9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><svg class="ico-sem" width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="2"/><path d="M10 8.5v7M14 8.5v7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><span class="mc-prod-txt"></span></button>
+            <button class="mc-hist" type="button" data-hist-paradas="${id}" title="Histórico de paradas — ver e registrar paradas" aria-label="Histórico de paradas"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M3 4v4h4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 7.5V12l3 2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            <button class="mc-hist mc-cfg" type="button" data-cfg-maquina="${id}" title="Configurar máquina — nome, produção, cor e situação" aria-label="Configurar máquina"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="2"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z" stroke="currentColor" stroke-width="1.6"/></svg></button>
           </div>
         </div>
         <div class="machine-substats">
           <div data-dica="parado"><span class="machine-substat-label">Parado</span><span class="machine-substat-value mono" data-campo="parado"></span></div>
-          <div data-dica="rendimento"><span class="machine-substat-label">Rendimento</span><span class="machine-substat-value mono" data-campo="rendimento"></span></div>
           <div data-campo="producao-box" data-dica="producao"><span class="machine-substat-label">Produção</span><span class="machine-substat-value mono" data-campo="producao"></span></div>
         </div>
       `;
@@ -5123,14 +5294,11 @@
   function renderMachineGrid() {
     const grid = $("#machine-grid");
     $("#meta-display").textContent = fmtPct(getMeta());
-    const metaS = metaPeriodoS();
+    const metaRend = metaRendimentoPct(); // mesmo traco de meta do ranking "Rendimento por maquina"
     renderBaseCalculo();
 
     MACHINE_IDS.forEach((id) => {
       const stats = computeStats(registrosComAndamento(id), id);
-      const tempoLigadoS = stats ? stats.tempoLigadoS : 0;
-      const metaM = metaMaquinaS(id, metaS);
-      const metaPct = metaM > 0 ? Math.min(100, Math.round((tempoLigadoS / metaM) * 100)) : 0;
       const metros = stats ? stats.producaoM : null;
       const taxa = machineRate(id);
 
@@ -5152,20 +5320,22 @@
       dica("nome", "");
       dica("ligado", stats ? `${fmtDuration(Math.round(stats.tempoLigadoS) + semProdS)} ligada` + (semProdS >= 60 ? ` · ${fmtDuration(semProdS)} sem produção` : "") : "");
       dica("parado", temBase ? `${fmtDuration(Math.round(stats.tempoParadoS))} de ${fmtDuration(dispS)}` : "");
-      dica("rendimento", temBase ? `${fmtDuration(Math.round(stats.tempoLigadoS))} de ${fmtDuration(dispS)}` : "");
+      dica("rendimento", temBase ? `Rendimento: ${fmtDuration(Math.round(stats.tempoLigadoS))} ligada de ${fmtDuration(dispS)} disponível · meta ${fmtPct(Math.round(metaRend))}` : "");
       definirTexto(card, "producao", metros !== null ? fmtMetros(metros) : "");
       const caixaProd = card.querySelector('[data-campo="producao-box"]');
       caixaProd.hidden = metros === null;
       // 1.7.5: a producao por hora aparece ao passar o mouse em "Produção"
       const dicaProd = taxa > 0 ? fmtTaxaMH(taxa) : "";
       if (caixaProd.title !== dicaProd) caixaProd.title = dicaProd;
-      // Sem linha "Meta" no cartao: a meta fica no selo "Meta por turno" do
-      // cabecalho do painel; o detalhe (ligado / meta) aparece ao passar o mouse no anel.
-      card.querySelector(".ring").title = `${fmtDuration(tempoLigadoS)} de ${fmtDuration(metaM)}`; // so o valor
-      definirTexto(card, "meta-pct", `${metaPct}%`);
-      const anel = card.querySelector('[data-campo="anel"]');
-      const offset = String(CIRC_ANEL * (1 - metaPct / 100));
-      if (anel.getAttribute("stroke-dashoffset") !== offset) anel.setAttribute("stroke-dashoffset", offset);
+      // 2.0: a barra mostra o rendimento (so o %, sem rotulo) e o traco marca
+      // a meta do setor (o valor da meta fica no selo "Meta por turno").
+      const rendPct = temBase ? Math.max(0, Math.min(100, Math.round(stats.disponibilidadePct))) : 0;
+      const barra = card.querySelector('[data-campo="barra-rend"]');
+      if (barra.style.width !== `${rendPct}%`) barra.style.width = `${rendPct}%`;
+      const alvo = card.querySelector('[data-campo="alvo"]');
+      const metaSetor = `${metaRend.toFixed(1)}%`;
+      if (alvo.style.left !== metaSetor) alvo.style.left = metaSetor;
+      card.classList.toggle("bateu-meta", temBase && stats.disponibilidadePct >= metaRend);
     });
     renderAoVivo();
     renderKpis();
@@ -10031,9 +10201,9 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
       const rot = bt.querySelector(".mc-prod-txt");
       if (rot && rot.textContent !== txt) rot.textContent = txt;
       bt.setAttribute("aria-checked", sp ? "false" : "true");
-      bt.className = "mc-prod" + (sp ? " sem" : "");
+      bt.className = "mc-hist mc-prod" + (sp ? " sem" : "");
       bt.disabled = !podeEditar;
-      const dica = sp ? `Sem produção desde ${ddmmDe(sp.inicio)} ${hhmmDe(sp.inicio)}${sp.motivo ? ` · ${sp.motivo}` : ""}` : "Com produção";
+      const dica = sp ? `Sem produção desde ${ddmmDe(sp.inicio)} ${hhmmDe(sp.inicio)}${sp.motivo ? ` · ${sp.motivo}` : ""}` + (podeEditar ? " — clique para voltar" : "") : "Com produção — clique para marcar Sem produção";
       if (bt.title !== dica) bt.title = dica;
     }
     card.classList.toggle("sem-producao", !!sp);
@@ -10043,12 +10213,13 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
     if (sp) {
       const quando = chaveDia(sp.inicio) === chaveDia(Date.now()) ? hhmmDe(sp.inicio) : `${ddmmDe(sp.inicio)} ${hhmmDe(sp.inicio)}`;
       const pct = Math.min(100, (sp.produzindoMin / sp.minutos) * 100);
-      html = `<strong>Sem produção</strong> desde ${quando}${sp.motivo ? ` · ${escaparHtml(sp.motivo)}` : ""}${sp.obs ? ` · ${escaparHtml(sp.obs)}` : ""}` +
-        `<span class="mc-sp-volta" title="Volta sozinha para Com produção quando a máquina trabalhar ${sp.minutos} min seguidos (pausas de até ${sp.pausaMax} min entre os ciclos)">` +
-        `<i style="width:${pct.toFixed(0)}%"></i></span><small>Volta à produção após ${sp.minutos} min rodando · ${Math.floor(sp.produzindoMin)}/${sp.minutos}</small>`;
-    } else if (stats && (stats.ligadoSemProducaoS || 0) >= 60) {
-      html = `<small>Horímetro inclui ${fmtDuration(Math.round(stats.ligadoSemProducaoS))} sem produção (não conta no rendimento)</small>`;
+      // 2.0 (cartao compacto): uma linha + barra; o detalhe vai na dica
+      const extra = `${sp.motivo ? ` · ${escaparHtml(sp.motivo)}` : ""}${sp.obs ? ` · ${escaparHtml(sp.obs)}` : ""}`;
+      html = `<span title="Sem produção desde ${quando}${extra}"><strong>Sem produção</strong> desde ${quando}${extra}</span>` +
+        `<span class="mc-sp-volta" title="Volta sozinha para Com produção quando a máquina trabalhar ${sp.minutos} min seguidos (pausas de até ${sp.pausaMax} min entre os ciclos) · ${Math.floor(sp.produzindoMin)}/${sp.minutos} min">` +
+        `<i style="width:${pct.toFixed(0)}%"></i></span>`;
     }
+    // (o tempo ligado sem producao aparece na dica do horimetro)
     if (info.innerHTML !== html) info.innerHTML = html;
     info.hidden = !html;
   }
@@ -11275,6 +11446,10 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
     return `<section class="panel"><div class="panel-head"><div class="panel-title-wrap"><div><div class="panel-title">${escaparHtml(titulo)}</div></div></div></div><div class="panel-body">${corpo}</div></section>`;
   }
 
+  // nome da rede propria (AP_SSID do .env) como o proprio ESP32 informou da
+  // ultima vez - usado na dica quando ele para de responder
+  let espApSsid = "";
+
   // Verificacoes de saude: [{ nivel: ok|alerta|ruim|info, titulo, detalhe, recomendacao }]
   function espVerificacoes(d) {
     const out = [];
@@ -11282,10 +11457,11 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
     if (!d || !d.ok) {
       const st = (d && d.status) || {};
       add("ruim", "Comunicação com o controlador", (d && d.erro) || "Sem resposta.",
-        st.ultimo_contato ? `Último contato: ${st.ultimo_contato.replace("T", " ")}. Verifique se o controlador está ligado (LED), se a rede Wi-Fi/repetidor está no ar e, no celular, se a rede "HORIMETRO_SANTEX" aparece perto dele.` : "Verifique a origem dos dados no painel “Conexão” abaixo.");
+        st.ultimo_contato ? `Último contato: ${st.ultimo_contato.replace("T", " ")}. Verifique se o controlador está ligado (LED), se a rede Wi-Fi/repetidor está no ar e, no celular, se a ${espApSsid ? `rede "${espApSsid}"` : "rede própria do controlador"} aparece perto dele.` : "Verifique a origem dos dados no painel “Conexão” abaixo.");
       return out;
     }
     const i = d.info || {};
+    if (i.ap_ssid) espApSsid = String(i.ap_ssid);
     const v2 = !!i.versao;
     add("ok", "Comunicação com o controlador", `Respondendo em ${d.endereco}`, "");
     if (!v2) add("alerta", "Firmware", `Firmware antigo (compilado em ${i.firmware || "?"}), sem autodiagnóstico.`, "Grave o firmware 2.0 para ter redetecção do RTC, varredura I2C, registro de eventos e autocorreção do Wi-Fi.");
@@ -11588,6 +11764,7 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
     renderParadaLongaCfg();
     if (window.PainelSetores) window.PainelSetores.recarregar(); // 2.0: cartao Setores
     if (window.PainelDispositivos) window.PainelDispositivos.recarregar(); // 2.0: cartao Coletores
+    if (window.PainelSistema) window.PainelSistema.atualizar(); // 2.0.0-alfa.8: aba Sistema
     // 2.0.0-alfa.3: maquinas e meta ficam na aba Setores e maquinas (js/setores.js)
     const lt = $("#cfg-turnos-lista");
     if (lt) lt.innerHTML = turnos.map((t) => `<div class="cfg-linha"><strong>${escaparHtml(t.nome)}</strong><span>${t.inicio} – ${t.fim}</span></div>`).join("") +
@@ -11596,10 +11773,7 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
     preencherAlertas();
     const te = $("#cfg-tema-estado");
     if (te) te.textContent = document.documentElement.getAttribute("data-theme") === "dark" ? "Ligado — clique para usar o tema claro" : "Desligado — clique para usar o tema escuro";
-    const le = $("#cfg-esp-lista");
-    if (le) le.innerHTML = `<div class="cfg-linha"><strong>Leitura</strong><span>${leituraAtiva ? "ativa" : "pausada"}</span></div>` +
-      `<div class="cfg-linha"><strong>Origem</strong><span>${sincronizacao && sincronizacao.modo ? escaparHtml(sincronizacao.modo === "wifi" ? "Wi-Fi" : sincronizacao.modo) : "—"}</span></div>`;
-    const ls = $("#cfg-sobre-lista");
+    const ls = window.PainelSistema ? null : $("#cfg-sobre-lista"); // 2.0.0-alfa.8: js/sistema.js preenche (com a versao do servidor)
     if (ls) ls.innerHTML = `<div class="cfg-linha"><strong>Versão</strong><span>${escaparHtml(versaoApp || "—")}</span></div>` +
       `<div class="cfg-linha"><strong>Aberto por</strong><span>${modoNuvem ? "acesso remoto (VPS)" : servidorOnline ? "computador da fábrica" : "arquivo local"}</span></div>` +
       `<div class="cfg-linha"><strong>Setor</strong><span>${escaparHtml(setorAtual.nome || "—")}</span></div>`;
@@ -11851,5 +12025,6 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
 </script>
 <script src="js/setores.js"></script>
 <script src="js/dispositivos.js"></script>
+<script src="js/sistema.js"></script>
 </body>
 </html>

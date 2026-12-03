@@ -51,3 +51,6 @@ desktop.ini
 /.user.ini
 /.well-known/
 /painel/.well-known/
+
+# Saida de compilacao do arduino-cli / Arduino IDE (binarios)
+firmware/*/build/

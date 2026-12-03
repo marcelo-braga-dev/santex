@@ -41,6 +41,20 @@ class ErroDispositivo(ValueError):
     """Pedido invalido - a mensagem vai para o painel como esta."""
 
 
+# 2.0.0-alfa.8: uma mudanca de cadastro por vez (duas adocoes simultaneas na
+# mesma maquina passavam as duas pela conferencia "maquina livre"). RLock:
+# trocar() chama liberar() e adotar().
+_trava_cadastro = threading.RLock()
+
+
+def _em_fila(funcao):
+    def envolvida(*args, **kwargs):
+        with _trava_cadastro:
+            return funcao(*args, **kwargs)
+    envolvida.__name__, envolvida.__doc__ = funcao.__name__, funcao.__doc__
+    return envolvida
+
+
 def _agora():
     return datetime.now().isoformat(timespec="seconds")
 
@@ -94,6 +108,7 @@ def registrar_contato(banco, dispositivo, perfil, firmware=None, ip=None, saude=
         if sum(1 for x in banco.listar_dispositivos() if x["situacao"] == "novo") >= MAX_NOVOS:
             return None
         d = {"dispositivo": dispositivo, "perfil": perfil, "situacao": "novo", "apelido": "", "config_rev": 0}
+    novo = "criado_em" not in d
     saude = saude if isinstance(saude, dict) else {}
     d.update(perfil=perfil, ultimo_contato=_agora(),
              firmware=str(firmware)[:20] if firmware else d.get("firmware"),
@@ -101,7 +116,11 @@ def registrar_contato(banco, dispositivo, perfil, firmware=None, ip=None, saude=
              rssi=saude.get("rssi") if isinstance(saude.get("rssi"), int) else d.get("rssi"),
              bssid=str(saude["bssid"])[:17] if saude.get("bssid") else d.get("bssid"),
              saude={k: v for k, v in saude.items() if isinstance(v, (int, float, str, bool))} or d.get("saude") or {})
-    banco.salvar_dispositivo(d)
+    if novo:
+        banco.salvar_dispositivo(d)
+    else:  # 2.0.0-alfa.8: so o contato - nunca desfaz uma adocao feita no mesmo instante
+        banco.atualizar_contato(d["dispositivo"], d["perfil"], d["ultimo_contato"], d["firmware"], d["ip"],
+                                d["rssi"], d["bssid"], d["saude"])
     return banco.obter_dispositivo(d["dispositivo"])
 
 
@@ -113,16 +132,40 @@ def registrar_multi(banco, dispositivo, setor, firmware=None, ip=None, saude=Non
     try:
         d = registrar_contato(banco, dispositivo, "multi", firmware=firmware, ip=ip, saude=saude)
         if d and d["situacao"] == "novo":
-            quando = _agora()
-            d.update(situacao="ativo", setor=setor, maquina=None, adotado_em=quando)
-            banco.salvar_dispositivo(d)
+            with _trava_cadastro:
+                d = banco.obter_dispositivo(d["dispositivo"]) or d
+                if d["situacao"] == "novo":
+                    d.update(situacao="ativo", setor=setor, maquina=None, adotado_em=_agora())
+                    banco.salvar_dispositivo(d)
         return d
     except Exception:  # noqa: BLE001 - cadastro nunca derruba a leitura
         return None
 
 
+def aguardando_aprovacao(banco, dispositivo):
+    """O aparelho se cadastrou sozinho (chave criada por ele) e ninguem aprovou."""
+    try:
+        c = banco.chaves_do_aparelho(dispositivo)
+    except Exception:  # noqa: BLE001 - banco sem a tabela (nao deve acontecer)
+        return False
+    return bool(c and c.get("pendente"))
+
+
+@_em_fila
+def aprovar(banco, dispositivo, autor=""):
+    """Aceita a chave que o aparelho criou (cadastro sem USB). Adotar ja
+    aprova; isto serve para um aparelho em uso que pediu chave nova (NVS
+    apagada, placa regravada)."""
+    d = _exigir(banco, dispositivo)
+    if not banco.aprovar_chave(d["dispositivo"], _agora()):
+        raise ErroDispositivo("Esse aparelho não está aguardando aprovação.")
+    return banco.obter_dispositivo(d["dispositivo"])
+
+
+@_em_fila
 def adotar(banco, dispositivo, setor, maquina, autor=""):
-    """Liga um aparelho unitario (novo ou reserva) a uma maquina do setor."""
+    """Liga um aparelho unitario (novo ou reserva) a uma maquina do setor. Se
+    ele se cadastrou sozinho (pelo celular), adotar tambem aprova a chave dele."""
     d = _exigir(banco, dispositivo)
     if d["perfil"] != "unitario":
         raise ErroDispositivo("Só aparelhos de uma máquina (unitário) são adotados por máquina.")
@@ -146,9 +189,11 @@ def adotar(banco, dispositivo, setor, maquina, autor=""):
     d.update(situacao="ativo", setor=s["setor"], maquina=maquina, adotado_em=quando)
     banco.salvar_dispositivo(d)
     banco.abrir_atribuicao(d["dispositivo"], s["setor"], maquina, quando, autor)
+    banco.aprovar_chave(d["dispositivo"], _agora())  # cadastrado pelo celular: adotar = aprovar
     return banco.obter_dispositivo(d["dispositivo"])
 
 
+@_em_fila
 def liberar(banco, dispositivo, autor=""):
     """Tira o aparelho da maquina (vira reserva). O historico fica."""
     d = _exigir(banco, dispositivo)
@@ -160,6 +205,7 @@ def liberar(banco, dispositivo, autor=""):
     return banco.obter_dispositivo(d["dispositivo"])
 
 
+@_em_fila
 def trocar(banco, antigo, novo, autor=""):
     """O aparelho "novo" (novo ou reserva) assume a maquina do "antigo"."""
     a = _exigir(banco, antigo)
@@ -175,6 +221,7 @@ def trocar(banco, antigo, novo, autor=""):
     return adotar(banco, n["dispositivo"], setor, maquina, autor)
 
 
+@_em_fila
 def bloquear(banco, dispositivo, autor=""):
     """Bloqueado: o servidor recusa tudo dele (aparelho perdido ou roubado).
     Se estava numa maquina, ela fica livre."""
@@ -187,6 +234,7 @@ def bloquear(banco, dispositivo, autor=""):
     return banco.obter_dispositivo(d["dispositivo"])
 
 
+@_em_fila
 def desbloquear(banco, dispositivo, autor=""):
     d = _exigir(banco, dispositivo)
     if d["situacao"] != "bloqueado":
@@ -196,6 +244,7 @@ def desbloquear(banco, dispositivo, autor=""):
     return banco.obter_dispositivo(d["dispositivo"])
 
 
+@_em_fila
 def renomear(banco, dispositivo, apelido, autor=""):
     d = _exigir(banco, dispositivo)
     d["apelido"] = " ".join(str(apelido or "").split())[:40]
@@ -241,13 +290,15 @@ def comando_pendente(dispositivo):
     return item[0] if item and item[1] >= time.monotonic() else None
 
 
-ACOES = {"adotar", "liberar", "trocar", "bloquear", "desbloquear", "renomear", "identificar", "reiniciar", "atualizar"}
+ACOES = {"adotar", "liberar", "trocar", "bloquear", "desbloquear", "renomear", "identificar", "reiniciar", "atualizar", "aprovar"}
 
 
 def executar(banco, acao, dados, autor=""):
     """POST /dispositivos {"acao": ..., ...} -> registro do aparelho."""
     if acao in ("identificar", "reiniciar"):
         return pedir_comando(banco, dados.get("dispositivo"), acao)
+    if acao == "aprovar":
+        return aprovar(banco, dados.get("dispositivo"), autor)
     if acao == "atualizar":  # firmware pelo Wi-Fi (o servidor confere antes se ha um .bin enviado)
         return pedir_comando(banco, dados.get("dispositivo"), "ota")
     if acao == "adotar":
@@ -264,7 +315,8 @@ def executar(banco, acao, dados, autor=""):
 def lista_para_painel(banco):
     """GET /dispositivos: cada aparelho com "semSinal" calculado agora."""
     agora = datetime.now()
-    return [{**d, "semSinal": sem_sinal(d, agora), "comandoPendente": comando_pendente(d["dispositivo"])}
+    return [{**d, "semSinal": sem_sinal(d, agora), "comandoPendente": comando_pendente(d["dispositivo"]),
+             "aguardandoAprovacao": aguardando_aprovacao(banco, d["dispositivo"])}
             for d in banco.listar_dispositivos()]
 
 

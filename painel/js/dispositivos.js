@@ -19,6 +19,11 @@
  *   - firmware pelo Wi-Fi: envia-se o .bin uma vez (/coletores/firmware) e
  *     "Atualizar firmware" (um) ou "Atualizar todos": o aparelho baixa,
  *     confere o SHA-256 e reinicia na versao nova.
+ *
+ * 2.0.0-alfa.8 (cadastro sem USB):
+ *   - "Procurar coletores pelo Wi-Fi": acha as redes COLETOR-xxxxxx; o
+ *     computador entra na escolhida por ~30 s, grava tudo e volta (/coletores/wifi);
+ *   - placa configurada pelo celular aparece "aguardando aprovacao": adotar aprova.
  */
 (function () {
   "use strict";
@@ -34,6 +39,8 @@
   let timer = null;
   // "+ Novo coletor (USB)": {portas, servidores, rede, leituraPeloCabo, placa, ocupado, msg, ok}
   let usb = null;
+  // "Procurar coletores pelo Wi-Fi": {coletores, conexao, servidores, rede, alvo, ocupado, msg, ok}
+  let wifi = null;
 
   function $(id) { return document.getElementById(id); }
 
@@ -127,34 +134,42 @@
       typeof s.resets_1h === "number" && s.resets_1h ? `${s.resets_1h} reinício(s) na última hora` : "",
       s.hora_valida === false ? "relógio sem hora" : "",
       s.ota ? `última atualização: ${esc(s.ota)}` : "",
+      d.aguardandoAprovacao ? "cadastrado pelo celular — confira a etiqueta na placa antes de adotar" : "",
     ].filter(Boolean).join(" · ");
     const fw = estado && estado.firmwareColetor;
-    let acoes = "";
+    // 2.0: acao principal a vista; o resto no menu "Mais" (lista com 50 coletores)
+    let principais = "", mais = "";
     if (podeAlterar()) {
-      if (individual && (d.situacao === "novo" || d.situacao === "reserva")) acoes += botao("adotar", d.dispositivo, "Adotar", { primario: true });
-      if (individual && d.situacao === "ativo") acoes += botao("trocar", d.dispositivo, "Trocar", { titulo: "Outro aparelho assume esta máquina (aparelho com defeito)" }) + botao("liberar", d.dispositivo, "Liberar", { titulo: "Tira o aparelho da máquina (vira reserva)" });
-      if (individual && d.situacao !== "bloqueado") acoes += botao("identificar", d.dispositivo, d.comandoPendente === "identificar" ? "Identificando…" : "Identificar", { titulo: "Faz o LED do aparelho piscar por 30 s" }) + botao("reiniciar", d.dispositivo, "Reiniciar");
+      if (individual && (d.situacao === "novo" || d.situacao === "reserva")) principais += botao("adotar", d.dispositivo, "Adotar", { primario: true });
+      if (individual && d.aguardandoAprovacao && d.situacao === "ativo") principais += botao("aprovar", d.dispositivo, "Aprovar chave nova", { primario: true, titulo: "A placa foi regravada e pediu uma chave nova pelo celular" });
       if (individual && fw && d.firmware !== fw.versao && d.situacao !== "bloqueado") {
-        acoes += botao("atualizar", d.dispositivo, d.comandoPendente === "ota" ? "Atualizando…" : `Atualizar firmware → ${esc(fw.versao)}`,
+        principais += botao("atualizar", d.dispositivo, d.comandoPendente === "ota" ? "Atualizando…" : `Atualizar → ${esc(fw.versao)}`,
           { titulo: "O aparelho baixa o firmware deste computador pelo Wi-Fi, confere e reinicia (nenhum ciclo se perde)" });
       }
-      acoes += botao("renomear", d.dispositivo, "Apelido");
-      if (individual) acoes += d.situacao === "bloqueado" ? botao("desbloquear", d.dispositivo, "Desbloquear") : botao("bloquear", d.dispositivo, "Bloquear", { titulo: "Recusa os envios deste aparelho (perdido ou estranho)" });
+      if (individual && d.situacao !== "bloqueado") principais += botao("identificar", d.dispositivo, d.comandoPendente === "identificar" ? "Identificando…" : "Identificar", { titulo: "Faz o LED do aparelho piscar por 30 s" });
+      if (individual && d.situacao === "ativo") mais += botao("trocar", d.dispositivo, "Trocar de aparelho", { titulo: "Outro aparelho assume esta máquina (aparelho com defeito)" }) + botao("liberar", d.dispositivo, "Liberar da máquina", { titulo: "Tira o aparelho da máquina (vira reserva)" });
+      if (individual && d.situacao !== "bloqueado") mais += botao("reiniciar", d.dispositivo, "Reiniciar");
+      mais += botao("renomear", d.dispositivo, "Apelido");
+      if (individual) mais += d.situacao === "bloqueado" ? botao("desbloquear", d.dispositivo, "Desbloquear") : botao("bloquear", d.dispositivo, "Bloquear", { titulo: "Recusa os envios deste aparelho (perdido ou estranho)" });
     }
+    const menu = mais ? `<details class="dv-mais"><summary class="btn small" title="Mais ações">Mais<svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></summary><div class="dv-menu">${mais}</div></details>` : "";
+    const acoes = principais + menu;
     const form = aberto && aberto.id === d.dispositivo
       ? (aberto.tipo === "adotar" ? formAdotar(d) : aberto.tipo === "trocar" ? formTrocar(d) : formRenomear(d)) : "";
-    return `<div class="dv-linha${d.semSinal && d.situacao === "ativo" ? " dv-alerta" : ""}">` +
-      `<div class="dv-topo"><span class="dv-etiqueta">${esc(etiqueta(d.dispositivo))}</span>${d.apelido ? `<span class="dv-apelido">${esc(d.apelido)}</span>` : ""}` +
-      `<span class="dv-onde">${onde}</span><span class="dv-contato">${contato} · ${sinal(d.rssi)}</span></div>` +
-      `<div class="dv-detalhes">${detalhes}<span class="dv-id">${esc(d.dispositivo)}</span></div>` +
-      (acoes ? `<div class="dv-acoes">${acoes}</div>` : "") + form + `</div>`;
+    const st = d.situacao === "bloqueado" ? "bloqueado" : d.semSinal ? "semsinal" : d.situacao === "ativo" ? "ok" : "espera";
+    return `<div class="dv-linha dv-st-${st}${d.semSinal && d.situacao === "ativo" ? " dv-alerta" : ""}">` +
+      `<div class="dv-topo"><span class="dv-ponto" title="${d.semSinal ? "Sem sinal" : "Com sinal"}"></span><span class="dv-etiqueta">${esc(etiqueta(d.dispositivo))}</span>${d.aguardandoAprovacao ? `<span class="st-selo">aguardando aprovação</span>` : ""}${d.apelido ? `<span class="dv-apelido">${esc(d.apelido)}</span>` : ""}` +
+      `<span class="dv-onde">${onde}</span><span class="dv-contato">${contato} · ${sinal(d.rssi)}</span>` +
+      (acoes ? `<div class="dv-acoes">${acoes}</div>` : "") + `</div>` +
+      `<div class="dv-detalhes">${detalhes}<span class="dv-id">${esc(d.dispositivo)}</span></div>` + form + `</div>`;
   }
 
   let ultimoHtml = "";
   function render(forcar) {
     const corpo = $("cfg-dispositivos-corpo");
     if (!corpo) return;
-    if ((aberto || usb) && forcar !== true) return; // formulario aberto: so a propria acao redesenha
+    if ((aberto || usb || wifi) && forcar !== true) return; // formulario aberto: so a propria acao redesenha
+    if (forcar !== true && corpo.querySelector(".dv-mais[open]")) return; // menu "Mais" aberto: espera fechar
     let html;
     if (!estado) {
       html = `<div class="cfg-nota">${N.servidorOnline ? "Carregando…" : "Disponível com o aplicativo do painel aberto."}</div>`;
@@ -172,7 +187,7 @@
       const nota = podeAlterar()
         ? "Coletor Individual: adote numa máquina para começar a gravar — antes disso, os ciclos ficam guardados no próprio aparelho. “Trocar” passa a máquina para outro aparelho sem mexer no histórico."
         : (N.modoNuvem ? "Somente leitura: os coletores são gerenciados no computador da fábrica." : "Somente leitura: gerencie no computador do painel (ou com o PIN).");
-      html = barraFerramentas() + (usb ? formUsb() : "") + htmlAlertas + grupos + vazio +
+      html = barraFerramentas() + (usb ? formUsb() : "") + (wifi ? formWifi() : "") + htmlAlertas + grupos + vazio +
         `<div class="st-erro" id="dv-erro" role="alert"></div><div class="cfg-nota">${nota}</div>`;
     }
     if (html === ultimoHtml && corpo.innerHTML) return;
@@ -188,12 +203,15 @@
     const fw = estado.firmwareColetor;
     const desatualizados = fw ? (estado.dispositivos || []).filter((d) => d.perfil === "unitario" && d.situacao !== "bloqueado" && d.firmware !== fw.versao).length : 0;
     const novo = estado.esteComputador
-      ? botao("usb-abrir", "", usb ? "Fechar o preparo pela USB" : "+ Novo coletor (USB)", { primario: !usb, titulo: "Preparar uma placa com o firmware já gravado, ligada na USB deste computador" })
+      ? botao("usb-abrir", "", usb ? "Fechar o preparo pela USB" : "+ Novo coletor (USB)", { primario: !usb, titulo: "Preparar uma placa com o firmware já gravado, ligada na USB deste computador" }) +
+        botao("wifi-abrir", "", wifi ? "Fechar a busca pelo Wi-Fi" : "Procurar coletores pelo Wi-Fi", { titulo: "Cadastrar uma placa ligada na fonte, sem USB (pela rede de socorro COLETOR-xxxxxx)" })
       : "";
     const textoFw = fw
       ? `Firmware para atualizar pelo Wi-Fi: <strong>${esc(fw.versao)}</strong> <span class="dv-fw-data">(enviado ${esc(String(fw.enviadoEm || "").replace("T", " ").slice(0, 16))})</span>`
       : "Nenhum firmware enviado para atualizar pelo Wi-Fi.";
-    return `<div class="dv-barra"><div class="dv-barra-acoes">${novo}</div>` +
+    // o cartao "Coletor Central (ESP32)" saiu: o diagnostico abre por aqui
+    const diag = !N.modoNuvem ? `<button class="btn small" type="button" data-cfg-ir="esp" title="Relógio, rede, memória, eventos, ações e a conexão (Wi-Fi ou cabo) do Coletor Central">Diagnóstico do Coletor Central</button>` : "";
+    return `<div class="dv-barra"><div class="dv-barra-acoes">${novo}${diag}</div>` +
       `<div class="dv-fw"><span>${textoFw}</span>` +
       `<label class="btn small" title="O .bin do sketch firmware/coletor_individual (Arduino IDE: Sketch → Exportar binário compilado)">Enviar firmware (.bin)` +
       `<input type="file" id="dv-fw-arquivo" accept=".bin" hidden /></label>` +
@@ -232,6 +250,86 @@
       ${placa}${msg}
       <div class="dv-form-acoes">${botao("usb-preparar", "", usb.ocupado ? "Preparando… não desconecte a placa" : "Preparar coletor", { primario: true })}</div>
     </div>`;
+  }
+
+  function formWifi() {
+    if (!wifi.coletores) return `<div class="dv-usb"><div class="cfg-nota">Procurando as redes dos coletores…</div></div>`;
+    const dis = wifi.ocupado ? " disabled" : "";
+    const lista = wifi.coletores.length
+      ? wifi.coletores.map((c) => `<label class="dv-wifi-item"><input type="radio" name="dvw-alvo" value="${esc(c.ssid)}"${c.ssid === wifi.alvo ? " checked" : ""}${dis} />` +
+        `<strong>${esc(c.etiqueta)}</strong> <span>${esc(c.ssid)} · sinal ${c.sinal}%</span></label>`).join("")
+      : `<div class="cfg-nota">Nenhuma placa sem configuração por perto. A placa precisa estar ligada (fonte ou USB) com a rede de socorro COLETOR-xxxxxx no ar — sem configuração ela liga sozinha; configurada, segure o botão BOOT por 5 s.${wifi.erro ? " (" + esc(wifi.erro) + ")" : ""}</div>`;
+    const setores = N.setores.filter((s) => s.ativo);
+    const opSetor = `<option value="">— adotar depois —</option>` + setores.map((s) => `<option value="${esc(s.id)}"${s.id === wifi.setor ? " selected" : ""}>${esc(s.nome)}</option>`).join("");
+    const opServidor = (wifi.servidores || []).map((s) => `<option value="${esc(s)}">${esc(s)}</option>`).join("") || `<option value="">(sem rede)</option>`;
+    const msg = wifi.msg ? `<div class="${wifi.ok ? "dv-usb-ok" : "st-erro"}">${esc(wifi.msg)}</div>` : "";
+    const rede = wifi.conexao && wifi.conexao.conectado ? `Este computador está em <strong>${esc(wifi.conexao.ssid)}</strong>` : "Este computador não está numa rede Wi-Fi";
+    return `<div class="dv-usb">
+      <div class="dv-usb-titulo">Cadastrar um Coletor Individual pelo Wi-Fi <span>(placa com o firmware 4.0.0-alfa.4 ou mais novo, ligada, sem USB)</span></div>
+      <div class="dv-wifi-lista">${lista}</div>
+      <div class="dv-form-acoes">${botao("wifi-procurar", "", "Procurar de novo")}</div>
+      <div class="dv-usb-grade">
+        <label class="config-field">Rede Wi-Fi da fábrica (SSID)<input class="input" id="dvw-ssid" maxlength="32" value="${esc(wifi.ssid ?? (wifi.rede.ssid || (wifi.conexao && wifi.conexao.ssid) || ""))}"${dis} /></label>
+        <label class="config-field">Senha da rede<input class="input" id="dvw-senha" type="password" maxlength="63" placeholder="${wifi.rede.temSenha ? "guardada neste computador" : "senha do Wi-Fi"}"${dis} /></label>
+        <label class="config-field dv-usb-check"><input type="checkbox" id="dvw-lembrar" checked${dis} /> lembrar a rede neste computador</label>
+        <label class="config-field">Servidor (este computador)<select class="select" id="dvw-servidor"${dis}>${opServidor}</select></label>
+        <label class="config-field">Adotar em<select class="select" id="dvw-setor"${dis}>${opSetor}</select></label>
+        <label class="config-field">Máquina nº<input class="input" id="dvw-maquina" type="number" min="1" max="64" value="${wifi.maquina || (wifi.setor ? maquinaLivre(wifi.setor) : 1)}"${dis} /></label>
+        <label class="config-field">Apelido (opcional)<input class="input" id="dvw-apelido" maxlength="40" placeholder="Ex.: Tear 5"${dis} /></label>
+      </div>
+      <div class="cfg-nota">${rede}. Para cadastrar, ele entra na rede da placa por ~30 s e volta sozinho: nesse intervalo o painel e a VPS ficam sem dados novos (nada se perde).</div>
+      ${msg}
+      <div class="dv-form-acoes">${botao("wifi-cadastrar", "", wifi.ocupado ? "Cadastrando… o computador volta para a rede sozinho" : "Cadastrar pelo Wi-Fi", { primario: true })}</div>
+    </div>`;
+  }
+
+  async function wifiBuscar() {
+    try {
+      const res = await fetch(N.CONTROLE_URL + "/coletores/wifi", { cache: "no-store", headers: N.cabecalhosControle() });
+      const dados = await res.json();
+      if (!res.ok || !dados.ok) throw new Error(dados.erro || "erro");
+      Object.assign(wifi, { coletores: dados.coletores, conexao: dados.conexao, servidores: dados.servidores, rede: dados.rede, erro: dados.erro });
+      if (!wifi.alvo || !dados.coletores.some((c) => c.ssid === wifi.alvo)) wifi.alvo = (dados.coletores[0] || {}).ssid || "";
+    } catch (e) {
+      Object.assign(wifi, { coletores: [], servidores: [], rede: { ssid: "", temSenha: false }, msg: "Não consegui procurar as redes Wi-Fi.", ok: false });
+    }
+  }
+
+  async function acaoWifi(tipo) {
+    if (tipo === "wifi-abrir") {
+      wifi = wifi ? null : { rede: { ssid: "", temSenha: false } };
+      render(true);
+      if (wifi) { await wifiBuscar(); render(true); }
+      return;
+    }
+    const marcado = document.querySelector('input[name="dvw-alvo"]:checked');
+    if (marcado) wifi.alvo = marcado.value;
+    if ($("dvw-ssid")) { wifi.ssid = $("dvw-ssid").value.trim(); wifi.setor = $("dvw-setor").value; wifi.maquina = Math.round(Number($("dvw-maquina").value)) || 1; }
+    if (tipo === "wifi-procurar") { wifi.msg = ""; wifi.coletores = null; render(true); await wifiBuscar(); render(true); return; }
+    if (tipo === "wifi-cadastrar") {
+      const senha = $("dvw-senha").value;
+      const corpo = { acao: "cadastrar", ssidColetor: wifi.alvo, ssid: wifi.ssid, senha, lembrar: $("dvw-lembrar").checked,
+        servidor: $("dvw-servidor").value, setor: wifi.setor || undefined, maquina: wifi.setor ? wifi.maquina : undefined,
+        apelido: $("dvw-apelido").value.trim() || undefined };
+      if (!corpo.ssidColetor) { Object.assign(wifi, { msg: "Escolha a placa (rede COLETOR-xxxxxx).", ok: false }); render(true); return; }
+      if (!corpo.ssid) { Object.assign(wifi, { msg: "Informe a rede Wi-Fi da fábrica.", ok: false }); render(true); return; }
+      if (!senha && !(wifi.rede.temSenha && wifi.rede.ssid === corpo.ssid)) { Object.assign(wifi, { msg: "Informe a senha da rede Wi-Fi.", ok: false }); render(true); return; }
+      Object.assign(wifi, { ocupado: true, msg: `Entrando em ${corpo.ssidColetor} e gravando a configuração… (até ~1 min)`, ok: true }); render(true);
+      let r;
+      try {
+        const res = await N.postControle("/coletores/wifi", corpo);
+        r = await res.json().catch(() => ({}));
+        if (!res.ok) r = { ok: false, erro: r.erro || "Não foi possível cadastrar." };
+      } catch (e) { r = { ok: false, erro: "O painel perdeu o contato durante a troca de rede: confira se o computador voltou para a rede da fábrica." }; }
+      if (!r.ok) { Object.assign(wifi, { ocupado: false, msg: r.erro, ok: false }); render(true); return; }
+      if (Array.isArray(r.dispositivos)) estado = { ...estado, dispositivos: r.dispositivos };
+      const onde = r.dispositivo && r.dispositivo.situacao === "ativo" ? ` e adotado em ${nomeSetor(r.dispositivo.setor)} · Máquina ${r.dispositivo.maquina}` : "";
+      Object.assign(wifi, { ocupado: false, ok: !r.aviso, coletores: (wifi.coletores || []).filter((c) => c.ssid !== corpo.ssidColetor),
+        msg: `${etiqueta(r.aparelho.dispositivo)} cadastrado${onde}. Ele reinicia, entra na rede da fábrica e aparece aqui em poucos segundos.${r.aviso ? " " + r.aviso : ""}` });
+      if (onde && r.dispositivo.setor === N.setorAtual.id) N.recarregarConfig();
+      if (onde && window.PainelSetores) window.PainelSetores.recarregar();
+      render(true);
+    }
   }
 
   async function usbBuscar() {
@@ -339,6 +437,7 @@
 
   async function acao(tipo, id) {
     if (tipo.startsWith("usb-")) { await acaoUsb(tipo); return; }
+    if (tipo.startsWith("wifi-")) { await acaoWifi(tipo); return; }
     if (tipo === "atualizar-todos") {
       const fw = estado && estado.firmwareColetor;
       if (!fw || !confirm(`Atualizar para o firmware ${fw.versao} todos os Coletores Individuais em outra versão?\n\nCada um baixa pelo Wi-Fi, confere e reinicia (nenhum ciclo se perde).`)) return;
@@ -375,6 +474,9 @@
     } else if (tipo === "bloquear") {
       if (!confirm(`Bloquear ${etiqueta(id)}? Os envios dele passam a ser recusados (e ele sai da máquina, se estiver em uma).`)) return;
       r = await enviar({ acao: "bloquear", dispositivo: id });
+    } else if (tipo === "aprovar") {
+      if (!confirm(`Aprovar a chave nova de ${etiqueta(id)}? Confira se a etiqueta na placa é ${etiqueta(id)}.`)) return;
+      r = await enviar({ acao: "aprovar", dispositivo: id });
     } else if (tipo === "atualizar") {
       const fw = estado && estado.firmwareColetor;
       if (!fw || !confirm(`Atualizar ${etiqueta(id)} para o firmware ${fw.versao}?\n\nEle baixa pelo Wi-Fi, confere e reinicia (nenhum ciclo se perde).`)) return;
@@ -394,9 +496,16 @@
     ocupado = true;
     try { await acao(b.dataset.dv, b.dataset.id); } finally { ocupado = false; }
   });
+  // menu "Mais": um aberto por vez, fecha ao clicar fora ou numa acao
+  document.addEventListener("click", (ev) => {
+    document.querySelectorAll("#cfg-dispositivos-corpo .dv-mais[open]").forEach((m) => {
+      if (!m.contains(ev.target) || ev.target.closest(".dv-menu [data-dv]")) m.open = false;
+    });
+  }, true);
   document.addEventListener("change", (ev) => {
     if (ev.target.id === "dv-setor") { const m = $("dv-maquina"); if (m) m.value = maquinaLivre(ev.target.value); }
     if (ev.target.id === "dvu-setor") { const m = $("dvu-maquina"); if (m && ev.target.value) m.value = maquinaLivre(ev.target.value); }
+    if (ev.target.id === "dvw-setor") { const m = $("dvw-maquina"); if (m && ev.target.value) m.value = maquinaLivre(ev.target.value); }
     if (ev.target.id === "dv-fw-arquivo") { enviarFirmware(ev.target.files && ev.target.files[0]); ev.target.value = ""; }
   });
 
@@ -411,4 +520,8 @@
     recarregar() { atualizar(); vigiar(); },
     render() { render(); },
   };
+  // o painel pode abrir direto em Configuracoes (ultima tela usada) antes de
+  // este arquivo carregar: sem isto o cartao ficava em "Carregando…"
+  vigiar();
+  atualizar();
 })();

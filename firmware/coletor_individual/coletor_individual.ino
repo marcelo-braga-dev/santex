@@ -37,16 +37,31 @@
 // nova (diferente = descarta e segue na versao atual) e reinicia. O resultado
 // vai na saude ("ota": ok / o erro).
 //
+// Cadastro sem USB (4.0.0-alfa.4):
+//   - pelo painel: o computador da fabrica entra na rede de socorro
+//     COLETOR-xxxxxx (senha "coletor-xxxxxx" enquanto sem configuracao) e manda
+//     POST /provisionar {ssid, senha, servidor, chave, apsenha, hora};
+//   - pelo celular: na rede de socorro, a pagina http://192.168.4.1 grava so a
+//     rede Wi-Fi (e o servidor, por padrao http://painel.local). Sem chave, o
+//     aparelho cria a propria e pede cadastro (POST /api/v2/coletor/cadastro);
+//     ele aparece no painel "aguardando aprovacao" - adotar = aprovar.
+// "*.local" no servidor e resolvido por mDNS (o painel anuncia painel.local).
+//
 // Sem watchdog customizado, de proposito (instavel no nucleo 3.3.12 - ver
 // docs/firmware.md "Watchdog: removido de proposito").
 // =====================================================================
 
+#if !__has_include("segredos.h")
+#error "Falta segredos.h: rode  python ferramentas/gerar_segredos.py  (gera a partir do .env)"
+#endif
+#include "segredos.h" // SERVIDOR_PADRAO (PAINEL_NOME_REDE do .env)
 #include <Preferences.h>
 #include <Wire.h>
 #include <LittleFS.h>
 #include <WiFi.h>
 #include <WebServer.h>
 #include <HTTPClient.h>
+#include <ESPmDNS.h>
 #include <esp_system.h>
 #include <esp_timer.h>
 #include <time.h>
@@ -55,7 +70,7 @@
 #include "mbedtls/sha256.h"
 #include <Update.h>
 
-const char *FIRMWARE_VERSAO = "4.0.0-alfa.3";
+const char *FIRMWARE_VERSAO = "4.0.0-alfa.4";
 
 // ---- pinos ----
 const uint8_t PINO_ENTRADA = 4;  // GPIO 4 (D4) - 01/12/2026: era 16 (ver o cabecalho)
@@ -171,6 +186,10 @@ volatile unsigned long identificarAte = 0;
 volatile unsigned long reiniciarEmMs = 0;
 char erroEnvio[96] = "";
 char resultadoOta[80] = "";  // ultima atualizacao pelo Wi-Fi ("" = nenhuma neste boot)
+volatile bool chavePropria = false;   // a chave foi criada aqui (cadastro pelo celular)
+volatile bool chaveAprovada = true;   // false = esperando aprovacao no painel
+IPAddress ipServidorLocal;            // servidor "*.local" resolvido por mDNS
+String hostServidorLocal;
 uint32_t seqEnvio = 0;
 uint8_t resets1h = 0;
 
@@ -528,12 +547,16 @@ void recuperarEstado() {
 void carregarConfig() {
   cfgSsid = prefs.getString("ssid", "");
   cfgSenha = prefs.getString("senha", "");
-  cfgServidor = prefs.getString("servidor", "http://10.20.0.1");
+  cfgServidor = prefs.getString("servidor", SERVIDOR_PADRAO);
   cfgChave = prefs.getString("chave", "");
   cfgApSenha = prefs.getString("apsenha", "");
   cfgIntervaloS = constrain(prefs.getUShort("intv", 10), 5, 60);
   cfgDebounceMs = constrain(prefs.getUShort("deb", 1000), 100, 10000);
+  chavePropria = prefs.getBool("chloc", false);
+  chaveAprovada = !chavePropria || prefs.getBool("chapr", false);
 }
+
+bool redeConfigurada() { return cfgSsid.length() > 0; }
 
 bool provisionado() { return cfgChave.length() == 64 && cfgSsid.length() > 0; }
 
@@ -552,6 +575,28 @@ void iniciarArmazenamento() {
   armazenamentoOk = LittleFS.begin(true);
   if (!armazenamentoOk) Serial.println(F("# ERRO: LittleFS nao montou (esquema de particao sem SPIFFS/LittleFS?)"));
   ultimoIdCiclo = prefs.getUInt("seq", 0);
+  // 4.0.0-alfa.4: o ciclo vai para a flash ANTES de o contador ir para a NVS.
+  // Faltou energia entre os dois? O registro seguinte ja esta na flash: o
+  // contador avanca sobre ele (senao o proximo ciclo reusaria o mesmo id e o
+  // servidor o tomaria por repetido). A posicao de "seq+1" so guarda esse id
+  // se ele foi gravado de fato (senao guarda um id antigo do buffer ou nada).
+  if (armazenamentoOk) {
+    File f = LittleFS.open(ARQUIVO_CICLOS, "r");
+    if (f) {
+      RegistroCiclo r;
+      uint32_t recuperados = 0;
+      while (recuperados < CAPACIDADE_REGISTROS && lerRegistroDaFlash(f, ultimoIdCiclo + 1, r)) {
+        ultimoIdCiclo++;
+        recuperados++;
+      }
+      f.close();
+      if (recuperados) {
+        prefs.putUInt("seq", ultimoIdCiclo);
+        Serial.print(F("# Contador de ciclos recuperado da flash: +"));
+        Serial.println(recuperados);
+      }
+    }
+  }
   apagadoAte = min(prefs.getUInt("apagado", 0), (uint32_t)ultimoIdCiclo);
 }
 
@@ -650,6 +695,9 @@ void gerenciarWifi() {
     wifiOk = conectado;
     if (conectado) {
       semRedeDesde = 0;
+      MDNS.end();
+      MDNS.begin(etiqueta.c_str());  // necessario para resolver "painel.local"
+      hostServidorLocal = "";
       Serial.print(F("# Conectado a rede dedicada - IP "));
       Serial.print(WiFi.localIP());
       Serial.print(F(", AP "));
@@ -700,6 +748,32 @@ void gerenciarWifi() {
 // =====================================================================
 // Envio ao servidor (push assinado)
 // =====================================================================
+// O endereco do servidor para o HTTPClient: "http://painel.local" vira
+// "http://<ip>" pelo mDNS (o HTTPClient nao resolve .local sozinho).
+String urlServidor(const char *caminho) {
+  String base = cfgServidor;
+  int ini = base.indexOf("://");
+  int fim = base.indexOf('/', ini + 3);
+  String host = base.substring(ini + 3, fim < 0 ? base.length() : fim);
+  String porta;
+  int doisPontos = host.indexOf(':');
+  if (doisPontos >= 0) {
+    porta = host.substring(doisPontos);
+    host = host.substring(0, doisPontos);
+  }
+  if (host.endsWith(".local")) {
+    if (hostServidorLocal != host || ipServidorLocal == IPAddress()) {
+      IPAddress ip = MDNS.queryHost(host.substring(0, host.length() - 6), 2000);
+      if (ip != IPAddress()) {
+        ipServidorLocal = ip;
+        hostServidorLocal = host;
+      }
+    }
+    if (hostServidorLocal == host) return String("http://") + ipServidorLocal.toString() + porta + caminho;
+  }
+  return base + caminho;
+}
+
 String hmacHex(const String &chave, const String &ts, const String &corpo) {
   uint8_t saida[32];
   mbedtls_md_context_t ctx;
@@ -740,11 +814,35 @@ bool jsonVerdadeiro(const String &s, const char *chave) {
   return i >= 0 && s.startsWith("true", i);
 }
 
+// Texto de um campo, com os escapes do JSON (\" \\ \/ \n \uXXXX - o
+// json.dumps do Python escreve acentos como ç): uma senha de Wi-Fi com
+// aspas ou acento chega inteira (4.0.0-alfa.4; antes parava no primeiro ").
 String jsonTexto(const String &s, const char *chave) {
   int i = posicaoValor(s, chave);
   if (i < 0 || i >= (int)s.length() || s[i] != '"') return "";
-  int fim = s.indexOf('"', i + 1);
-  return fim < 0 ? "" : s.substring(i + 1, fim);
+  String saida;
+  for (int j = i + 1; j < (int)s.length(); j++) {
+    char c = s[j];
+    if (c == '"') return saida;
+    if (c != '\\' || j + 1 >= (int)s.length()) {
+      saida += c;
+      continue;
+    }
+    char e = s[++j];
+    if (e == 'n') saida += '\n';
+    else if (e == 't') saida += '\t';
+    else if (e == 'r') saida += '\r';
+    else if (e == 'b') saida += '\b';
+    else if (e == 'f') saida += '\f';
+    else if (e == 'u' && j + 4 < (int)s.length()) {
+      unsigned long cp = strtoul(s.substring(j + 1, j + 5).c_str(), nullptr, 16);
+      j += 4;
+      if (cp < 0x80) saida += (char)cp;  // codigo -> UTF-8 (so o plano basico basta)
+      else if (cp < 0x800) { saida += (char)(0xC0 | (cp >> 6)); saida += (char)(0x80 | (cp & 0x3F)); }
+      else { saida += (char)(0xE0 | (cp >> 12)); saida += (char)(0x80 | ((cp >> 6) & 0x3F)); saida += (char)(0x80 | (cp & 0x3F)); }
+    } else saida += e;  // \" \\ \/
+  }
+  return "";  // sem as aspas de fechamento
 }
 
 String saudeJson() {
@@ -953,7 +1051,7 @@ int enviarLote(Preferences &p, WiFiClient &cliente, HTTPClient &http) {
   String ts = String(agoraUtc());
   String assinatura = hmacHex(cfgChave, ts, corpo);
 
-  if (!http.begin(cliente, cfgServidor + F("/api/v2/coletor"))) {
+  if (!http.begin(cliente, urlServidor("/api/v2/coletor"))) {
     anotarErro("endereco do servidor invalido");
     return -1;
   }
@@ -1015,7 +1113,11 @@ int enviarLote(Preferences &p, WiFiClient &cliente, HTTPClient &http) {
     falhasSeguidas = 0;
     return 2;
   }
-  if (codigo == 401) anotarErro("chave recusada: provisione o aparelho de novo");
+  if (codigo == 401 && chavePropria) {  // a aprovacao foi desfeita no painel: pede de novo
+    chaveAprovada = false;
+    p.putBool("chapr", false);
+    anotarErro("aguardando aprovacao no painel");
+  } else if (codigo == 401) anotarErro("chave recusada: prepare o aparelho de novo pelo painel");
   else if (codigo == 403) anotarErro("aparelho bloqueado no painel");
   else if (codigo == 429) anotarErro("servidor pediu para esperar (429)");
   else if (codigo == 503) anotarErro("servidor sem a chave-mestra dos coletores (503)");
@@ -1023,6 +1125,60 @@ int enviarLote(Preferences &p, WiFiClient &cliente, HTTPClient &http) {
   else snprintf(erroEnvio, sizeof(erroEnvio), "sem resposta do servidor (%s)", HTTPClient::errorToString(codigo).c_str());
   cliente.stop();
   return -1;
+}
+
+// Cadastro pelo celular: so a rede Wi-Fi foi configurada, sem chave. Cria a
+// propria chave (uma vez) e pede cadastro ate o painel aprovar.
+void garantirChavePropria(Preferences &p) {
+  if (cfgChave.length() == 64) return;
+  char hex[65];
+  for (uint8_t i = 0; i < 32; i++) sprintf(hex + i * 2, "%02x", (uint8_t)(esp_random() & 0xFF));
+  hex[64] = '\0';
+  cfgChave = hex;
+  p.putString("chave", cfgChave);
+  p.putBool("chloc", true);
+  p.putBool("chapr", false);
+  chavePropria = true;
+  chaveAprovada = false;
+  Serial.println(F("# Sem chave: criada uma propria - esperando aprovacao no painel"));
+}
+
+// 1 = aprovado; 0 = esperando; -1 = falhou
+int pedirCadastro(Preferences &p, WiFiClient &cliente, HTTPClient &http) {
+  String corpo = F("{\"v\":2,\"dispositivo\":\"");
+  corpo += idDispositivo;
+  corpo += F("\",\"firmware\":\"");
+  corpo += FIRMWARE_VERSAO;
+  corpo += F("\",\"chave\":\"");
+  corpo += cfgChave;
+  corpo += F("\"}");
+  if (!http.begin(cliente, urlServidor("/api/v2/coletor/cadastro"))) {
+    anotarErro("endereco do servidor invalido");
+    return -1;
+  }
+  http.addHeader(F("Content-Type"), F("application/json"));
+  int codigo = http.POST(corpo);
+  String resposta = codigo > 0 ? http.getString() : String("");
+  http.end();
+  if (codigo != 200) {
+    if (codigo == 404) anotarErro("servidor antigo: sem cadastro pelo celular (atualize o aplicativo)");
+    else if (codigo > 0) snprintf(erroEnvio, sizeof(erroEnvio), "cadastro: servidor respondeu HTTP %d", codigo);
+    else snprintf(erroEnvio, sizeof(erroEnvio), "cadastro: sem resposta do servidor (%s)", HTTPClient::errorToString(codigo).c_str());
+    cliente.stop();
+    return -1;
+  }
+  long hora = 0;
+  if (jsonNumero(resposta, "hora", hora) && hora > 1700000000L && !horaValida) definirHora((uint32_t)((int64_t)hora + FUSO_HORARIO_S), "servidor");
+  if (jsonVerdadeiro(resposta, "aprovado")) {
+    chaveAprovada = true;
+    p.putBool("chapr", true);
+    erroEnvio[0] = '\0';
+    Serial.println(F("# Cadastro aprovado no painel"));
+    return 1;
+  }
+  anotarErro("aguardando aprovacao no painel");
+  adotado = 0;
+  return 0;
 }
 
 void tarefaRede(void *) {
@@ -1036,9 +1192,18 @@ void tarefaRede(void *) {
   unsigned long recuo = ESPERA_MIN_MS;
   for (;;) {
     gerenciarWifi();
-    if (!wifiOk || !provisionado()) {
+    if (!wifiOk || !redeConfigurada()) {
       ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));
       continue;
+    }
+    if (!provisionado()) garantirChavePropria(p);
+    if (!chaveAprovada) {
+      int c = pedirCadastro(p, cliente, http);
+      if (c != 1) {
+        vTaskDelay(pdMS_TO_TICKS(c == 0 ? (unsigned long)cfgIntervaloS * 1000UL : recuo));
+        if (c < 0) recuo = min(recuo * 2, ESPERA_MAX_MS);
+        continue;
+      }
     }
     int r = enviarLote(p, cliente, http);
     if (r == 1 || r == 2) {
@@ -1171,14 +1336,18 @@ void responderPagina() {
   if (erroEnvio[0]) linha(h, "Aviso", String(F("<span class=ruim>")) + escaparHtml(erroEnvio) + F("</span>"));
   linha(h, "Guardados", String(ultimoIdCiclo - apagadoAte) + F(" ciclo(s) ainda não confirmados"));
   linha(h, "Relógio", String(hora) + (horaValida ? "" : " (sem hora)") + (rtcPresente ? " · DS3231" : " · sem RTC"));
-  linha(h, "Chave", provisionado() ? String(F("<span class=ok>provisionado</span>")) : String(F("<span class=ruim>não provisionado</span>")));
+  linha(h, "Chave", !provisionado() ? String(F("<span class=ruim>sem chave</span>"))
+                     : (chaveAprovada ? String(F("<span class=ok>ok</span>")) : String(F("<span class=ruim>aguardando aprovação no painel</span>"))));
   h += F("</table>");
   if (pedidoPelaRedeDeSocorro()) {
     h += F("<h3>Configurar a rede</h3><form method=post action=/config><label>Rede Wi-Fi (SSID)<input name=ssid value=\"");
     h += escaparHtml(cfgSsid);
     h += F("\"></label><label>Senha (em branco = manter)<input name=senha type=password></label><label>Servidor<input name=servidor value=\"");
     h += escaparHtml(cfgServidor);
-    h += F("\"></label><button>Salvar e reiniciar</button></form><p style='color:#666'>A chave do aparelho só é gravada pelo cabo USB (provisionamento).</p>");
+    h += F("\"></label><button>Salvar e reiniciar</button></form><p style='color:#666'>Servidor: deixe <b>");
+    h += SERVIDOR_PADRAO;
+    h += F("</b> (o painel da fábrica é achado sozinho). Sem a chave do painel, o aparelho pede cadastro e aparece em "
+           "Configurações → Máquinas → Coletores como <b>aguardando aprovação</b>: confira a etiqueta e adote.</p>");
   }
   servidorWeb.send(200, F("text/html; charset=utf-8"), h);
 }
@@ -1202,10 +1371,50 @@ void responderConfig() {
   reiniciarEmMs = millis() + 1500;
 }
 
+bool hex64(const String &s);
+
+// POST /provisionar (JSON) - so pela rede de socorro. O painel do computador da
+// fabrica entra nela e grava tudo de uma vez (o que a USB fazia).
+void responderProvisionar() {
+  if (!pedidoPelaRedeDeSocorro()) {
+    servidorWeb.send(403, F("application/json"), F("{\"ok\":false,\"erro\":\"so pela rede de socorro\"}"));
+    return;
+  }
+  String c = servidorWeb.arg("plain");
+  String ssid = jsonTexto(c, "ssid"), senha = jsonTexto(c, "senha"), srv = jsonTexto(c, "servidor");
+  String chave = jsonTexto(c, "chave"), apsenha = jsonTexto(c, "apsenha");
+  chave.toLowerCase();
+  long hora = 0;
+  jsonNumero(c, "hora", hora);
+  while (srv.endsWith("/")) srv.remove(srv.length() - 1);
+  if (!ssid.length() || ssid.length() > 32 || senha.length() > 63 || !srv.startsWith("http://") || !hex64(chave) ||
+      (apsenha.length() && (apsenha.length() < 8 || apsenha.length() > 63))) {
+    servidorWeb.send(400, F("application/json"), F("{\"ok\":false,\"erro\":\"dados invalidos\"}"));
+    return;
+  }
+  prefs.putString("ssid", ssid);
+  prefs.putString("senha", senha);
+  prefs.putString("servidor", srv);
+  prefs.putString("chave", chave);
+  prefs.putBool("chloc", false);  // chave do painel (derivada da mestra): nada a aprovar
+  prefs.putBool("chapr", true);
+  if (apsenha.length()) prefs.putString("apsenha", apsenha);
+  if (hora > 1700000000L) definirHora((uint32_t)hora, "painel pelo Wi-Fi");
+  String r = F("{\"ok\":true,\"dispositivo\":\"");
+  r += idDispositivo;
+  r += F("\",\"etiqueta\":\"");
+  r += etiqueta;
+  r += F("\"}");
+  servidorWeb.send(200, F("application/json"), r);
+  Serial.println(F("# Configurado pelo painel (Wi-Fi) - reiniciando"));
+  reiniciarEmMs = millis() + 1500;
+}
+
 void iniciarServidorWeb() {
   servidorWeb.on("/", HTTP_GET, responderPagina);
   servidorWeb.on("/info", HTTP_GET, []() { servidorWeb.send(200, F("application/json"), infoJson()); });
   servidorWeb.on("/config", HTTP_POST, responderConfig);
+  servidorWeb.on("/provisionar", HTTP_POST, responderProvisionar);
   servidorWeb.onNotFound([]() { servidorWeb.send(404, F("text/plain"), F("nao encontrado")); });
   servidorWeb.begin();
 }

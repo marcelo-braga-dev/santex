@@ -82,9 +82,11 @@ def assinar(chave, ts, corpo):
     return hmac.new(chave.encode("utf-8"), str(ts).encode("utf-8") + b"." + corpo, hashlib.sha256).hexdigest()
 
 
-def autenticar(cabecalhos, corpo, mestra, agora=None):
+def autenticar(cabecalhos, corpo, mestra, agora=None, chave_guardada=None):
     """(dados, id do aparelho) de um pedido valido; ErroColetor senao.
-    cabecalhos: algo com .get(nome) (os cabecalhos HTTP)."""
+    cabecalhos: algo com .get(nome) (os cabecalhos HTTP). chave_guardada(id)
+    (2.0.0-alfa.8): a chave aprovada de um aparelho cadastrado sem USB (que
+    ele mesmo criou) - quando houver, vale no lugar da derivada da mestra."""
     agora = time.time() if agora is None else agora
     if not mestra:
         raise ErroColetor(503, "coletores desligados (sem COLETOR_CHAVE_MESTRA)")
@@ -103,12 +105,52 @@ def autenticar(cabecalhos, corpo, mestra, agora=None):
         ts = int(str(cabecalhos.get("X-Ts") or ""))
     except ValueError:
         raise ErroColetor(401, "assinatura") from None
-    esperada = assinar(chave_do_aparelho(mestra, dispositivo), ts, corpo)
-    if not hmac.compare_digest(esperada, str(cabecalhos.get("X-Assinatura") or "").strip().lower()):
+    recebida = str(cabecalhos.get("X-Assinatura") or "").strip().lower()
+    # vale a chave derivada da mestra (gravada pela USB ou pelo painel) e,
+    # se houver, a aprovada que o aparelho criou. Aceitar as duas: um aparelho
+    # regravado pela USB depois de ter chave propria (ou com uma chave
+    # pendente forjada por alguem na rede e aprovada por engano) nunca fica
+    # trancado para fora - a derivada e tao secreta quanto a mestra.
+    candidatas = [chave_do_aparelho(mestra, dispositivo)]
+    propria = chave_guardada(dispositivo) if chave_guardada else None
+    if propria:
+        candidatas.insert(0, propria)
+    if not any(hmac.compare_digest(assinar(c, ts, corpo), recebida) for c in candidatas):
         raise ErroColetor(401, "assinatura")
     if abs(agora - ts) > JANELA_TS_S:  # assinado, mas velho/adiantado: devolve a hora certa
         raise ErroColetor(401, "relogio", hora=int(agora))
     return dados, dispositivo
+
+
+def pedir_cadastro(banco, corpo, ip=""):
+    """2.0.0-alfa.8: POST /api/v2/coletor/cadastro {"v": 2, "dispositivo",
+    "firmware", "chave"} - o Coletor Individual configurado pelo celular (rede
+    Wi-Fi, sem a chave da USB) cria a propria chave e pede cadastro. Fica
+    "aguardando aprovacao" no painel; adotar (ou aprovar) aceita. Sem
+    assinatura (ainda nao ha chave combinada): a protecao e a aprovacao
+    humana, conferindo a etiqueta. Devolve (status, resposta)."""
+    import re
+    try:
+        dados = json.loads(corpo.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return 400, {"ok": False, "erro": "JSON invalido"}
+    if not isinstance(dados, dict) or dados.get("v") != VERSAO_PROTOCOLO:
+        return 400, {"ok": False, "erro": "versao do protocolo"}
+    dispositivo = dispositivos.normalizar_id(dados.get("dispositivo"))
+    chave = str(dados.get("chave") or "").strip().lower()
+    if dispositivo is None or not dispositivo.startswith("esp-") or not re.fullmatch(r"[0-9a-f]{64}", chave):
+        return 400, {"ok": False, "erro": "dispositivo ou chave invalidos"}
+    d = dispositivos.registrar_contato(banco, dispositivo, "unitario", dados.get("firmware"), ip)
+    if d is None:
+        return 429, {"ok": False, "erro": "limite de aparelhos novos"}
+    if d["situacao"] == "bloqueado":
+        return 403, {"ok": False, "erro": "bloqueado"}
+    atual = banco.chaves_do_aparelho(dispositivo) or {}
+    if atual.get("chave") == chave:
+        return 200, {"ok": True, "aprovado": True, "hora": int(time.time())}
+    if atual.get("pendente") != chave:
+        banco.pedir_chave(dispositivo, chave, datetime.now().isoformat(timespec="seconds"))
+    return 200, {"ok": True, "aprovado": False, "hora": int(time.time())}
 
 
 def _texto_hora(valor):
@@ -133,20 +175,22 @@ def processar(banco, dados, dispositivo, ip=""):
         return 403, {"ok": False, "erro": "bloqueado"}
     # comando pedido pelo painel (identificar/reiniciar) - vale ate para aparelho
     # ainda nao adotado (identificar ajuda a acha-lo na maquina)
-    base = {"ok": True, "hora": int(time.time()), "config": {"rev": d["config_rev"], **CONFIG_PADRAO},
-            "comando": dispositivos.retirar_comando(d["dispositivo"])}
+    resposta_base = {"ok": True, "hora": int(time.time()), "config": {"rev": d["config_rev"], **CONFIG_PADRAO},
+                     "comando": dispositivos.retirar_comando(d["dispositivo"])}
     if d["situacao"] != "ativo" or not d["setor"] or (d["perfil"] == "unitario" and not d["maquina"]):
-        return 200, {**base, "adotado": False, "ack_ate": 0}
+        return 200, {**resposta_base, "adotado": False, "ack_ate": 0}
+
+    unitario = d["perfil"] == "unitario"
 
     def maquina_de(canal):
-        if d["perfil"] == "unitario":
+        if unitario:
             return d["maquina"]  # quem diz qual maquina e qual e o servidor
         return canal if isinstance(canal, int) and 1 <= canal <= 64 else None
 
     ciclos = dados.get("ciclos") or []
     if not isinstance(ciclos, list) or len(ciclos) > MAX_CICLOS:
         return 400, {"ok": False, "erro": f"ciclos: lista de no maximo {MAX_CICLOS}"}
-    gravados = ignorados = maior = 0
+    validos, maior = [], 0  # maior: no espaco de ids do APARELHO
     for c in ciclos:
         try:
             origem_id, canal, ciclo, inicio, fim, duracao, obs = c
@@ -155,18 +199,33 @@ def processar(banco, dados, dispositivo, ip=""):
             if origem_id <= 0 or maquina is None or not 0 <= duracao <= 31 * 86400:
                 raise ValueError
         except (TypeError, ValueError):
-            ignorados += 1  # nunca vai ficar valido: confirma assim mesmo (senao trava a flash do ESP32)
+            # nunca vai ficar valido: confirma assim mesmo (senao trava a flash do ESP32)
             try:
                 maior = max(maior, int(c[0]))
             except (TypeError, ValueError, IndexError, KeyError):
                 pass
             continue
+        validos.append((origem_id, maquina, ciclo, inicio, fim, duracao, obs))
+        maior = max(maior, origem_id)
+    ignorados = len(ciclos) - len(validos)
+
+    base = _base_dos_ids(banco, d, dados, validos) if unitario else 0
+    atribuicoes = None
+    gravados = 0
+    for origem_id, maquina, ciclo, inicio, fim, duracao, obs in validos:
         obs = str(obs or "")[:40].replace(",", ";")
         gravado_em = None if "SEM_HORA" in obs else _texto_hora(fim)
-        if banco.gravar_ciclo_remoto(d["setor"], d["dispositivo"], origem_id, maquina, ciclo,
+        setor = d["setor"]
+        if unitario and gravado_em and d.get("adotado_em") and gravado_em < str(d["adotado_em"]).replace("T", " "):
+            # 2.0.0-alfa.8: ciclo feito ANTES da adocao atual (guardado no
+            # aparelho enquanto ele estava em outra maquina): vai para a
+            # maquina em que o aparelho estava naquela hora
+            if atribuicoes is None:
+                atribuicoes = banco.atribuicoes(dispositivo=d["dispositivo"])
+            setor, maquina = _lugar_na_hora(atribuicoes, gravado_em, setor, maquina)
+        if banco.gravar_ciclo_remoto(setor, d["dispositivo"], origem_id + base, maquina, ciclo,
                                      str(inicio)[:25], str(fim)[:25], duracao, obs, gravado_em):
             gravados += 1
-        maior = max(maior, origem_id)
 
     agora = datetime.now()
     for e in dados.get("estado") or []:
@@ -179,5 +238,58 @@ def processar(banco, dados, dispositivo, ip=""):
             continue
     # ack: o maior id deste lote ou o maior ja guardado (batimento sem ciclos
     # tambem libera a flash do que ja estava no banco)
-    ack = max(maior, banco.ultimo_id_origem(d["dispositivo"]))
-    return 200, {**base, "adotado": True, "ack_ate": ack, "gravados": gravados, "ignorados": ignorados}
+    # (ids no banco = ids do aparelho + base; o ack volta no espaco do aparelho)
+    ack = max(maior, banco.ultimo_id_origem(d["dispositivo"]) - base, 0)
+    return 200, {**resposta_base, "adotado": True, "ack_ate": ack, "gravados": gravados, "ignorados": ignorados}
+
+
+def _base_dos_ids(banco, d, dados, validos):
+    """2.0.0-alfa.8: deslocamento dos ids do Coletor Individual. O id de cada
+    ciclo vem de um contador na NVS do aparelho; o id do aparelho e o MAC
+    (nao muda). Se a NVS for apagada (placa regravada com "apagar a flash"),
+    o contador recomeca do 1 e, sem isto, os ciclos novos eram tomados por
+    repetidos (mesmo aparelho + mesmo id) e o ack mandava apaga-los da flash
+    - perda silenciosa. Reinicio reconhecido quando:
+      (a) o aparelho diz que o ultimo id dele e menor que o que ja temos; ou
+      (b) um id que ja temos chega com outro ciclo (numero ou duracao
+          diferentes - um reenvio de verdade e identico nesses dois campos).
+    Entao os ids dele passam a ser somados ao maior ja guardado."""
+    dispositivo = d["dispositivo"]
+    base = banco.base_origem(dispositivo)
+    ja_tem = banco.ultimo_id_origem(dispositivo)
+    if ja_tem <= base:
+        return base  # nada guardado desde a ultima base
+    reinicio = ""
+    ultimo = dados.get("ultimo_id")
+    if isinstance(ultimo, int) and not isinstance(ultimo, bool) and 0 <= ultimo and ultimo + base < ja_tem:
+        reinicio = f"o aparelho esta no id {ultimo} e o servidor ja tinha {ja_tem - base}"
+    else:
+        for origem_id, _maquina, ciclo, _ini, _fim, duracao, _obs in validos:
+            if origem_id + base > ja_tem:
+                break
+            antigo = banco.ciclo_da_origem(dispositivo, origem_id + base)
+            if antigo and (antigo["ciclo"] != ciclo or abs(float(antigo["duracao_s"]) - duracao) >= 0.15):
+                reinicio = f"o id {origem_id} chegou com outro ciclo"
+                break
+    if not reinicio:
+        return base
+    banco.definir_base_origem(dispositivo, ja_tem)
+    try:
+        banco.registrar_alteracao(datetime.now().isoformat(timespec="seconds"), "coletor", dispositivo,
+                                  f"dispositivo:{dispositivo}",
+                                  f"Numeracao reiniciada no aparelho (memoria apagada?): {reinicio}. "
+                                  f"Ids passam a contar a partir de {ja_tem + 1}.")
+    except Exception:  # noqa: BLE001 - a auditoria nunca impede a gravacao
+        pass
+    return ja_tem
+
+
+def _lugar_na_hora(atribuicoes, quando, setor, maquina):
+    """(setor, maquina) da atribuicao do aparelho que cobria `quando`
+    ("AAAA-MM-DD HH:MM:SS"); sem nenhuma, os de agora."""
+    for a in reversed(atribuicoes):
+        de = str(a["de"] or "").replace("T", " ")
+        ate = str(a["ate"] or "").replace("T", " ")
+        if de <= quando and (not ate or quando < ate):
+            return a["setor"], a["maquina"]
+    return setor, maquina

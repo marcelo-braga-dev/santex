@@ -37,6 +37,10 @@ import sys
 import threading
 import logging
 import time
+import urllib.error
+import urllib.request
+import platform
+import shutil
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from http.cookies import SimpleCookie
@@ -44,7 +48,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from caminhos import dir_backup, dir_base_bundle, dir_dados_usuario
 
-APP_VERSAO = "2.0.0-alfa.7"
+APP_VERSAO = "2.0.0-alfa.8"
 MODO_NUVEM = os.environ.get("PAINEL_MODO", "").strip().lower() == "nuvem"
 # porta padrao da web: http://painel.local (sem ":porta"); na VPS fica atras do Caddy
 PORTA_SERVIDOR = int(os.environ.get("PAINEL_PORTA") or (8080 if MODO_NUVEM else 80))
@@ -54,7 +58,7 @@ NUVEM_CHAVE = os.environ.get("NUVEM_CHAVE", "").strip()  # VPS: a mesma do .env 
 TIMEOUT_CONEXAO_S = 30  # cliente parado no meio da requisicao nao prende uma thread para sempre
 MAX_CORPO_BYTES = 1_000_000
 ARQUIVO_SEGURANCA = "seguranca.json"
-ROTAS_HARDWARE = ("/iniciar", "/parar", "/esp/acao", "/conexao", "/coletores/usb", "/coletores/firmware")  # nunca pela VPS
+ROTAS_HARDWARE = ("/iniciar", "/parar", "/esp/acao", "/conexao", "/coletores/usb", "/coletores/firmware", "/coletores/wifi")  # nunca pela VPS
 
 _BASE = dir_base_bundle()
 PAINEL_DIR = os.path.normpath(os.path.join(_BASE, "painel"))
@@ -69,6 +73,7 @@ import setores as cadastro_setores  # noqa: E402
 import dispositivos  # noqa: E402
 import receptor_push  # noqa: E402
 import provisionar_coletor  # noqa: E402
+import wifi_windows  # noqa: E402
 from banco_dados import BancoDados, NOME_ARQUIVO, imagem_do_logo  # noqa: E402
 from monitor_serial import SETOR_PADRAO  # noqa: E402
 
@@ -80,6 +85,7 @@ sessoes = nuvem.Sessoes(dir_dados_usuario()) if MODO_NUVEM else None
 enviador_nuvem = None  # notebook: EnviadorConfig (configuracao -> VPS)
 
 _thread_leitura = None
+INICIADO_EM = datetime.now().isoformat(timespec="seconds")  # aba Sistema: ha quanto tempo o servidor esta no ar
 _evento_parar = threading.Event()
 _trava_leitura = threading.Lock()
 
@@ -187,6 +193,18 @@ SEGREDO_REDE_COLETORES = "rede_coletores"  # rede Wi-Fi dos coletores guardada n
 SEGREDO_FIRMWARE_COLETOR = "firmware_coletor"  # o .bin para a atualizacao pelo Wi-Fi (versao, sha256, tamanho)
 
 
+_trava_wifi = threading.Lock()  # uma troca de rede por vez
+
+
+def _chave_guardada(dispositivo):
+    """A chave aprovada de um aparelho cadastrado sem USB (ou None)."""
+    try:
+        c = banco.chaves_do_aparelho(dispositivo)
+    except Exception:  # noqa: BLE001
+        return None
+    return c.get("chave") if c else None
+
+
 def _arquivo_firmware():
     caminho = os.path.join(dir_dados_usuario(), "firmware_coletor", "coletor_individual.bin")
     return caminho if os.path.isfile(caminho) else None
@@ -236,6 +254,61 @@ def _cadastrar_maquina_do_aparelho(d, origem, autor):
         nuvem.aplicar_config(banco, {"setor": d["setor"], "maquinas": {str(d["maquina"]): {
             "nome": d.get("apelido") or f"Máquina {d['maquina']}", "metrosPorMin": 0}}},
             SETOR_PADRAO, origem=origem, autor=autor)
+
+
+def _informacoes_sistema(este_computador):
+    """GET /sistema: versao, banco, backup, disco, coletores e sincronizacao.
+    Caminhos de pastas e o nome do computador so para este computador (nunca
+    pela VPS nem para outro aparelho da rede)."""
+    detalhes = este_computador and not MODO_NUVEM
+    nomes = {s["setor"]: s for s in banco.listar_setores()}
+    est = banco.estatisticas_sistema()
+    for item in est["porSetor"]:
+        item["nome"] = nomes.get(item["setor"], {}).get("nome", item["setor"])
+    lista = dispositivos.lista_para_painel(banco)
+    contagem = {k: sum(1 for d in lista if d.get("situacao") == k) for k in ("novo", "ativo", "reserva", "bloqueado")}
+    fw = None if MODO_NUVEM else _firmware_coletor()
+    pasta_dados = dir_dados_usuario()
+    try:
+        uso = shutil.disk_usage(pasta_dados)
+        disco = {"livreBytes": uso.free, "totalBytes": uso.total}
+    except OSError:
+        disco = None
+    pasta_bk = dir_backup()
+    backup = {**backup_banco.status(), **backup_banco.resumo_pasta(pasta_bk),
+              "diarios": backup_banco.MANTER_DIARIOS, "mensais": backup_banco.MANTER_MENSAIS}
+    if not detalhes:
+        for chave in ("arquivo", "pasta_extra", "erro_extra"):
+            backup.pop(chave, None)
+    if MODO_NUVEM:
+        st = nuvem.status_nuvem(dir_dados_usuario())
+        sinc = {"tipo": "nuvem", **{k: st.get(k) for k in ("estado", "fonte", "ultima_sincronizacao", "ultimo_contato_notebook")}}
+    else:
+        env = enviador_nuvem.status() if enviador_nuvem is not None else {}
+        hist = env.get("historico") or {}
+        sinc = {"tipo": "fabrica", "ativo": bool(env.get("ativo")), "servidor": urlparse(env.get("url") or "").netloc,
+                "ultimoEnvio": env.get("ultimo_envio", ""), "erro": env.get("erro", ""),
+                "historico": {k: hist.get(k) for k in ("pendentes", "total_nuvem", "ultimo_envio", "erro")},
+                "leitura": {"rodando": esta_rodando(), "modo": monitor_wifi.modo_conexao(dir_dados_usuario())}}
+    resposta = {
+        "app": {"versao": APP_VERSAO, "modo": "nuvem" if MODO_NUVEM else "fabrica", "iniciadoEm": INICIADO_EM,
+                "agora": datetime.now().isoformat(timespec="seconds")},
+        "banco": est,
+        "disco": disco,
+        "backup": backup,
+        "setores": {"total": len(nomes), "ativos": sum(1 for s in nomes.values() if s.get("ativo")),
+                    "maquinas": sum(len(banco.obter_maquinas(slug)) for slug in nomes)},
+        "coletores": {**contagem, "total": len(lista),
+                      "semSinal": sum(1 for d in lista if d.get("situacao") == "ativo" and d.get("semSinal")),
+                      "individuais": sum(1 for d in lista if d.get("perfil") == "unitario"),
+                      "centrais": sum(1 for d in lista if d.get("perfil") == "multi"),
+                      "firmwareDisponivel": (fw or {}).get("versao", "")},
+        "sincronizacao": sinc,
+    }
+    if detalhes:
+        resposta["computador"] = {"nome": socket.gethostname(), "sistema": platform.platform(terse=True),
+                                  "python": platform.python_version(), "pastaDados": pasta_dados, "pastaBackup": pasta_bk}
+    return resposta
 
 
 def _eh_este_computador(ip):
@@ -680,11 +753,25 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(dados)))
             self.end_headers()
             self.wfile.write(dados)
+        elif url.path == "/coletores/wifi":  # 2.0.0-alfa.8: coletores sem configuracao por perto (so neste PC)
+            if MODO_NUVEM or not _eh_este_computador(self.client_address[0]):
+                self._responder_json({"ok": False, "erro": "Só no computador da fábrica."}, status=403)
+                return
+            try:
+                coletores, conexao, erro = wifi_windows.listar_coletores(), wifi_windows.conexao_atual(), ""
+            except wifi_windows.ErroWifi as e:
+                coletores, conexao, erro = [], None, str(e)
+            situacao = _situacao_usb(self.server.server_address[1])
+            self._responder_json({"ok": True, "coletores": coletores, "conexao": conexao, "erro": erro,
+                                  "servidores": situacao["servidores"], "rede": situacao["rede"],
+                                  "temChaveMestra": situacao["temChaveMestra"]})
         elif url.path == "/coletores/usb":  # 2.0.0-alfa.6: preparar coletor pelo painel (so neste PC)
             if MODO_NUVEM or not _eh_este_computador(self.client_address[0]):
                 self._responder_json({"ok": False, "erro": "Só no computador da fábrica (onde a placa está na USB)."}, status=403)
                 return
             self._responder_json(_situacao_usb(self.server.server_address[1]))
+        elif url.path == "/sistema":  # 2.0.0-alfa.8: aba Sistema das Configuracoes
+            self._responder_json(_informacoes_sistema(_eh_este_computador(self.client_address[0])))
         elif url.path == "/dispositivos":  # 2.0 (fase 2): coletores; na VPS so leitura
             self._responder_json({"dispositivos": dispositivos.lista_para_painel(banco),
                                   "alertas": dispositivos.alertas(banco),
@@ -959,6 +1046,9 @@ class Handler(BaseHTTPRequestHandler):
         if MODO_NUVEM and rota.startswith("/api/nuvem/"):
             self._post_nuvem(rota)
             return
+        if rota == "/api/v2/coletor/cadastro":  # 2.0.0-alfa.8: cadastro sem USB (aprovado no painel)
+            self._cadastro_coletor()
+            return
         if rota == "/api/v2/coletor":  # 2.0: coletores autenticam pela assinatura (sem PIN nem login)
             if MODO_NUVEM:  # os coletores so falam com o servidor local
                 self.send_response(404)
@@ -1012,7 +1102,7 @@ class Handler(BaseHTTPRequestHandler):
             self._responder_json({"ok": True, "senhas": nuvem.senhas_guardadas(banco)}, cors=False)
             return
         if rota not in ("/iniciar", "/parar", "/config", "/esp/acao", "/conexao", "/setores", "/dispositivos", "/coletores/usb",
-                        "/coletores/firmware"):
+                        "/coletores/firmware", "/coletores/wifi"):
             self.send_response(404)
             self.send_header("Content-Length", "0")
             self.end_headers()
@@ -1043,6 +1133,8 @@ class Handler(BaseHTTPRequestHandler):
             self._coletor_usb()
         elif rota == "/coletores/firmware":
             self._receber_firmware_coletor()
+        elif rota == "/coletores/wifi":
+            self._coletor_wifi()
         elif rota == "/esp/acao":
             try:
                 corpo = self._corpo_json()
@@ -1069,7 +1161,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         corpo = self.rfile.read(tamanho)
         try:
-            dados, dispositivo = receptor_push.autenticar(self.headers, corpo, receptor_push.chave_mestra())
+            dados, dispositivo = receptor_push.autenticar(self.headers, corpo, receptor_push.chave_mestra(),
+                                                          chave_guardada=_chave_guardada)
             status, resposta = receptor_push.processar(banco, dados, dispositivo, ip)
         except receptor_push.ErroColetor as erro:
             if erro.erro == "assinatura":
@@ -1083,6 +1176,96 @@ class Handler(BaseHTTPRequestHandler):
                 resposta.update(ota_url=f"http://{host}/coletores/firmware.bin", ota_sha256=meta["sha256"], ota_versao=meta["versao"])
             else:
                 resposta["comando"] = None
+        self._responder_json(resposta, status=status, cors=False)
+
+    def _coletor_wifi(self):
+        """2.0.0-alfa.8: POST /coletores/wifi {acao: "cadastrar", ssidColetor,
+        ssid, senha, lembrar, servidor, setor?, maquina?, apelido?} - entra na
+        rede de socorro da placa (COLETOR-xxxxxx), grava rede/servidor/chave/
+        hora pelo http://192.168.4.1/provisionar e VOLTA para a rede de antes."""
+        if not _eh_este_computador(self.client_address[0]):
+            self._responder_json({"ok": False, "erro": "Só no computador da fábrica."}, status=403)
+            return
+        try:
+            corpo = self._corpo_json()
+        except (ValueError, UnicodeDecodeError):
+            self._responder_json({"ok": False, "erro": "JSON invalido"}, status=400)
+            return
+        origem, autor = self._origem_autor()
+        alvo = str(corpo.get("ssidColetor") or "").strip()
+        if not re.fullmatch(r"COLETOR-[0-9A-Fa-f]{6}", alvo):
+            self._responder_json({"ok": False, "erro": "Escolha a rede do coletor (COLETOR-xxxxxx)."}, status=400)
+            return
+        rede = _rede_coletores()
+        ssid = str(corpo.get("ssid") or "").strip()
+        senha = str(corpo.get("senha") or "")
+        if not senha and rede.get("ssid") == ssid:
+            senha = rede.get("senha", "")
+        servidor = str(corpo.get("servidor") or "").strip().rstrip("/")
+        mestra = receptor_push.chave_mestra()
+        erro_validacao = ("falta a chave-mestra dos coletores" if not mestra else
+                          "informe a rede Wi-Fi" if not ssid or len(ssid) > 32 else
+                          "senha da rede Wi-Fi: de 8 a 63 caracteres" if senha and not 8 <= len(senha) <= 63 else
+                          "servidor precisa começar com http://" if not servidor.startswith("http://") else "")
+        if erro_validacao:
+            self._responder_json({"ok": False, "erro": erro_validacao[:1].upper() + erro_validacao[1:] + "."}, status=400)
+            return
+        ap_senha = provisionar_coletor.senha_ap()
+
+        def gravar(base):
+            with urllib.request.urlopen(base + "/info", timeout=5) as resp:
+                info = json.loads(resp.read().decode("utf-8"))
+            dispositivo = dispositivos.normalizar_id(info.get("dispositivo"))
+            if not dispositivo or not dispositivo.startswith("esp-"):
+                raise wifi_windows.ErroWifi("a placa não respondeu como um Coletor Individual")
+            pedido = {"ssid": ssid, "senha": senha, "servidor": servidor,
+                      "chave": receptor_push.chave_do_aparelho(mestra, dispositivo),
+                      "apsenha": ap_senha if ap_senha and len(ap_senha) >= 8 else "",
+                      "hora": provisionar_coletor.hora_local_epoch()}
+            req = urllib.request.Request(base + "/provisionar", data=json.dumps(pedido).encode("utf-8"), method="POST",
+                                         headers={"Content-Type": "application/json"})
+            try:
+                with urllib.request.urlopen(req, timeout=8) as resp:
+                    resposta = json.loads(resp.read().decode("utf-8"))
+            except urllib.error.HTTPError as e:
+                if e.code == 404:
+                    raise wifi_windows.ErroWifi("o firmware da placa é antigo (sem cadastro pelo Wi-Fi): grave o 4.0.0-alfa.4 "
+                                                "ou mais novo pela USB uma vez") from None
+                raise wifi_windows.ErroWifi(f"a placa recusou a configuração (HTTP {e.code})") from None
+            if not resposta.get("ok"):
+                raise wifi_windows.ErroWifi(resposta.get("erro") or "a placa recusou a configuração")
+            return {**info, "dispositivo": dispositivo, "provisionado": True, "ssid": ssid, "servidor": servidor}
+
+        try:
+            with _trava_wifi:
+                st = wifi_windows.com_coletor(alvo, [wifi_windows.senha_padrao(alvo), ap_senha], gravar)
+        except wifi_windows.ErroWifi as erro:
+            self._responder_json({"ok": False, "erro": str(erro)[:1].upper() + str(erro)[1:] + "."}, status=400)
+            return
+        self._concluir_preparo(corpo, st, ssid, senha, origem, autor)
+
+    def _cadastro_coletor(self):
+        """POST /api/v2/coletor/cadastro - ver receptor_push.pedir_cadastro. So
+        no servidor local; limitado por IP."""
+        if MODO_NUVEM:
+            self._responder_json({"ok": False, "erro": "nao encontrado"}, status=404, cors=False)
+            return
+        ip = self.client_address[0]
+        if ip.lower().startswith("::ffff:"):
+            ip = ip[7:]
+        if limite_coletor.bloqueado(ip):
+            self._responder_json({"ok": False, "erro": "muitas tentativas"}, status=429, cors=False)
+            return
+        try:
+            tamanho = int(self.headers.get("Content-Length", 0) or 0)
+        except ValueError:
+            tamanho = -1
+        if not 0 < tamanho <= 4096:
+            self._responder_json({"ok": False, "erro": "tamanho do corpo"}, status=400, cors=False)
+            return
+        status, resposta = receptor_push.pedir_cadastro(banco, self.rfile.read(tamanho), ip)
+        if status == 400:
+            limite_coletor.falhou(ip)
         self._responder_json(resposta, status=status, cors=False)
 
     def _receber_firmware_coletor(self):
@@ -1250,9 +1433,15 @@ class Handler(BaseHTTPRequestHandler):
         except provisionar_coletor.ErroProvisionamento as erro:
             self._responder_json({"ok": False, "erro": str(erro)[:1].upper() + str(erro)[1:]}, status=400)
             return
+        self._concluir_preparo(corpo, st, ssid, senha, origem, autor)
+
+    def _concluir_preparo(self, corpo, st, ssid, senha, origem, autor):
+        """Depois de gravar rede/servidor/chave na placa (pela USB ou pelo
+        Wi-Fi): guarda a rede, registra o aparelho e adota, se pedido."""
         if corpo.get("lembrar"):
             banco.salvar_segredo(SEGREDO_REDE_COLETORES, json.dumps({"ssid": ssid, "senha": senha}))
         st.pop("saude", None)
+        banco.esquecer_chave(st["dispositivo"])  # vale a chave derivada da mestra (gravada agora)
         d = dispositivos.registrar_contato(banco, st["dispositivo"], "unitario", st.get("firmware"))
         aviso = ""
         try:
@@ -1410,7 +1599,7 @@ def iniciar_servidor_em_thread():
         return servidor  # VPS: o ESP32 envia sozinho; nada de leitura nem anuncio local
     from anuncio_rede import AnuncioRede
 
-    servidor.anuncio = AnuncioRede(PORTA_SERVIDOR)
+    servidor.anuncio = AnuncioRede(PORTA_SERVIDOR, monitor_wifi.rede_app()["painel_nome_rede"])
     servidor.anuncio.iniciar()
     # acesso remoto: a configuracao editada aqui vai para a VPS
     enviador_nuvem = nuvem.EnviadorConfig(banco, dir_dados_usuario(), SETOR_PADRAO)

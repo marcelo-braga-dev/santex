@@ -43,6 +43,19 @@ def status():
         return dict(_estado)
 
 
+def resumo_pasta(pasta):
+    """{quantidade, bytes, maisNovo, maisAntigo} dos backups guardados (aba Sistema)."""
+    lista = _backups_em(pasta)
+    total = 0
+    for _data, nome in lista:
+        try:
+            total += os.path.getsize(os.path.join(pasta, nome))
+        except OSError:
+            pass
+    return {"quantidade": len(lista), "bytes": total,
+            "maisNovo": lista[0][1] if lista else "", "maisAntigo": lista[-1][1] if lista else ""}
+
+
 def _config(dir_dados, chave):
     try:
         with open(os.path.join(dir_dados, ARQUIVO_CONFIG), "r", encoding="utf-8") as arquivo:

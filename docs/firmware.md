@@ -157,9 +157,11 @@ regravar o firmware:
 | **Só rede da empresa** | Só fica na rede da empresa. Se ela ficar 2 min fora (senha trocada, roteador desligado), a rede própria liga sozinha, para você nunca perder o acesso. |
 | **Só rede própria** | Só cria a rede `HORIMETRO_SANTEX` (sem roteador). |
 
-Valores de fábrica (topo do `.ino`): rede da empresa `VIVOFIBRA-1D51`, rede
-própria `HORIMETRO_SANTEX` com senha `AP_SENHA` (**troque antes de gravar**,
-mínimo 8 caracteres). Depois da primeira configuração pela página, o que
+Valores de fábrica: vêm do `.env` (`ferramentas/gerar_segredos.py` gera o
+`segredos.h`) — rede da empresa `EMPRESA_SSID_PADRAO`, rede própria `AP_SSID`
+com senha `AP_SENHA` (**troque antes de gravar**, mínimo 8 caracteres), nome
+na rede `ESP32_NOME_REDE`, IP da rede própria `ESP32_AP_IP` e servidores de
+hora `NTP_SERVIDOR_1`/`NTP_SERVIDOR_2`. Depois da primeira configuração pela página, o que
 vale é o que estiver salvo na NVS.
 
 ### Página de configuração

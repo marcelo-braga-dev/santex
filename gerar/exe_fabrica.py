@@ -47,6 +47,7 @@ SETORES_SRC = os.path.join(RAIZ_PROJETO, "ferramentas", "setores.py")  # 2.0: ca
 DISPOSITIVOS_SRC = os.path.join(RAIZ_PROJETO, "ferramentas", "dispositivos.py")  # 2.0: coletores
 RECEPTOR_SRC = os.path.join(RAIZ_PROJETO, "ferramentas", "receptor_push.py")  # 2.0: /api/v2/coletor
 PROVISIONAR_SRC = os.path.join(RAIZ_PROJETO, "ferramentas", "provisionar_coletor.py")  # 2.0: coletor pela USB e firmware pelo Wi-Fi
+WIFI_WINDOWS_SRC = os.path.join(RAIZ_PROJETO, "ferramentas", "wifi_windows.py")  # 2.0: cadastro do coletor pelo Wi-Fi
 # Chave das acoes no ESP32 (gerada por ferramentas/gerar_segredos.py a partir
 # do .env) - o firmware gravado precisa ter a mesma.
 SEGREDOS_APP = os.path.join(DIR_BASE, "segredos_app.json")
@@ -91,6 +92,7 @@ ARGS = [
     f"--add-data={DISPOSITIVOS_SRC}{SEP}ferramentas",
     f"--add-data={RECEPTOR_SRC}{SEP}ferramentas",
     f"--add-data={PROVISIONAR_SRC}{SEP}ferramentas",
+    f"--add-data={WIFI_WINDOWS_SRC}{SEP}ferramentas",
     f"--add-data={SEGREDOS_APP}{SEP}app",
     f"--add-data={BUILD_INFO}{SEP}app",
     "--hidden-import=serial.tools.list_ports",

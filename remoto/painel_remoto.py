@@ -1,8 +1,8 @@
 """
 Painel Santex Remoto - o programa para os computadores FORA da empresa.
 
-E so uma janela (WebView2) que abre o painel da VPS (ex.:
-https://santex.rexar.com.br) - sem servidor, sem banco, sem chave e sem
+E so uma janela (WebView2) que abre o painel da VPS (o NUVEM_URL do
+.env) - sem servidor, sem banco, sem chave e sem
 segredo nenhum embutido. Quem usa entra com a senha de visualizacao ou de
 edicao (definidas no computador da fabrica, menu Configuracoes -> Acesso
 remoto); a sessao dura 30 dias, porque o perfil da janela fica guardado em
@@ -27,13 +27,12 @@ import webview  # pywebview
 # Sem isto o pywebview cancela os downloads (Exportar Excel, Backup dos dados)
 webview.settings["ALLOW_DOWNLOADS"] = True
 
-VERSAO = "1.2.0"
+VERSAO = "1.2.1"
 TITULO = "Painel de Produção — Acesso remoto"
 # O painel reconhece o programa por este final e nao oferece baixar o
 # proprio programa dentro dele.
 AGENTE = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
           f"Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0 PainelSantexRemoto/{VERSAO}")
-URL_PADRAO = "https://santex.rexar.com.br"
 COR_FUNDO = "#F4F1EC"
 
 
@@ -49,7 +48,17 @@ def endereco():
                 url = str(json.load(arquivo).get("url", "")).strip()
         except (OSError, ValueError):
             url = ""
-    return (url or URL_PADRAO).rstrip("/") + "/"
+    if not url:
+        # rodando pelo codigo-fonte (sem endereco.json): o NUVEM_URL do .env
+        try:
+            with open(os.path.join(os.path.dirname(_dir_base()), ".env"), encoding="utf-8") as arquivo:
+                for linha in arquivo:
+                    nome, _, valor = linha.strip().partition("=")
+                    if nome.strip() == "NUVEM_URL":
+                        url = valor.strip().strip('"').strip("'")
+        except OSError:
+            url = ""
+    return url.rstrip("/") + "/" if url else ""
 
 
 def dir_perfil():
@@ -111,7 +120,15 @@ class Api:
 
 
 def main():
-    abertura = Abertura(endereco())
+    url = endereco()
+    if not url:
+        webview.create_window(TITULO, html=_tela("Endereço do painel não configurado",
+                                                 "Este programa foi gerado sem o endereço da VPS (NUVEM_URL no .env). "
+                                                 "Peça um programa novo a quem cuida do painel."),
+                              width=700, height=420, background_color=COR_FUNDO)
+        webview.start()
+        return
+    abertura = Abertura(url)
     abertura.janela = webview.create_window(
         TITULO, html=_tela("Conectando…", "", carregando=True), js_api=Api(abertura),
         width=1440, height=900, min_size=(1000, 650), maximized=True, text_select=True, background_color=COR_FUNDO,

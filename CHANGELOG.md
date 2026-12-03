@@ -1,5 +1,118 @@
 # Histórico de versões
 
+## 2.0.0-alfa.8 — revisão de robustez e integridade dos dados (em preparo; app 2.0.0-alfa.8 · firmware do Coletor Individual 4.0.0-alfa.4 · firmware do Coletor Central 3.2.1 · programa remoto 1.2.1)
+
+- **Rede toda no `.env`** (nada de endereço fixo no código): além das
+  redes Wi-Fi, senhas e `NUVEM_URL`, entram `PAINEL_NOME_REDE` (painel.local),
+  `ESP32_NOME_REDE` (horimetro.local), `ESP32_AP_IP` (rede própria do Coletor
+  Central) e `NTP_SERVIDOR_1/2`. O `gerar_segredos.py` acrescenta ao `.env`
+  as que faltarem (com o valor de hoje) e gera também o
+  `firmware/coletor_individual/segredos.h` (servidor padrão). Usam o `.env`:
+  o firmware 3.2.1 (nome mDNS, IP da rede própria, servidores de hora e o
+  nome da rede nas páginas), o Coletor Individual (servidor padrão), o app
+  (anúncio mDNS e busca do Coletor Central, por `monitor_wifi.rede_app()`),
+  o programa remoto 1.2.1 (sem URL embutida: só a do `.env`, gravada pelo
+  gerador; sem ela, avisa) e o `vps/Caddyfile` (`DOMINIO_DA_VPS`, preenchido
+  pelo `gerar/pacote_vps.ps1` com o domínio do `NUVEM_URL`). Mesmo
+  comportamento, só a origem dos valores muda. **Depois de atualizar: rode
+  `python ferramentas/gerar_segredos.py` antes de compilar os firmwares e de
+  gerar os `.exe`.**
+- **Segurança do repositório público**: o teste do cadastro pelo Wi-Fi e a
+  documentação não levam mais o nome nem o endereço físico (BSSID) da rede
+  Wi-Fi da fábrica; `firmware/*/build/` (saída do compilador) fora do git.
+- **Seletor de setor em destaque** (barra de filtros): o setor selecionado
+  aparece numa "pílula" na cor da marca (borda, fundo e nome em destaque;
+  preenchida ao passar o mouse), e no celular ocupa a linha inteira. O nome
+  do setor saiu do cabeçalho (ao lado do logo): fica só no seletor, que
+  agora aparece também no celular quando há um setor só.
+- **Cartões das máquinas compactos (Visão geral)**, para setores com 20+
+  máquinas: de ~240 px para ~150 px de altura e mais cartões por linha
+  (mínimo de 212 px de largura). Linha 1 só com o número e o nome; linha 2
+  com o tempo ligado (horímetro) e a barra do rendimento com o % (o traço
+  na barra marca a meta; o % fica verde quando bate a meta); linha 3 com o
+  estado ao vivo e as ações (Com/Sem produção virou ícone; histórico e
+  engrenagem discretos até passar o mouse); linha 4 com Parado e Produção
+  numa linha só, sem caixas. Saíram o anel com o % da meta, o rótulo
+  "Horímetro · tempo ligado" e a nota de tempo sem produção (que já fica
+  na dica do horímetro). O rendimento saiu das caixas de baixo porque agora
+  está na barra.
+- **Configurações → Máquinas reorganizada.** "Setores e máquinas" virou
+  lista + detalhe: os setores numa coluna à esquerda (tipo, nº de máquinas,
+  ponto verde no setor da tela, "+ Novo setor") e o setor escolhido à
+  direita, sempre aberto. No detalhe:
+  - cabeçalho com nome, tipo e ações (ordem ↑↓, Renomear, Desativar, Apagar);
+  - resumo (máquinas, com coletor, sem coletor, sem sinal) e a meta de
+    rendimento;
+  - busca de máquina (nome, nº ou coletor) e tabela com cabeçalho fixo e
+    rolagem própria; cada linha tem nº, nome, produção (m/h), coletor com
+    ponto de estado e lixeira discreta;
+  - barra de salvar que avisa "Alterações não salvas", fica presa no rodapé
+    e oferece "Descartar".
+  O formulário de novo setor só aparece em "+ Novo setor". No celular, os
+  setores viram uma faixa rolável e a coluna do coletor some.
+- **Coletores:** cada aparelho numa linha, com ponto de estado e só as ações
+  principais à vista (Adotar, Aprovar, Atualizar, Identificar). Trocar,
+  Liberar, Reiniciar, Apelido e Bloquear foram para o menu "Mais". Os grupos
+  viraram blocos com cabeçalho. Cabeçalho da página Configurações mais baixo.
+  O cartão "Coletor Central (ESP32)" saiu e Coletores ocupa a largura toda;
+  o diagnóstico do Coletor Central abre pelo botão na barra do cartão
+  Coletores (só no computador da fábrica).
+- **Configurações: abas Aparência e Dados saíram; a aba Sistema ficou
+  completa.** Os cartões Dados (importar, backup em CSV, relatórios) e
+  Aparência (identidade visual, modo TV, tema) foram para a aba Sistema.
+  Cartões novos, preenchidos por um `GET /sistema` (só leitura, a cada 30 s
+  com a aba aberta, `painel/js/sistema.js`):
+  - **Sobre:** versão do servidor, de onde o painel foi aberto, setor na
+    tela, há quanto tempo o servidor está no ar; no computador da fábrica,
+    também o nome do computador, o Windows e o Python.
+  - **Backup:** situação (em dia, falhou, ainda não feito), último backup,
+    cópias guardadas e espaço, regra de guarda (14 diárias + 12 mensais),
+    pasta.
+  - **Sincronização:** acesso remoto (servidor, último envio da configuração
+    e do histórico, ciclos esperando envio, erro) e a leitura do Coletor
+    Central; na VPS, quando chegou o último envio e de onde.
+  - **Banco de dados:** tamanho, ciclos registrados, último ciclo,
+    alterações na auditoria, disco livre e uma tabela por setor (máquinas
+    com produção, ciclos, primeiro e último dia), contada pelo `resumo_dia`
+    para ser rápida com anos de dados.
+  - **Coletores e máquinas:** em uso, novos, reserva, bloqueados, sem sinal,
+    setores, máquinas cadastradas e o firmware disponível.
+  Pastas e nome do computador só aparecem no próprio computador da fábrica
+  (nunca pela VPS nem para outro aparelho da rede).
+- **Correção:** com o painel abrindo direto em Configurações (última tela
+  usada), o cartão Coletores ficava em "Carregando…" até trocar de tela.
+- **Perda silenciosa de ciclos corrigida (Coletor Individual)**: o id de cada
+  ciclo vem de um contador na NVS da placa, e o id da placa é o MAC (não
+  muda). Com a NVS apagada (placa regravada com "apagar a flash"), o contador
+  recomeçava do 1: o servidor tomava os ciclos novos por repetidos e o
+  `ack_ate` mandava a placa apagá-los. Agora o servidor reconhece o reinício
+  (a placa informa um `ultimo_id` menor que o guardado, ou um id já guardado
+  chega com outro ciclo) e passa a somar um deslocamento aos ids dela
+  (coluna nova `dispositivos.base_origem`, só aditiva). O reinício entra na
+  auditoria.
+- **Ciclo vai para a máquina em que foi feito**: um ciclo guardado na placa
+  antes da adoção atual (placa mudada de máquina com ciclos ainda não
+  enviados) passa a ser gravado na máquina da atribuição daquela hora, não na
+  de agora.
+- **O batimento do aparelho não desfaz mais uma adoção**: o contato
+  regravava o registro inteiro do aparelho; uma adoção feita no painel no
+  mesmo instante podia voltar a "novo". O contato agora só atualiza os campos
+  dele, e adotar/trocar/liberar/bloquear passam por uma trava única (duas
+  adoções simultâneas na mesma máquina não passam mais as duas).
+- **Chave do aparelho**: a derivada da chave-mestra continua valendo mesmo
+  depois de o aparelho ter chave própria aprovada (placa regravada pela USB
+  nunca fica trancada para fora).
+- **Backup diário conferido**: a cópia passa pelo `PRAGMA quick_check` antes
+  de virar o backup do dia; com defeito, o backup não é trocado, a rotação
+  não apaga os antigos e o erro aparece no status. A cópia é feita por uma
+  conexão própria (no modo WAL não trava mais as gravações durante a cópia).
+- **Firmware 4.0.0-alfa.4**: se faltar energia entre gravar o ciclo na flash
+  e o contador na NVS, o contador é recuperado da flash no boot (antes o
+  ciclo seguinte reusava o id).
+- Em andamento nesta mesma alfa: cadastro do Coletor Individual pelo Wi-Fi
+  (sem USB) e pelo celular (`/coletores/wifi`, `/api/v2/coletor/cadastro`).
+- 121 testes (`testes/test_robustez.py` novo).
+
 ## 2.0.0-alfa.7 — correção do .exe da alfa.6 (app 2.0.0-alfa.7 · firmwares sem mudança)
 
 - **O `.exe` da alfa.6 não abria** (`ModuleNotFoundError: getpass`): as

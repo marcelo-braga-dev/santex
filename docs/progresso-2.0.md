@@ -2,7 +2,7 @@
 
 > Diário de execução do [plano da 2.0](plano-2.0.md). Atualize ao fim de
 > cada sessão: o que ficou pronto, o que falta e onde parou.
-> Última atualização: **30/11/2026** (preparação do deploy de teste da
+> Última atualização: **02/12/2026** (preparação do deploy de teste da
 > `2.0.0-alfa.2` — ver "Deploy de teste" logo abaixo).
 
 ## Deploy de teste da `2.0.0-alfa.2` (pedido pelo usuário em 30/11/2026)
@@ -493,7 +493,7 @@ Conferido com 3 coletores simulados no navegador.
 USB CH9102 (COM11; o Windows instalou o driver sozinho, mas o cabo tinha mau
 contato), MAC 20:50:0D:D9:D2:BC → `esp-20500DD9D2BC` / **CI-D9D2BC**, sem RTC,
 flash de 4 MB. Servidor de **teste** (banco temporário, porta 8095, chave-mestra
-real), Wi-Fi `VIVOFIBRA-1D51`:
+real), Wi-Fi da fábrica:
 - firmware 4.0 gravado pelo `arduino-cli` e iniciando certo (rede de socorro
   sem configuração, `ID`/`STATUS` pela serial, ciclo com `SIM 1/0` gravado);
 - provisionamento pelo `provisionar_coletor.py` OK (o usuário digitou a senha);
@@ -529,6 +529,37 @@ banco de produção), OTA em campanha, comando `ota`, histórico de saúde
 **Falta para a fase 4**: visão geral compacta para 50 máquinas, grupos e
 filtros, modo TV paginado, relatórios longos pelo `/api/v2/resumo`.
 
+## Revisão de robustez (02/12/2026, alfa.8)
+
+Feito (ver CHANGELOG da alfa.8): numeração reiniciada do Coletor Individual
+sem perda (`receptor_push._base_dos_ids`, coluna `dispositivos.base_origem`),
+ciclo gravado na máquina da atribuição da hora dele (`_lugar_na_hora`),
+contato que só atualiza o contato (`banco.atualizar_contato`) + trava única
+no cadastro (`dispositivos._em_fila`), as duas chaves aceitas, backup
+conferido por `quick_check` e feito por conexão própria, contador do firmware
+recuperado da flash no boot. `testes/test_robustez.py`. Firmware compilado
+(83 % da flash), **não testado em placa**.
+
+Ficou anotado para depois (não feito nesta sessão):
+- **Cadastro pelo celular sem autenticação** (`/api/v2/coletor/cadastro`):
+  qualquer um na rede pode criar até 200 aparelhos "novo" (limite
+  `MAX_NOVOS`) e travar a chegada de um coletor de verdade. Sugestão: limitar
+  pedidos por IP também no sucesso e expirar "novo" sem chave aprovada depois
+  de alguns dias.
+- **Ciclos da USB (`NOTEBOOK-SERIAL`) na VPS** usam o id local do notebook
+  como `origem_id`: se o banco do notebook recomeçar do zero (reinstalação sem
+  o banco antigo), os ciclos novos da USB colidem com os antigos na VPS e são
+  ignorados lá. Só afeta a leitura pela USB (legado).
+- **Coletor Central (3.2)**: linha malformada vinda do ESP32 é pulada e a
+  limpeza da flash passa por cima dela (o ciclo some). Nunca visto; se
+  aparecer no log ("linha ignorada"), guardar a linha crua num arquivo antes.
+- Ciclos feitos **antes da primeira adoção** (bancada, testes com SIM)
+  continuam indo para a máquina adotada. Avaliar descartar os de antes do
+  provisionamento.
+- Conferência de integridade do banco principal só acontece pelo backup
+  diário (a cópia é conferida). Se o `quick_check` falhar, o status do backup
+  mostra o erro — falta destacar isso no painel.
+
 ## Registro das sessões
 | Data | O que foi feito |
 |---|---|
@@ -538,3 +569,6 @@ filtros, modo TV paginado, relatórios longos pelo `/api/v2/resumo`.
 | 27/11/2026 | Etapa 1.5: versão `2.0.0-alfa.1` (ping só com números + `versaoCompleta`; `.exe` com sufixo), testes da convivência com a 1.7.5 nos dois sentidos e da volta para a 1.7.5 (corrigido: resumo recalculado ao abrir se não bater), docs do deploy de teste. 74 testes passando. Deploy de teste pendente (OK do usuário) |
 | 27/11/2026 | Fase 2, etapa 2.1: atualização incremental do `/dados` (`X-Ultimo-Id`, `apos=`), conferida no navegador e no volume. Etapa 2.2: cadastro de dispositivos (adoção, troca, ESP32 multi registrado pela série). Etapa 2.3: `/api/v2/coletor` (HMAC por aparelho, chave-mestra gerada pelo `gerar_segredos.py`). Etapa 2.5: simulador (50 e 200 aparelhos por 3 min, com queda de rede e relógio errado: nenhum ciclo perdido nem duplicado); 2.4 adiada. Etapa 2.6: alertas de comunicação. Versão `2.0.0-alfa.2`. 96 testes passando |
 | 30/11/2026 | ESP32 das Enfestadeiras sem comunicação desde 27/11 (TP-Link isolado da rede da Vivo); voltou ~13:20. Deploy de teste da `2.0.0-alfa.2` (VPS pelo Claude da VPS, `.exe` no notebook) funcionando. Fases 3/4 iniciadas: firmware 4.0, provisionamento, comandos, cartão Coletores, aba Setores e máquinas com remover máquina, correção do "sem sinal". Correção da sincronização (revisão da VPS nunca guardada, desde a alfa.1) e remoção protegida contra a VPS alfa.2. Versão `2.0.0-alfa.3`. 104 testes passando |
+| 02/12/2026 | Revisão de robustez (alfa.8): perda de ciclos com a NVS do Coletor Individual apagada, ciclo na máquina da hora dele, contato sem desfazer adoção, trava no cadastro, backup conferido, contador do firmware recuperado. 121 testes passando |
+| 02/12/2026 | Painel (alfa.8): seletor de setor em destaque e fora do cabeçalho; cartões da Visão geral compactos (~150 px, rendimento na barra com o traço da meta); Configurações → Máquinas em lista + detalhe (busca, tabela com rolagem, barra de salvar), Coletores com menu "Mais"; corrigido o cartão Coletores preso em "Carregando…"; cartão "Coletor Central (ESP32)" removido (diagnóstico pelo botão em Coletores); abas Aparência e Dados viram cartões da aba Sistema, que ganhou Sobre, Backup, Sincronização, Banco de dados e Coletores (`GET /sistema`, `painel/js/sistema.js`). Conferido no Chrome com banco temporário (claro, escuro, tela estreita). 123 testes passando |
+| 03/12/2026 | Fechamento da alfa.8: análise final (segredos, rotas, testes, simulador de 50 coletores sem perda nem duplicado). Rede toda no `.env` (`PAINEL_NOME_REDE`, `ESP32_NOME_REDE`, `ESP32_AP_IP`, `NTP_SERVIDOR_1/2`; `NUVEM_URL` também no programa remoto 1.2.1 e no `Caddyfile` via `DOMINIO_DA_VPS`); firmware Central 3.2.1 e Coletor Individual leem do `segredos.h`; app por `monitor_wifi.rede_app()`. Teste do Wi-Fi sem o nome/BSSID reais; `firmware/*/build/` no .gitignore. **Rodar `gerar_segredos.py` antes de compilar/gerar.** 125 testes passando |

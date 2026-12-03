@@ -99,7 +99,8 @@ Requisitos: Ubuntu 22.04/24.04 ou Debian 12, acesso SSH com `sudo`, portas
 4. **HTTPS com o Caddy**:
    ```bash
    sudo apt install -y caddy          # Ubuntu 24.04 / Debian 12; em versões antigas, ver caddyserver.com/docs/install
-   sudo cp vps/Caddyfile /etc/caddy/Caddyfile
+   sudo sed "s/DOMINIO_DA_VPS/<seu-dominio>/" vps/Caddyfile | sudo tee /etc/caddy/Caddyfile >/dev/null
+   sudo caddy validate --config /etc/caddy/Caddyfile
    sudo systemctl reload caddy
    ```
 5. **Senha de acesso**: não é criada na VPS. No notebook da fábrica, em

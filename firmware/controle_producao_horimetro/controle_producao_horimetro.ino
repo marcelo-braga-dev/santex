@@ -50,11 +50,11 @@
 //
 // Wi-Fi - 3 modos, escolhidos pela pagina http://192.168.4.1 (sem regravar):
 //   AMBAS (padrao): entra na rede da empresa E cria a propria rede
-//                   HORIMETRO_SANTEX ao mesmo tempo - o notebook acha o
+//                   AP_SSID ao mesmo tempo - o notebook acha o
 //                   ESP32 de qualquer um dos dois jeitos.
 //   SO EMPRESA:     so a rede da empresa. Se ela ficar 2 min fora, a rede
 //                   propria liga sozinha (para nunca perder o acesso).
-//   SO PROPRIA:     so a rede HORIMETRO_SANTEX (sem roteador).
+//   SO PROPRIA:     so a rede AP_SSID (sem roteador).
 // Modo, nome/senha da rede da empresa e IP fixo ficam gravados na NVS; os
 // valores abaixo (EMPRESA_*_PADRAO) so valem ate a primeira configuracao.
 // Rotas HTTP (porta 80, tambem http://horimetro.local):
@@ -132,11 +132,11 @@ const uint8_t MODO_WIFI_PADRAO = MODO_AMBAS;
 // Sem segredos.h o Arduino IDE para com "segredos.h: No such file".
 #include "segredos.h"
 #include "certificados.h" // certificado raiz da VPS (publico, versionado)
-const IPAddress AP_IP(192, 168, 4, 1);
+IPAddress AP_IP; // ESP32_AP_IP do .env (segredos.h), lido no iniciarWifi
 const uint8_t AP_CANAL = 6; // com a rede da empresa ligada, o ESP32 usa o canal do roteador
 const uint8_t AP_MAX_CONEXOES = 3;
 
-const char *NOME_REDE = "horimetro"; // http://horimetro.local
+const char *NOME_REDE = ESP32_NOME_REDE; // .env -> segredos.h: http://<nome>.local
 
 const uint8_t NUM_MAQUINAS = 4;
 const uint8_t PINOS_RELE[NUM_MAQUINAS] = {16, 17, 18, 19};
@@ -322,7 +322,7 @@ uint32_t contagemBoots = 0;
 //  - reinicio seguro se a memoria livre ficar perigosamente baixa
 //  - registro dos ultimos eventos na flash (sobrevive a reinicios)
 // ---------------------------------------------------------------------
-const char *FIRMWARE_VERSAO = "3.2";
+const char *FIRMWARE_VERSAO = "3.2.1";
 const unsigned long INTERVALO_REDETECTAR_RTC_MS = 30000UL;   // testa o RTC a cada 30 s
 const uint8_t FALHAS_PARA_RTC_AUSENTE = 3;                   // 3 falhas seguidas = RTC sumiu
 const unsigned long SEM_PC_PARA_RECONECTAR_MS = 15UL * 60UL * 1000UL; // 15 min sem o PC alcancar
@@ -828,7 +828,7 @@ void verificarNtp() {
   if (horaValida || !wifiConectado || millis() - ultimaTentativaNtpMs < INTERVALO_NTP_MS) return;
   ultimaTentativaNtpMs = millis();
   if (!ntpIniciado) {
-    configTime(0, 0, "a.st1.ntp.br", "pool.ntp.org");
+    configTime(0, 0, NTP_SERVIDOR_1, NTP_SERVIDOR_2); // .env -> segredos.h
     ntpIniciado = true;
     return; // a resposta chega em segundo plano
   }
@@ -1660,6 +1660,7 @@ void iniciarMdns() {
 }
 
 void ligarRedePropria() {
+  if (!AP_IP.fromString(ESP32_AP_IP)) AP_IP = IPAddress(192, 168, 4, 1); // valor invalido: o padrao do ESP32
   WiFi.softAPConfig(AP_IP, AP_IP, IPAddress(255, 255, 255, 0));
   if (WiFi.softAP(AP_SSID, AP_SENHA, AP_CANAL, false, AP_MAX_CONEXOES)) {
     apAtivo = true;
@@ -1846,15 +1847,15 @@ small{color:#6b7280;font-weight:400}button{margin-top:16px;padding:11px 18px;bor
 %SITUACAO%
 <section><h2>Wi-Fi</h2><form method="post" action="/config">
 <label>Como o ESP32 fica na rede</label>
-<div class="op"><input type="radio" name="modo" value="2" id="m2" %M2%><label for="m2" style="margin:0;font-weight:400"><b>Ambas</b> (recomendado)<br><small>Entra na rede da empresa e também cria a rede HORIMETRO_SANTEX.</small></label></div>
+<div class="op"><input type="radio" name="modo" value="2" id="m2" %M2%><label for="m2" style="margin:0;font-weight:400"><b>Ambas</b> (recomendado)<br><small>Entra na rede da empresa e também cria a rede %AP%.</small></label></div>
 <div class="op"><input type="radio" name="modo" value="1" id="m1" %M1%><label for="m1" style="margin:0;font-weight:400"><b>Só rede da empresa</b><br><small>Se a rede da empresa ficar 2 min fora, a rede própria liga sozinha.</small></label></div>
-<div class="op"><input type="radio" name="modo" value="0" id="m0" %M0%><label for="m0" style="margin:0;font-weight:400"><b>Só rede própria</b><br><small>Sem roteador: o notebook conecta em HORIMETRO_SANTEX.</small></label></div>
+<div class="op"><input type="radio" name="modo" value="0" id="m0" %M0%><label for="m0" style="margin:0;font-weight:400"><b>Só rede própria</b><br><small>Sem roteador: o notebook conecta em %AP%.</small></label></div>
 <label>Nome da rede da empresa</label><input type="text" name="ssid" value="%SSID%" maxlength="32">
 <label>Senha da rede da empresa</label><input type="password" name="senha" placeholder="deixe em branco para manter a atual" maxlength="63">
 <label>IP fixo na rede da empresa <small>(opcional)</small></label><input type="text" name="ip" value="%IP%" placeholder="automático">
 <label>Gateway <small>(opcional)</small></label><input type="text" name="gateway" value="%GW%" placeholder="automático">
 %DICA_IP%
-<label>Senha do equipamento <small>(a mesma da rede HORIMETRO_SANTEX)</small></label><input type="password" name="senha_equip" required>
+<label>Senha do equipamento <small>(a mesma da rede %AP%)</small></label><input type="password" name="senha_equip" required>
 <button>Salvar e reiniciar</button>
 <small>Reiniciar não perde nenhum ciclo: os que estão em andamento continuam de onde pararam.</small>
 </form></section><p><a href="/atualizar">Atualizar firmware pelo Wi-Fi</a></p></body></html>)html";
@@ -2089,6 +2090,7 @@ void responderPagina() {
 
   pagina.replace("%M0%", cfgWifi.modo == MODO_SO_PROPRIA ? "checked" : "");
   pagina.replace("%M1%", cfgWifi.modo == MODO_SO_EMPRESA ? "checked" : "");
+  pagina.replace("%AP%", AP_SSID);
   pagina.replace("%M2%", cfgWifi.modo == MODO_AMBAS ? "checked" : "");
   pagina.replace("%SSID%", escaparHtml(cfgWifi.ssid));
   pagina.replace("%IP%", escaparHtml(cfgWifi.ip));
@@ -2147,7 +2149,9 @@ void responderSalvarConfig() {
 
   String aviso = F("<h2>Configuração salva</h2><p>O controlador está reiniciando (cerca de 10 s).</p>");
   if (modo == MODO_SO_EMPRESA) {
-    aviso += F("<p>A rede HORIMETRO_SANTEX vai sumir. Conecte o notebook na rede da empresa");
+    aviso += F("<p>A rede ");
+    aviso += AP_SSID;
+    aviso += F(" vai sumir. Conecte o notebook na rede da empresa");
     if (ip.length()) {
       aviso += F(" e acesse http://");
       aviso += ip;

@@ -25,7 +25,7 @@ $pacote = Join-Path $temp "painel-nuvem"
 $arquivos = @(
     "app\servidor.py", "app\caminhos.py", "app\anuncio_rede.py",
     "ferramentas\banco_dados.py", "ferramentas\backup_banco.py", "ferramentas\monitor_serial.py",
-    "ferramentas\monitor_wifi.py", "ferramentas\nuvem.py", "ferramentas\setores.py", "ferramentas\dispositivos.py", "ferramentas\receptor_push.py", "ferramentas\provisionar_coletor.py",
+    "ferramentas\monitor_wifi.py", "ferramentas\nuvem.py", "ferramentas\setores.py", "ferramentas\dispositivos.py", "ferramentas\receptor_push.py", "ferramentas\provisionar_coletor.py", "ferramentas\wifi_windows.py",
     "ferramentas\controle_leitura_server.py",
     "painel\index.html",
     "vps\instalar.sh", "vps\painel-nuvem.service", "vps\Caddyfile", "vps\painel-nuvem.env.exemplo",
@@ -48,6 +48,18 @@ try {
         $texto = [System.IO.File]::ReadAllText($_.FullName)
         [System.IO.File]::WriteAllText($_.FullName, $texto.Replace("`r`n", "`n"), (New-Object System.Text.UTF8Encoding($false)))
     }
+
+    # Caddyfile: o dominio vem do NUVEM_URL do .env (no git fica DOMINIO_DA_VPS)
+    $nuvemUrl = ""
+    if (Test-Path ".env") {
+        $linhaUrl = Select-String -Path ".env" -Pattern '^\s*NUVEM_URL\s*=\s*(.+)$' | Select-Object -First 1
+        if ($linhaUrl) { $nuvemUrl = $linhaUrl.Matches[0].Groups[1].Value.Trim().Trim('"').Trim("'") }
+    }
+    $dominio = ($nuvemUrl -replace '^https?://', '').TrimEnd('/')
+    if (-not $dominio) { throw "NUVEM_URL vazio no .env - e o dominio do Caddyfile da VPS." }
+    $caddy = Join-Path $pacote "vps\Caddyfile"
+    $textoCaddy = [System.IO.File]::ReadAllText($caddy).Replace("DOMINIO_DA_VPS", $dominio)
+    [System.IO.File]::WriteAllText($caddy, $textoCaddy, (New-Object System.Text.UTF8Encoding($false)))
 
     # Nenhum segredo da fabrica pode ir junto
     $proibidos = Get-ChildItem $pacote -Recurse -File | Where-Object { $_.Name -in @(".env", "segredos_app.json", "segredos.h", "build_info.json", "painel.db") }

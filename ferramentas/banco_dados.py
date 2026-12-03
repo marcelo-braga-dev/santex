@@ -283,6 +283,17 @@ CREATE TABLE IF NOT EXISTS dispositivos (
     config_rev INTEGER NOT NULL DEFAULT 0,
     criado_em TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
+-- 2.0.0-alfa.8: chave criada pelo proprio Coletor Individual quando ele e
+-- cadastrado sem USB (pelo celular). "pendente" ate alguem aprovar no painel
+-- (adotar = aprovar); depois vale "chave" (no lugar da derivada da mestra).
+-- Tabela separada: as chaves nunca saem no GET /dispositivos.
+CREATE TABLE IF NOT EXISTS dispositivo_chaves (
+    dispositivo TEXT PRIMARY KEY,
+    chave TEXT,
+    pendente TEXT,
+    pedido_em TEXT,
+    aprovado_em TEXT
+);
 -- historico de atribuicoes: qual aparelho esteve em qual maquina e quando
 -- (ate NULL = atribuicao atual). Os ciclos ja levam setor+maquina gravados
 -- na chegada, entao trocar um aparelho nunca muda o historico.
@@ -361,6 +372,12 @@ def _padrao_serie(dispositivo):
     "-" se mostrou instavel entre versoes do firmware."""
     serie = str(dispositivo).rsplit("-", 1)[-1]
     return "%-" + serie.replace("%", "").replace("_", "")
+
+
+def verificar_integridade(conn):
+    """"ok" ou a primeira falha do PRAGMA quick_check (estrutura e paginas;
+    mais rapido que o integrity_check e suficiente para um backup)."""
+    return str(conn.execute("PRAGMA quick_check").fetchone()[0])
 
 
 class BancoDados:
@@ -575,10 +592,31 @@ class BancoDados:
         Grava num temporario e renomeia - nunca deixa um backup pela metade."""
         os.makedirs(os.path.dirname(destino), exist_ok=True)
         temporario = destino + ".tmp"
+        if os.path.exists(temporario):
+            os.remove(temporario)
         copia = sqlite3.connect(temporario)
         try:
-            with self._lock:
-                self._conn.backup(copia)
+            # 2.0.0-alfa.8: le por uma conexao propria (no modo WAL a leitura
+            # nao bloqueia quem grava - antes o banco ficava travado durante a
+            # copia inteira e os coletores esperavam). Sem ela, a de sempre.
+            try:
+                fonte = sqlite3.connect(self.caminho, timeout=30)
+            except sqlite3.Error:
+                fonte = None
+            if fonte is not None:
+                try:
+                    fonte.backup(copia)
+                finally:
+                    fonte.close()
+            else:
+                with self._lock:
+                    self._conn.backup(copia)
+            # a copia so substitui o backup do dia se estiver integra (e
+            # entao o banco de origem tambem esta): um banco corrompido nunca
+            # vira "o backup bom" nem faz a rotacao apagar os antigos
+            resultado = verificar_integridade(copia)
+            if resultado != "ok":
+                raise sqlite3.DatabaseError(f"verificacao de integridade falhou: {resultado}")
             copia.close()
             os.replace(temporario, destino)
         finally:
@@ -885,6 +923,31 @@ class BancoDados:
 
     # -- setores (2.0) ---------------------------------------------------------
 
+    def estatisticas_sistema(self):
+        """Numeros do banco para a aba Sistema (so leitura). Usa o resumo_dia
+        (pequeno) em vez de varrer os ciclos: rapido mesmo com anos de dados."""
+        with self._lock:
+            por_setor = self._conn.execute(
+                "SELECT setor, SUM(ciclos) AS ciclos, MIN(dia) AS primeiro, MAX(dia) AS ultimo, "
+                "COUNT(DISTINCT maquina) AS maquinas FROM resumo_dia GROUP BY setor").fetchall()
+            ultimo_id = self._conn.execute("SELECT MAX(id) FROM ciclos").fetchone()[0] or 0
+            ultimo_ciclo = self._conn.execute("SELECT gravado_em FROM ciclos ORDER BY id DESC LIMIT 1").fetchone()
+            alteracoes = self._conn.execute("SELECT COUNT(*) FROM alteracoes").fetchone()[0]
+        tamanho = 0
+        for sufixo in ("", "-wal"):
+            try:
+                tamanho += os.path.getsize(self.caminho + sufixo)
+            except OSError:
+                pass
+        return {
+            "tamanhoBytes": tamanho,
+            "ultimoId": ultimo_id,
+            "ultimoCicloEm": (ultimo_ciclo[0] if ultimo_ciclo else "") or "",
+            "alteracoes": alteracoes,
+            "porSetor": [{"setor": l[0], "ciclos": int(l[1] or 0), "primeiroDia": l[2] or "", "ultimoDia": l[3] or "",
+                          "maquinas": l[4]} for l in por_setor],
+        }
+
     def listar_setores(self, incluir_inativos=True):
         """[{"setor", "nome", "tipoColeta", "ordem", "ativo", "criadoEm"}] na
         ordem do seletor."""
@@ -965,6 +1028,68 @@ class BancoDados:
                 + ", ".join(f"{c} = excluded.{c}" for c in campos if c != "dispositivo"),
                 [valores[c] for c in campos])
 
+    def atualizar_contato(self, dispositivo, perfil, ultimo_contato, firmware, ip, rssi, bssid, saude):
+        """2.0.0-alfa.8: so os campos do contato - nunca situacao/setor/maquina
+        (antes o contato regravava o registro inteiro e uma adocao feita no
+        painel no mesmo instante podia ser desfeita pelo batimento)."""
+        with self._lock, self._conn:
+            self._conn.execute(
+                "UPDATE dispositivos SET perfil = ?, ultimo_contato = ?, firmware = ?, ip = ?, rssi = ?, bssid = ?, "
+                "saude = ? WHERE dispositivo = ?",
+                (perfil, ultimo_contato, firmware, ip, rssi, bssid,
+                 json.dumps(saude or {}, ensure_ascii=False, separators=(",", ":")), dispositivo))
+
+    def base_origem(self, dispositivo):
+        """2.0.0-alfa.8: deslocamento somado aos ids de um Coletor Individual
+        cuja numeracao recomecou (memoria NVS apagada) - ver
+        receptor_push.processar. Fora do _CAMPOS_DISP de proposito: nenhum
+        salvar_dispositivo (adotar, renomear...) consegue desfaze-lo."""
+        with self._lock:
+            linha = self._conn.execute("SELECT base_origem FROM dispositivos WHERE dispositivo = ?",
+                                       (dispositivo,)).fetchone()
+        return int(linha["base_origem"] or 0) if linha else 0
+
+    def definir_base_origem(self, dispositivo, base):
+        with self._lock, self._conn:
+            self._conn.execute("UPDATE dispositivos SET base_origem = ? WHERE dispositivo = ?", (int(base), dispositivo))
+
+    def ciclo_da_origem(self, dispositivo, origem_id):
+        """{"ciclo", "duracao_s"} do ciclo ja gravado com esse id do aparelho
+        (id exato), ou None."""
+        with self._lock:
+            linha = self._conn.execute("SELECT ciclo, duracao_s FROM ciclos WHERE dispositivo = ? AND origem_id = ?",
+                                       (dispositivo, origem_id)).fetchone()
+        return dict(linha) if linha else None
+
+    # -- chaves criadas pelo proprio aparelho (cadastro sem USB) ---------------
+
+    def chaves_do_aparelho(self, dispositivo):
+        """{"chave", "pendente", "pedido_em", "aprovado_em"} ou None."""
+        with self._lock:
+            linha = self._conn.execute("SELECT * FROM dispositivo_chaves WHERE dispositivo = ?", (dispositivo,)).fetchone()
+        return {k: linha[k] for k in ("chave", "pendente", "pedido_em", "aprovado_em")} if linha else None
+
+    def pedir_chave(self, dispositivo, chave, quando):
+        with self._lock, self._conn:
+            self._conn.execute(
+                "INSERT INTO dispositivo_chaves (dispositivo, pendente, pedido_em) VALUES (?, ?, ?) "
+                "ON CONFLICT(dispositivo) DO UPDATE SET pendente = excluded.pendente, pedido_em = excluded.pedido_em",
+                (dispositivo, chave, quando))
+
+    def aprovar_chave(self, dispositivo, quando):
+        """A pendente passa a valer. True se havia uma pendente."""
+        with self._lock, self._conn:
+            cur = self._conn.execute(
+                "UPDATE dispositivo_chaves SET chave = pendente, pendente = NULL, aprovado_em = ? "
+                "WHERE dispositivo = ? AND pendente IS NOT NULL", (quando, dispositivo))
+        return cur.rowcount > 0
+
+    def esquecer_chave(self, dispositivo):
+        """Volta a valer a chave derivada da mestra (o aparelho foi provisionado
+        pela USB ou pelo painel)."""
+        with self._lock, self._conn:
+            self._conn.execute("DELETE FROM dispositivo_chaves WHERE dispositivo = ?", (dispositivo,))
+
     def abrir_atribuicao(self, dispositivo, setor, maquina, quando, autor):
         with self._lock, self._conn:
             self._conn.execute(
@@ -1031,6 +1156,11 @@ class BancoDados:
             colunas_maquinas = {l["name"] for l in self._conn.execute("PRAGMA table_info(maquinas)")}
             if "ativa" not in colunas_maquinas:
                 self._conn.execute("ALTER TABLE maquinas ADD COLUMN ativa INTEGER NOT NULL DEFAULT 1")
+            # 2.0.0-alfa.8: deslocamento dos ids de um Coletor Individual que
+            # recomecou a numeracao (ver base_origem)
+            colunas_disp = {l["name"] for l in self._conn.execute("PRAGMA table_info(dispositivos)")}
+            if "base_origem" not in colunas_disp:
+                self._conn.execute("ALTER TABLE dispositivos ADD COLUMN base_origem INTEGER NOT NULL DEFAULT 0")
             colunas_turnos = {l["name"] for l in self._conn.execute("PRAGMA table_info(turnos)")}
             if "dias" not in colunas_turnos:
                 self._conn.execute("ALTER TABLE turnos ADD COLUMN dias TEXT")

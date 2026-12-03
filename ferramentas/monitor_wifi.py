@@ -16,7 +16,7 @@ a diferenca passar de TOLERANCIA_RELOGIO_S.
 Uso:
     python monitor_wifi.py [ENDERECO ...]
 
-O ESP32 pode estar na rede da empresa, na propria rede (HORIMETRO_SANTEX,
+O ESP32 pode estar na rede da empresa, na propria rede (AP_SSID do .env,
 sempre 192.168.4.1) ou nas duas. A cada consulta os enderecos sao tentados
 em ordem - primeiro o que funcionou por ultimo - e o primeiro que responder
 e usado. Alem dos informados (linha de comando ou dados/conexao.json),
@@ -59,10 +59,8 @@ ARQUIVO_CONEXAO = "conexao.json"
 INTERVALO_S = 5            # de quanto em quanto tempo consulta o ESP32
 TIMEOUT_S = 8
 TIMEOUT_PROCURA_S = 2      # para descobrir rapido qual endereco responde
-ENDERECOS_PADRAO = ("192.168.4.1", "horimetro.local")  # rede propria do ESP32 / mDNS
 ARQUIVO_IP_APRENDIDO = "esp32_ip_empresa.txt"
 ARQUIVO_STATUS = "sincronizacao.json"
-PREFIXO_REDE_PROPRIA = "192.168.4."  # AP_IP do firmware
 TOLERANCIA_RELOGIO_S = 3
 MAX_POR_PAGINA = 200       # mesmo limite do firmware (MAX_CICLOS_POR_RESPOSTA)
 LIMPAR_APOS_EXTRAIR = True # zera o armazenamento do ESP32 depois de gravar no banco
@@ -74,6 +72,34 @@ _ERROS_DE_REDE = (OSError, http.client.HTTPException, ValueError, KeyError, Type
 # no .exe). Pode ser trocada em dados/conexao.json: {"chave": "..."}.
 ARQUIVO_CHAVE_APP = os.path.join(DIR_BASE, "..", "app", "segredos_app.json")
 _chave_api = {"valor": None}
+
+# Rede (2.0.0-alfa.8): nomes e IP vem do .env (gerar_segredos.py grava em
+# segredos_app.json -> "rede"). O padrao abaixo so vale sem esse arquivo
+# (VPS, testes) e e o mesmo que gerar_segredos.py poe no .env.
+REDE_PADRAO = {"painel_nome_rede": "painel", "esp32_nome_rede": "horimetro", "esp32_ap_ip": "192.168.4.1"}
+
+
+def rede_app():
+    """{"painel_nome_rede", "esp32_nome_rede", "esp32_ap_ip"} do .env."""
+    rede = dict(REDE_PADRAO)
+    try:
+        with open(ARQUIVO_CHAVE_APP, "r", encoding="utf-8") as arquivo:
+            lido = json.load(arquivo).get("rede") or {}
+        rede.update({k: str(lido[k]).strip() for k in REDE_PADRAO if str(lido.get(k) or "").strip()})
+    except (OSError, ValueError, AttributeError):
+        pass
+    return rede
+
+
+def enderecos_padrao():
+    """IP da rede propria do Coletor Central e o nome mDNS dele."""
+    rede = rede_app()
+    return (rede["esp32_ap_ip"], rede["esp32_nome_rede"] + ".local")
+
+
+def prefixo_rede_propria():
+    """"192.168.4." para o IP 192.168.4.1 (a rede propria do ESP32)."""
+    return rede_app()["esp32_ap_ip"].rsplit(".", 1)[0] + "."
 
 
 def definir_chave_api(dir_dados):
@@ -328,7 +354,7 @@ class _Enderecos:
     def __init__(self, informados, dir_dados):
         self.dir_dados = dir_dados
         self.lista = []
-        for e in list(informados) + [_ler_ip_aprendido(dir_dados)] + list(ENDERECOS_PADRAO):
+        for e in list(informados) + [_ler_ip_aprendido(dir_dados)] + list(enderecos_padrao()):
             self.adicionar(e)
 
     def adicionar(self, endereco, na_frente=False):
@@ -408,7 +434,7 @@ def monitorar(enderecos=(), banco=None, setor=SETOR_PADRAO, parar_evento=None, l
             status.update({
                 "estado": "conectado",
                 "endereco": endereco,
-                "rede": "propria" if endereco.startswith(PREFIXO_REDE_PROPRIA) else "empresa",
+                "rede": "propria" if endereco.startswith(prefixo_rede_propria()) else "empresa",
                 "dispositivo": info.get("dispositivo", ""),
                 "rede_empresa": info.get("rede_empresa", ""),
                 "ip_empresa": info.get("ip_empresa", ""),

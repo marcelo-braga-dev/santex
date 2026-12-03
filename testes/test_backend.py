@@ -314,8 +314,8 @@ class TesteMonitorWifi(unittest.TestCase):
 
         esp = http.server.ThreadingHTTPServer(("127.0.0.1", 0), EspFalso)
         threading.Thread(target=esp.serve_forever, daemon=True).start()
-        padrao_antigo = monitor_wifi.ENDERECOS_PADRAO
-        monitor_wifi.ENDERECOS_PADRAO = ()  # nunca procura o ESP32 real
+        padrao_antigo = monitor_wifi.enderecos_padrao
+        monitor_wifi.enderecos_padrao = lambda: ()  # nunca procura o ESP32 real
         b = novo_banco()
         parar = threading.Event()
         t = threading.Thread(target=monitor_wifi.monitorar,
@@ -331,7 +331,7 @@ class TesteMonitorWifi(unittest.TestCase):
         finally:
             parar.set()
             t.join(timeout=10)
-            monitor_wifi.ENDERECOS_PADRAO = padrao_antigo
+            monitor_wifi.enderecos_padrao = padrao_antigo
             esp.shutdown()
         self.assertTrue(b.versao_ciclos("enfestadeiras").startswith("2-"), "os ciclos deviam ter sido baixados")
         self.assertIn(("POST", "/hora"), [(m, p.split("?")[0]) for m, p in pedidos])

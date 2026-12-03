@@ -3,7 +3,7 @@ Provisionamento do COLETOR INDIVIDUAL (firmware 4.0, sistema 2.0) pela USB.
 
 Com o ESP32 ligado no cabo USB (firmware 4.0 ja gravado), grava nele:
   - a rede Wi-Fi dedicada (SSID e senha);
-  - o endereco do servidor local (mini-PC), ex.: http://10.20.0.1;
+  - o endereco do servidor local (mini-PC), ex.: http://<IP-do-computador>;
   - a CHAVE PROPRIA do aparelho = HMAC-SHA256(COLETOR_CHAVE_MESTRA, id) -
     a mestra fica so no servidor (.env -> app/segredos_app.json) e nunca vai
     para o aparelho; a chave nunca e mostrada na tela;
@@ -44,7 +44,7 @@ import dispositivos  # noqa: E402
 import receptor_push  # noqa: E402
 
 BAUD = 115200
-SERVIDOR_PADRAO = "http://10.20.0.1"
+# sem --servidor nem COLETOR_SERVIDOR no .env: http://<PAINEL_NOME_REDE>.local (mDNS do painel)
 ARQUIVO_REGISTRO = os.path.join(RAIZ, "distribuir", "coletores_provisionados.csv")
 
 
@@ -144,7 +144,7 @@ def provisionar(aparelho, mestra, ssid, senha, servidor, ap_senha="", hora=None,
         raise ErroProvisionamento("senha da rede Wi-Fi: de 8 a 63 caracteres (WPA2)")
     servidor = (servidor or "").strip().rstrip("/")
     if not servidor.startswith("http://"):
-        raise ErroProvisionamento("servidor precisa começar com http:// (ex.: http://10.20.0.1)")
+        raise ErroProvisionamento("servidor precisa começar com http:// (ex.: http://<IP-do-computador>)")
     dispositivo = aparelho.identificar()
     aparelho.log(f"Aparelho: {dispositivo}")
     chave = receptor_push.chave_do_aparelho(mestra, dispositivo)
@@ -289,7 +289,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="Provisiona um Coletor Individual (firmware 4.0) pela USB.")
     ap.add_argument("--porta", help="porta USB (ex.: COM5); sem ela, usa a única encontrada")
     ap.add_argument("--ssid", default=env.get("COLETOR_WIFI_SSID", ""), help="rede Wi-Fi dedicada")
-    ap.add_argument("--servidor", default=env.get("COLETOR_SERVIDOR", SERVIDOR_PADRAO), help="servidor local (http://...)")
+    ap.add_argument("--servidor", default=env.get("COLETOR_SERVIDOR") or f"http://{env.get('PAINEL_NOME_REDE') or 'painel'}.local", help="servidor local (http://...)")
     ap.add_argument("--sem-reiniciar", action="store_true", help="não reinicia o aparelho no fim")
     ap.add_argument("--listar", action="store_true", help="só lista as portas USB")
     args = ap.parse_args(argv)

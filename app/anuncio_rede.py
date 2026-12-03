@@ -16,7 +16,7 @@ import logging
 import socket
 import threading
 
-NOME_REDE = "painel"  # -> http://painel.local
+# nome na rede: PAINEL_NOME_REDE do .env (segredos_app.json), passado pelo servidor
 INTERVALO_VERIFICA_IP_S = 60
 
 log = logging.getLogger("painel")
@@ -41,8 +41,9 @@ def _ips_locais():
 
 
 class AnuncioRede:
-    def __init__(self, porta):
+    def __init__(self, porta, nome):
         self.porta = porta
+        self.nome = nome  # -> http://<nome>.local
         self._zc = None
         self._info = None
         self._ips = []
@@ -66,7 +67,7 @@ class AnuncioRede:
             addresses=[socket.inet_aton(ip) for ip in ips],
             port=self.porta,
             properties={"path": "/"},
-            server=f"{NOME_REDE}.local.",
+            server=f"{self.nome}.local.",
         )
 
     def _rodar(self):
@@ -92,7 +93,7 @@ class AnuncioRede:
                         novo.name = self._info.name
                         self._zc.update_service(novo)
                     self._info, self._ips = novo, ips
-                    log.info("Painel anunciado na rede: http://%s.local (IP %s)", NOME_REDE, ", ".join(ips))
+                    log.info("Painel anunciado na rede: http://%s.local (IP %s)", self.nome, ", ".join(ips))
             except Exception:  # noqa: BLE001 - tenta de novo na proxima volta
                 log.exception("Anuncio painel.local: falha ao anunciar")
             self._parar.wait(INTERVALO_VERIFICA_IP_S)

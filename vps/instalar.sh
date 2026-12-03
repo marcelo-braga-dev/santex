@@ -69,4 +69,4 @@ echo
 echo "Pronto. Proximos passos (uma vez):"
 echo "  1) HTTPS: proxy do servidor web (LiteSpeed/Caddy) para 127.0.0.1:8080 - ver vps/CLAUDE_VPS.md"
 echo "  2) Senhas (visualizacao e edicao): definidas no computador da fabrica (Configuracoes -> Acesso remoto); chegam aqui sozinhas"
-echo "  3) Teste: https://santex.rexar.com.br  (tela de login com a senha)"
+echo "  3) Teste: o endereco do NUVEM_URL  (tela de login com a senha)"

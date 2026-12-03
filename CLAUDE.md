@@ -14,9 +14,9 @@ o desenvolvimento no notebook (Windows).
 
 | Parte | Onde | O que faz |
 |---|---|---|
-| Firmware 3.2 (ESP32) — **Coletor Central** | `firmware/controle_producao_horimetro/` | Lê 4 relés, guarda ciclos na flash, responde ao notebook na rede local e envia para a VPS por HTTPS |
+| Firmware 3.2.1 (ESP32) — **Coletor Central** | `firmware/controle_producao_horimetro/` | Lê 4 relés, guarda ciclos na flash, responde ao notebook na rede local e envia para a VPS por HTTPS |
 | Firmware 4.0 (ESP32) — **Coletor Individual** (2.0, alfa; entrada no GPIO 4) | `firmware/coletor_individual/` + `ferramentas/provisionar_coletor.py` | Um ESP32 por máquina: lê 1 relé e envia ao servidor local por push assinado (`/api/v2/coletor`); depois de gravar o firmware, preparado e adotado pelo painel (Máquinas → Coletores → "+ Novo coletor (USB)") e atualizado pelo Wi-Fi |
-| App da fábrica (Windows) — produção 1.7.5; `main` = 2.0.0-alfa.7 | `app/` + `ferramentas/` + `painel/` | Servidor + painel web (abas Visão geral, Desempenho e Relatórios — Excel/PDF); lê o ESP32; banco SQLite; backup diário; **mestre** (edita sem senha); sincroniza configuração (duas mãos, 15 s) e histórico com a VPS |
+| App da fábrica (Windows) — produção 1.7.5; `main` = 2.0.0-alfa.8 | `app/` + `ferramentas/` + `painel/` | Servidor + painel web (abas Visão geral, Desempenho e Relatórios — Excel/PDF); lê o ESP32; banco SQLite; backup diário; **mestre** (edita sem senha); sincroniza configuração (duas mãos, 15 s) e histórico com a VPS |
 | Servidor da VPS | o mesmo código, `PAINEL_MODO=nuvem`; instalação em `vps/` | Recebe do ESP32 e do notebook; painel com senha de visualização ou de edição; auditoria |
 | Programa remoto | `remoto/painel_remoto.py` + `remoto/icone.ico` | "Painel de Produção.exe": janela que só abre a VPS (sem chave); cópia publicada em `vps/app-remoto/` e baixada pelo painel da VPS |
 | Geradores | `gerar/` → saída em `distribuir/` (fora do git) | `gerar.bat`: `.exe` da fábrica, `.exe` remoto, pacote da VPS |
@@ -51,6 +51,14 @@ Ao fim de cada sessão, atualize `docs/progresso-2.0.md`.
   `.exe` da fábrica não é aberto em testes.
 - Mudanças no banco só aditivas (coluna, índice, tabela nova).
 - Senhas e chaves nunca aparecem em respostas, logs ou comandos com `echo`.
+- **Valores de rede e endereços ficam no `.env`, nunca fixos no código**: URL
+  da VPS (`NUVEM_URL`), nomes das redes Wi-Fi, nomes mDNS
+  (`PAINEL_NOME_REDE`, `ESP32_NOME_REDE`), IP da rede própria do ESP32
+  (`ESP32_AP_IP`), servidores de hora (`NTP_SERVIDOR_1/2`). Chave nova: põe
+  no `.env.exemplo` e no `ferramentas/gerar_segredos.py` (que gera o
+  `segredos.h` dos firmwares e o `app/segredos_app.json`; o app lê a rede
+  por `monitor_wifi.rede_app()`). O `vps/Caddyfile` tem `DOMINIO_DA_VPS`,
+  preenchido pelo `gerar/pacote_vps.ps1`.
 - **Ver o painel da VPS (Claude Code)**: `python ferramentas/acesso_vps.py /status`
   (ou `/dados?setor=enfestadeiras`, `/config`; `--edicao` para a senha de
   edição; `--saida arquivo` para gravar). Usa a senha de acesso remoto
@@ -61,10 +69,10 @@ Ao fim de cada sessão, atualize `docs/progresso-2.0.md`.
 ## Testes e build
 
 ```
-python -m unittest discover -s testes -v      # 107 testes, pasta temporária
+python -m unittest discover -s testes -v      # 125 testes, pasta temporária
 python ferramentas/simulador_coletores.py     # 2.0: 50 coletores virtuais, banco temporário (--aparelhos, --minutos)
 python ferramentas/teste_volume.py            # 2.0: 1 ano de 50 máquinas em banco temporário (~5 min)
-python ferramentas/gerar_segredos.py          # .env -> segredos.h + app/segredos_app.json
+python ferramentas/gerar_segredos.py          # .env -> segredos.h (Central e Individual) + app/segredos_app.json
 gerar\gerar.bat                               # menu: .exe da fábrica / .exe remoto / pacote VPS -> distribuir\
 python gerar/exe_fabrica.py                   # (ou cada um direto)
 python gerar/exe_remoto.py

@@ -1,12 +1,15 @@
 # Caddy na VPS: HTTPS automatico (Let's Encrypt) para o acesso remoto.
-# Copie para /etc/caddy/Caddyfile (ou acrescente este bloco se o Caddy ja
-# serve outros sites) e rode: sudo systemctl reload caddy
+# DOMINIO_DA_VPS: o dominio do NUVEM_URL do .env. O pacote da VPS
+# (gerar/pacote_vps.ps1) ja vem preenchido; pelo git, troque ao copiar:
+#   sudo sed "s/DOMINIO_DA_VPS/<dominio>/" vps/Caddyfile | sudo tee /etc/caddy/Caddyfile
+# (ou acrescente este bloco se o Caddy ja serve outros sites) e rode:
+#   sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
 #
-# O DNS de santex.rexar.com.br precisa apontar para o IP da VPS (registro A)
+# O DNS do dominio precisa apontar para o IP da VPS (registro A)
 # SEM proxy da Cloudflare (nuvem cinza): o ESP32 confere o certificado da
 # Let's Encrypt (firmware/controle_producao_horimetro/certificados.h).
 
-santex.rexar.com.br {
+DOMINIO_DA_VPS {
 	# o servidor do painel escuta so na propria VPS (painel-nuvem.service)
 	reverse_proxy 127.0.0.1:8080
 
