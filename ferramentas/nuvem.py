@@ -1138,9 +1138,17 @@ class EnviadorConfig:
             lote = self.banco.ciclos_para_nuvem(setor, ate, MAX_HISTORICO_POR_ENVIO)
             if not lote:
                 break
-            linhas = [[c["id"], c["maquina"], c["ciclo"], c["inicio_ms"], c["fim_ms"], c["duracao_s"],
-                       c["obs"], c["gravado_em"], c["dispositivo"], c["origem_id"]] for c in lote]
+            linhas, ids_usb = [], []
+            for c in lote:
+                dispositivo, origem_id = c["dispositivo"], c["origem_id"]
+                if not dispositivo or origem_id is None:  # lido pela USB: identificacao deste banco (alfa.9)
+                    dispositivo, origem_id = self.banco.origem_usb(c["id"])
+                    ids_usb.append(c["id"])
+                linhas.append([c["id"], c["maquina"], c["ciclo"], c["inicio_ms"], c["fim_ms"], c["duracao_s"],
+                               c["obs"], c["gravado_em"], dispositivo, origem_id])
             resposta = self._post_historico(cfg, linhas, setor)
+            if ids_usb:
+                self.banco.registrar_usb_enviados(ids_usb)
             gravados += int(resposta.get("gravados", 0))
             ate = lote[-1]["id"]
             self._salvar_cursor(url, ate, setor)

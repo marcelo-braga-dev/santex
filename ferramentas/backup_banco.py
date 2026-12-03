@@ -31,16 +31,35 @@ ARQUIVO_CONFIG = "backup.json"
 MANTER_DIARIOS = 14
 MANTER_MENSAIS = 12
 INTERVALO_VERIFICACAO_S = 3600
+ATRASO_MAX_H = 26  # sem backup novo ha mais que isso (app aberto): aviso no painel
 _NOME = re.compile(r"^painel-(\d{4})-(\d{2})-(\d{2})\.db$")
 
-_estado = {"ultimo_backup": "", "arquivo": "", "erro": "", "pasta_extra": "", "erro_extra": ""}
+_estado = {"ultimo_backup": "", "arquivo": "", "erro": "", "pasta_extra": "", "erro_extra": "",
+           "integridade": "", "integridade_em": "", "tentativa_em": "", "falhas_seguidas": 0}
 _trava = threading.Lock()
+_backup_em_andamento = threading.Lock()
+
+
+def _horas_desde(iso):
+    try:
+        return (datetime.now() - datetime.fromisoformat(iso)).total_seconds() / 3600
+    except (TypeError, ValueError):
+        return None
 
 
 def status():
-    """Situacao do backup para o painel (GET /sincronizacao -> "backup")."""
+    """Situacao do backup para o painel (GET /sincronizacao -> "backup").
+    2.0.0-alfa.9: "nivel" (ok | aviso | erro) e "atrasado" para o aviso em
+    destaque - erro = o backup falhou ou o banco nao passou na verificacao de
+    integridade; aviso = backup atrasado ou a copia extra falhou."""
     with _trava:
-        return dict(_estado)
+        s = dict(_estado)
+    horas = _horas_desde(s["ultimo_backup"])
+    s["atrasado"] = bool(s["tentativa_em"]) and (horas is None or horas > ATRASO_MAX_H)
+    s["integridade_falhou"] = bool(s["integridade"]) and s["integridade"] != "ok"
+    s["nivel"] = ("erro" if s["erro"] or s["integridade_falhou"] else
+                  "aviso" if s["atrasado"] or s["erro_extra"] else "ok")
+    return s
 
 
 def resumo_pasta(pasta):
@@ -68,6 +87,49 @@ def _config(dir_dados, chave):
 
 def _pasta_extra(dir_dados):
     return _config(dir_dados, "pasta_extra")
+
+
+def definir_pasta_extra(dir_dados, pasta):
+    """Grava a pasta da copia extra no dados/backup.json (vazio = sem copia
+    extra). Confere antes se a pasta existe (ou pode ser criada) e aceita
+    gravacao. Devolve "" (ok) ou a mensagem de erro."""
+    pasta = str(pasta or "").strip().strip('"')
+    if pasta:
+        if not os.path.isabs(os.path.expandvars(pasta)):
+            return r"Informe o caminho completo da pasta (ex.: D:\Backup Painel ou \\servidor\pasta)."
+        destino = os.path.expandvars(pasta)
+        if os.path.normcase(os.path.abspath(destino)) == os.path.normcase(os.path.abspath(dir_dados)):
+            return "A cópia extra precisa ficar em outra pasta (de preferência em outro disco, no OneDrive ou na rede)."
+        try:
+            os.makedirs(destino, exist_ok=True)
+            teste = os.path.join(destino, ".teste-painel")
+            with open(teste, "w", encoding="utf-8") as arquivo:
+                arquivo.write("ok")
+            os.remove(teste)
+        except OSError as erro:
+            return f"Não consegui gravar nessa pasta ({erro.strerror or erro})."
+    caminho = os.path.join(dir_dados, ARQUIVO_CONFIG)
+    try:
+        with open(caminho, "r", encoding="utf-8") as arquivo:
+            config = json.load(arquivo)
+        if not isinstance(config, dict):
+            config = {}
+    except (OSError, ValueError):
+        config = {}
+    if pasta:
+        config["pasta_extra"] = pasta
+    else:
+        config.pop("pasta_extra", None)
+    try:
+        os.makedirs(dir_dados, exist_ok=True)
+        with open(caminho + ".tmp", "w", encoding="utf-8") as arquivo:
+            json.dump(config, arquivo, ensure_ascii=False, indent=2)
+        os.replace(caminho + ".tmp", caminho)
+    except OSError as erro:
+        return f"Não consegui gravar a configuração ({erro.strerror or erro})."
+    with _trava:
+        _estado.update({"pasta_extra": os.path.expandvars(pasta) if pasta else "", "erro_extra": ""})
+    return ""
 
 
 def _backups_em(pasta):
@@ -107,20 +169,35 @@ def fazer_backup_do_dia(banco, dir_dados, forcar=False, pasta=None):
     """Faz o backup de hoje se ainda nao existir (ou sempre, com forcar).
     pasta: onde gravar (padrao dados/backups; "pasta" no backup.json tem
     prioridade). Nunca levanta excecao - o erro fica em status()."""
+    with _backup_em_andamento:  # thread do dia e o botao "Fazer backup agora" nunca juntos
+        _fazer_backup_do_dia(banco, dir_dados, forcar, pasta)
+
+
+def _fazer_backup_do_dia(banco, dir_dados, forcar, pasta):
     hoje = date.today()
     nome = f"painel-{hoje.isoformat()}.db"
     pasta = _config(dir_dados, "pasta") or pasta or os.path.join(dir_dados, PASTA_BACKUPS)
     destino = os.path.join(pasta, nome)
+    agora = datetime.now().isoformat(timespec="seconds")
+    with _trava:
+        _estado["tentativa_em"] = agora
     try:
-        if forcar or not os.path.isfile(destino):
-            banco.fazer_backup(destino)
+        fez_copia = forcar or not os.path.isfile(destino)
+        if fez_copia:
+            banco.fazer_backup(destino)  # so vira o arquivo do dia se passar no quick_check
         _rotacionar(pasta)
         with _trava:
             _estado.update({"ultimo_backup": datetime.fromtimestamp(os.path.getmtime(destino)).isoformat(timespec="seconds"),
-                            "arquivo": destino, "erro": ""})
+                            "arquivo": destino, "erro": "", "falhas_seguidas": 0, "integridade": "ok"})
+            if fez_copia or not _estado["integridade_em"]:
+                _estado["integridade_em"] = agora if fez_copia else _estado["ultimo_backup"]
     except Exception as erro:  # noqa: BLE001 - disco cheio, sem permissao...
+        texto = f"{type(erro).__name__}: {erro}"
         with _trava:
-            _estado["erro"] = f"{type(erro).__name__}: {erro}"
+            _estado["erro"] = texto
+            _estado["falhas_seguidas"] += 1
+            if "integridade" in texto:  # o banco em uso nao passou no quick_check
+                _estado.update({"integridade": texto, "integridade_em": agora})
         return
 
     extra = _pasta_extra(dir_dados)

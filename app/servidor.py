@@ -48,7 +48,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from caminhos import dir_backup, dir_base_bundle, dir_dados_usuario
 
-APP_VERSAO = "2.0.0-alfa.8"
+APP_VERSAO = "2.0.0-alfa.9"
 MODO_NUVEM = os.environ.get("PAINEL_MODO", "").strip().lower() == "nuvem"
 # porta padrao da web: http://painel.local (sem ":porta"); na VPS fica atras do Caddy
 PORTA_SERVIDOR = int(os.environ.get("PAINEL_PORTA") or (8080 if MODO_NUVEM else 80))
@@ -1100,6 +1100,28 @@ class Handler(BaseHTTPRequestHandler):
                                       "Se ninguém lembra, defina uma nova acima."}, status=400, cors=False)
                 return
             self._responder_json({"ok": True, "senhas": nuvem.senhas_guardadas(banco)}, cors=False)
+            return
+        if rota == "/backup":  # 2.0.0-alfa.9: backup agora e pasta da copia extra (aba Sistema)
+            if not self._so_este_computador():
+                return
+            try:
+                corpo = self._corpo_json()
+            except (ValueError, UnicodeDecodeError):
+                corpo = {}
+            acao = corpo.get("acao")
+            if acao == "agora":
+                backup_banco.fazer_backup_do_dia(banco, dir_dados_usuario(), forcar=True, pasta=dir_backup())
+                s = backup_banco.status()
+                self._responder_json({"ok": not s["erro"], "erro": s["erro"], "backup": s},
+                                     status=200 if not s["erro"] else 500, cors=False)
+            elif acao == "pasta_extra":
+                erro = backup_banco.definir_pasta_extra(dir_dados_usuario(), corpo.get("pasta", ""))
+                if not erro and str(corpo.get("pasta") or "").strip():  # ja faz a primeira copia la
+                    backup_banco.fazer_backup_do_dia(banco, dir_dados_usuario(), pasta=dir_backup())
+                self._responder_json({"ok": not erro, "erro": erro, "backup": backup_banco.status()},
+                                     status=200 if not erro else 400, cors=False)
+            else:
+                self._responder_json({"ok": False, "erro": "ação inválida"}, status=400, cors=False)
             return
         if rota not in ("/iniciar", "/parar", "/config", "/esp/acao", "/conexao", "/setores", "/dispositivos", "/coletores/usb",
                         "/coletores/firmware", "/coletores/wifi"):

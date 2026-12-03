@@ -37,6 +37,7 @@ import binascii
 import json
 import os
 import re
+import secrets
 import sqlite3
 import threading
 from datetime import datetime, timedelta
@@ -374,6 +375,13 @@ def _padrao_serie(dispositivo):
     return "%-" + serie.replace("%", "").replace("_", "")
 
 
+def _novo_sufixo_usb():
+    """"U" + 8 hex: a VPS reconhece o aparelho pela parte depois do ultimo
+    "-" (_padrao_serie) - com o "U" nunca coincide com a serie de 8 hex de
+    um ESP32 nem com a etiqueta de um Coletor Individual."""
+    return "U" + secrets.token_hex(4).upper()
+
+
 def verificar_integridade(conn):
     """"ok" ou a primeira falha do PRAGMA quick_check (estrutura e paginas;
     mais rapido que o integrity_check e suficiente para um backup)."""
@@ -394,6 +402,7 @@ class BancoDados:
         self._migrar_csv_antigo_se_existir()
         self._semear_setores()
         self._garantir_resumo()
+        self._preparar_origem_usb()
 
     # -- ciclos ---------------------------------------------------------
 
@@ -878,6 +887,96 @@ class BancoDados:
                 "ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor, atualizado_em = excluded.atualizado_em",
                 (chave, valor),
             )
+
+    # -- origem dos ciclos lidos pela USB na VPS (2.0.0-alfa.9) -----------------
+    # Na VPS os ciclos sem serie do ESP32 (leitura pela USB) sao identificados
+    # por (dispositivo, id local do notebook). Com o dispositivo fixo
+    # "NOTEBOOK-SERIAL", um banco do notebook que recomeca do zero
+    # (reinstalacao) ou volta no tempo (restaurado de um backup) repete ids ja
+    # usados e a VPS ignora os ciclos novos como repetidos. Agora cada banco
+    # tem a sua identificacao ("NOTEBOOK-SERIAL-<sufixo>"), trocada a partir
+    # do id em que o banco voltou no tempo. Banco que ja existia antes desta
+    # versao fica com o sufixo "" (= "NOTEBOOK-SERIAL", o de sempre): nada do
+    # que ja esta na VPS e reenviado como novo.
+    CHAVE_ORIGEM_USB = "origem_usb"
+    ARQUIVO_USB_ENVIADOS = "usb_enviados_vps.json"  # fora do banco: sobrevive a restauracao
+
+    def _arquivo_usb_enviados(self):
+        return os.path.join(os.path.dirname(self.caminho), self.ARQUIVO_USB_ENVIADOS)
+
+    def _ler_usb_enviados(self):
+        try:
+            with open(self._arquivo_usb_enviados(), "r", encoding="utf-8") as arquivo:
+                dados = json.load(arquivo)
+            return {str(k): int(v) for k, v in dados.items()} if isinstance(dados, dict) else {}
+        except (OSError, ValueError, TypeError):
+            return {}
+
+    def _faixas_origem_usb(self):
+        """[[a_partir_do_id, sufixo], ...] em ordem."""
+        try:
+            faixas = json.loads(self.obter_segredo(self.CHAVE_ORIGEM_USB) or "null")
+            if isinstance(faixas, list) and faixas:
+                return [[int(a), str(s)] for a, s in faixas]
+        except (ValueError, TypeError):
+            pass
+        return None
+
+    def maior_id_ciclo(self):
+        with self._lock:
+            return int(self._conn.execute("SELECT COALESCE(MAX(id), 0) FROM ciclos").fetchone()[0])
+
+    def _preparar_origem_usb(self):
+        faixas = self._faixas_origem_usb()
+        maior = self.maior_id_ciclo()
+        if faixas is None:
+            # banco novo (sem ciclo nenhum): identificacao propria; banco que
+            # ja existia: a de sempre (o que ja foi para a VPS nao muda)
+            faixas = [[0, _novo_sufixo_usb() if maior == 0 else ""]]
+            self.salvar_segredo(self.CHAVE_ORIGEM_USB, json.dumps(faixas))
+        enviados = self._ler_usb_enviados()
+        atual = faixas[-1][1]
+        if enviados.get(atual, 0) > maior:
+            # a VPS ja recebeu ids desta identificacao maiores que o maior id
+            # do banco: ele voltou no tempo (backup restaurado). Ids novos
+            # ganham outra identificacao (os antigos continuam com a deles).
+            faixas.append([maior, _novo_sufixo_usb()])
+            self.salvar_segredo(self.CHAVE_ORIGEM_USB, json.dumps(faixas))
+            self.registrar_alteracao(datetime.now().isoformat(timespec="seconds"), "sistema", "", "origem_usb",
+                                     f"Banco voltou no tempo (maior id {maior}, a nuvem ja tinha ate {enviados[atual]}): "
+                                     "ciclos novos da USB com identificacao nova na nuvem")
+        self._faixas_usb = faixas
+
+    def origem_usb(self, id_ciclo):
+        """(dispositivo, origem_id) de um ciclo da USB para a VPS. Sufixo ""
+        devolve (None, None): o formato de sempre (a VPS usa NOTEBOOK-SERIAL
+        e o id local)."""
+        sufixo = ""
+        for a_partir, s in self._faixas_usb:
+            if id_ciclo > a_partir:
+                sufixo = s
+        return (f"NOTEBOOK-SERIAL-{sufixo}", int(id_ciclo)) if sufixo else (None, None)
+
+    def registrar_usb_enviados(self, ids):
+        """Guarda (fora do banco) o maior id da USB que a VPS ja recebeu, por
+        identificacao - e o que revela um banco que voltou no tempo."""
+        enviados = self._ler_usb_enviados()
+        mudou = False
+        for i in ids:
+            dispositivo, _ = self.origem_usb(i)
+            sufixo = dispositivo[len("NOTEBOOK-SERIAL-"):] if dispositivo else ""
+            if int(i) > enviados.get(sufixo, 0):
+                enviados[sufixo] = int(i)
+                mudou = True
+        if not mudou:
+            return
+        caminho = self._arquivo_usb_enviados()
+        try:
+            with open(caminho + ".tmp", "w", encoding="utf-8") as arquivo:
+                json.dump(enviados, arquivo)
+            os.replace(caminho + ".tmp", caminho)
+        except OSError:
+            pass
 
     # -- revisoes da configuracao e auditoria (1.2.0) --------------------------
 

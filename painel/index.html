@@ -555,6 +555,17 @@
   .sync-toggle .status-chip { padding: 0 2px; border: none; background: none; font-size: 11.5px; letter-spacing: 0; }
   .sync-toggle .sb-chevron { color: var(--ink-400); transition: transform 0.15s ease; }
   .sync-toggle[aria-expanded="true"] .sb-chevron { transform: rotate(180deg); }
+  .aviso-backup { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; padding: 12px 14px; border-radius: 12px;
+    border: 1.5px solid var(--critical); background: var(--critical-wash); color: var(--ink-1, inherit); }
+  .aviso-backup[hidden] { display: none; }
+  .aviso-backup.aviso { border-color: var(--warning); background: var(--warning-wash); }
+  .aviso-backup-ico { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
+    background: var(--critical); color: #fff; font-weight: 900; }
+  .aviso-backup.aviso .aviso-backup-ico { background: var(--warning); }
+  .aviso-backup-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; line-height: 1.4; }
+  .aviso-backup-txt strong { font-size: 14px; }
+  .aviso-backup .btn { flex: none; }
+  @media (max-width: 640px) { .aviso-backup { flex-wrap: wrap; } .aviso-backup .btn { width: 100%; } }
   .sync-warn-dot { display: none; width: 7px; height: 7px; border-radius: 50%; background: var(--warning); box-shadow: 0 0 0 3px var(--warning-wash); }
   .sync-toggle.has-warn .sync-warn-dot { display: inline-block; }
   .sync-pop {
@@ -1427,6 +1438,10 @@
   .sis-mono { font-family: var(--font-mono); font-size: 12px; color: var(--ink-900); overflow-wrap: anywhere; }
   .sis-pasta { font-family: var(--font-mono); font-size: 11px; max-width: 230px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom; direction: rtl; text-align: left; }
   .sis-erro { font-size: 12px; font-weight: 600; color: var(--critical); padding: 7px 10px; border-radius: 8px; background: var(--critical-wash); overflow-wrap: anywhere; }
+  .sis-aviso-extra { font-size: 12px; line-height: 1.45; padding: 8px 10px; border-radius: 8px; background: var(--warning-wash); border: 1px solid var(--warning); margin-top: 10px; }
+  .sis-bk-campo { margin-top: 10px; }
+  .sis-bk-botoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .sis-bk-botoes .btn { flex: 1 1 140px; }
   .cfg-lista .cfg-linha small { color: var(--ink-400); font-family: var(--font-body, inherit); font-size: 11px; }
   .cfg-lista .cfg-linha.sis-atencao span:last-child { color: var(--warning); font-weight: 700; }
   .sis-selo { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 999px; font-family: var(--font-body, inherit); font-size: 11.5px; font-weight: 700; color: var(--ink-600); background: var(--surface-sunken); border: 1px solid var(--border); white-space: nowrap; }
@@ -2363,6 +2378,13 @@
 </header>
 
 <main class="shell" id="shell">
+  <!-- 2.0.0-alfa.9: aviso do backup do banco em todas as telas (falhou,
+       integridade ou atrasado) - some sozinho quando o backup volta ao normal -->
+  <div class="aviso-backup" id="aviso-backup" role="alert" hidden>
+    <span class="aviso-backup-ico" aria-hidden="true">!</span>
+    <div class="aviso-backup-txt"><strong id="aviso-backup-titulo"></strong><span id="aviso-backup-detalhe"></span></div>
+    <button class="btn" type="button" id="aviso-backup-ver">Ver backup</button>
+  </div>
 
   <!-- ===================================================================
        BARRA DE FILTROS: Setor | Periodo + data | Turno | Exportar Excel
@@ -7220,7 +7242,35 @@
     return isFinite(ts) && Date.now() - ts < horas * 3600000;
   }
 
+  // 2.0.0-alfa.9: o backup e o que garante os dados - falha, integridade ou
+  // atraso aparecem em destaque em todas as telas (nao so na barra recolhida)
+  function renderAvisoBackup(bk) {
+    const caixa = $("#aviso-backup");
+    if (!caixa) return;
+    const nivel = bk && bk.nivel;
+    if (!servidorOnline || !nivel || nivel === "ok") { caixa.hidden = true; return; }
+    let titulo, detalhe;
+    if (bk.integridade_falhou) {
+      titulo = "O banco de dados não passou na verificação de integridade";
+      detalhe = "O backup de hoje não foi feito e os backups anteriores foram mantidos. Não apague nem substitua nada — chame o suporte.";
+    } else if (bk.erro) {
+      titulo = "O backup automático do banco falhou";
+      detalhe = `${bk.erro}${bk.falhas_seguidas > 1 ? ` (${bk.falhas_seguidas} tentativas seguidas)` : ""}. Tenta de novo a cada hora; os backups anteriores foram mantidos.`;
+    } else if (bk.atrasado) {
+      titulo = "Backup do banco atrasado";
+      detalhe = bk.ultimo_backup ? `O último é de ${fmtQuando(bk.ultimo_backup)}.` : "Nenhum backup feito ainda.";
+    } else {
+      titulo = "A cópia extra do backup falhou";
+      detalhe = `${bk.erro_extra || ""}${bk.pasta_extra ? ` — pasta ${bk.pasta_extra}` : ""}. O backup principal está em dia.`;
+    }
+    $("#aviso-backup-titulo").textContent = titulo;
+    $("#aviso-backup-detalhe").textContent = detalhe;
+    caixa.classList.toggle("aviso", nivel !== "erro");
+    caixa.hidden = false;
+  }
+
   function renderSincronizacao() {
+    renderAvisoBackup(servidorOnline && sincronizacao ? sincronizacao.backup : null);
     const barra = $("#sync-bar");
     if (!servidorOnline || !sincronizacao || !sincronizacao.modo) {
       barra.hidden = true;
@@ -11726,6 +11776,7 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
     renderAbasCfg(b.dataset.cfgAba);
     gravarLocal(CFG_ABA_KEY, cfgAbaAtual);
   });
+  document.getElementById("aviso-backup-ver").addEventListener("click", () => irParaConfig("sis-backup"));
   function irParaConfig(cartao) {
     mostrarView("configuracoes", true);
     const alvo = document.getElementById(`cfg-${cartao}`);

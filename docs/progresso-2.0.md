@@ -49,9 +49,8 @@ antigos; a leitura volta quando o aparelho for religado.
   - uma correção urgente na 1.7.x sai da tag:
     `git checkout -b correcao-1.7 v1.7.5` → corrige → tag `v1.7.6` → deploy
     a partir dessa tag. Depois, leve a correção para a `main`.
-- O `APP_VERSAO` da `main` é **`"2.0.0-alfa.2"`** (alfa.1 = fase 1
-  fechada, nunca instalada; alfa.2 = + atualização incremental). Nenhum
-  deploy de teste foi feito ainda: só com o OK do usuário, VPS primeiro
+- O `APP_VERSAO` da `main` é **`"2.0.0-alfa.9"`** (o que cada alfa trouxe
+  está no `CHANGELOG.md`). Nenhum deploy de teste foi feito ainda: só com o OK do usuário, VPS primeiro
   (`vps/CLAUDE_VPS.md`). Cada entrega nova sobe o número da alfa.
 - As regras do `CLAUDE.md` continuam valendo: banco de produção nunca
   apagado, testes só em pasta temporária, nunca ler o ESP32 real.
@@ -541,12 +540,15 @@ recuperado da flash no boot. `testes/test_robustez.py`. Firmware compilado
 (83 % da flash), **não testado em placa**.
 
 Ficou anotado para depois (não feito nesta sessão):
-- **Cadastro pelo celular sem autenticação** (`/api/v2/coletor/cadastro`):
+- ~~**Cadastro pelo celular sem autenticação**~~ — **decidido em 03/12/2026:
+  não será feito** (rede da empresa considerada segura pelo usuário). Era:
+  (`/api/v2/coletor/cadastro`):
   qualquer um na rede pode criar até 200 aparelhos "novo" (limite
   `MAX_NOVOS`) e travar a chegada de um coletor de verdade. Sugestão: limitar
   pedidos por IP também no sucesso e expirar "novo" sem chave aprovada depois
   de alguns dias.
-- **Ciclos da USB (`NOTEBOOK-SERIAL`) na VPS** usam o id local do notebook
+- ✅ **Resolvido na alfa.9** (identificação por banco, `banco_dados.origem_usb`).
+  Era: **Ciclos da USB (`NOTEBOOK-SERIAL`) na VPS** usam o id local do notebook
   como `origem_id`: se o banco do notebook recomeçar do zero (reinstalação sem
   o banco antigo), os ciclos novos da USB colidem com os antigos na VPS e são
   ignorados lá. Só afeta a leitura pela USB (legado).
@@ -556,9 +558,9 @@ Ficou anotado para depois (não feito nesta sessão):
 - Ciclos feitos **antes da primeira adoção** (bancada, testes com SIM)
   continuam indo para a máquina adotada. Avaliar descartar os de antes do
   provisionamento.
-- Conferência de integridade do banco principal só acontece pelo backup
-  diário (a cópia é conferida). Se o `quick_check` falhar, o status do backup
-  mostra o erro — falta destacar isso no painel.
+- ✅ **Resolvido na alfa.9**: falha de backup/integridade/atraso aparece numa
+  faixa em todas as telas; "Fazer backup agora" e pasta da cópia extra pelo
+  cartão Backup. (A integridade continua conferida pelo backup diário.)
 
 ## Registro das sessões
 | Data | O que foi feito |
@@ -572,3 +574,4 @@ Ficou anotado para depois (não feito nesta sessão):
 | 02/12/2026 | Revisão de robustez (alfa.8): perda de ciclos com a NVS do Coletor Individual apagada, ciclo na máquina da hora dele, contato sem desfazer adoção, trava no cadastro, backup conferido, contador do firmware recuperado. 121 testes passando |
 | 02/12/2026 | Painel (alfa.8): seletor de setor em destaque e fora do cabeçalho; cartões da Visão geral compactos (~150 px, rendimento na barra com o traço da meta); Configurações → Máquinas em lista + detalhe (busca, tabela com rolagem, barra de salvar), Coletores com menu "Mais"; corrigido o cartão Coletores preso em "Carregando…"; cartão "Coletor Central (ESP32)" removido (diagnóstico pelo botão em Coletores); abas Aparência e Dados viram cartões da aba Sistema, que ganhou Sobre, Backup, Sincronização, Banco de dados e Coletores (`GET /sistema`, `painel/js/sistema.js`). Conferido no Chrome com banco temporário (claro, escuro, tela estreita). 123 testes passando |
 | 03/12/2026 | Fechamento da alfa.8: análise final (segredos, rotas, testes, simulador de 50 coletores sem perda nem duplicado). Rede toda no `.env` (`PAINEL_NOME_REDE`, `ESP32_NOME_REDE`, `ESP32_AP_IP`, `NTP_SERVIDOR_1/2`; `NUVEM_URL` também no programa remoto 1.2.1 e no `Caddyfile` via `DOMINIO_DA_VPS`); firmware Central 3.2.1 e Coletor Individual leem do `segredos.h`; app por `monitor_wifi.rede_app()`. Teste do Wi-Fi sem o nome/BSSID reais; `firmware/*/build/` no .gitignore. **Rodar `gerar_segredos.py` antes de compilar/gerar.** 125 testes passando |
+| 03/12/2026 | alfa.9: backup em destaque (faixa em todas as telas: falhou, integridade, atrasado, cópia extra; cartão com "Fazer backup agora" e pasta da cópia extra, `POST /backup` só neste computador) e ciclos da USB com identificação por banco na VPS (`NOTEBOOK-SERIAL-U…`, troca ao voltar no tempo; banco existente mantém a de sempre). Cadastro pelo celular: decidido não fazer. Conferido no Chrome com banco temporário. 131 testes passando |

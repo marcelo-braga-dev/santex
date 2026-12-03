@@ -196,6 +196,110 @@ class TesteAbaSistema(unittest.TestCase):
         self.assertEqual((r["maisNovo"], r["maisAntigo"]), ("painel-2026-11-03.db", "painel-2026-11-01.db"))
 
 
+class TesteAvisoDoBackup(unittest.TestCase):
+    """Backup em destaque: nivel erro (falhou / integridade), aviso
+    (atrasado / copia extra), e a pasta da copia extra pelo painel."""
+
+    def setUp(self):
+        self.estado = dict(backup_banco._estado)
+
+    def tearDown(self):
+        backup_banco._estado.clear()
+        backup_banco._estado.update(self.estado)
+
+    def test_integridade_que_falha_vira_erro_em_destaque(self):
+        import banco_dados
+        b = novo_banco()
+        b.gravar_ciclo("enfestadeiras", 1, 1, "?", "?", 10.0, "")
+        original = banco_dados.verificar_integridade
+        banco_dados.verificar_integridade = lambda conn: "*** Page 7: btreeInitPage() returns error"
+        try:
+            backup_banco.fazer_backup_do_dia(b, tempfile.mkdtemp(dir=TMP), pasta=tempfile.mkdtemp(dir=TMP))
+        finally:
+            banco_dados.verificar_integridade = original
+        s = backup_banco.status()
+        self.assertEqual((s["nivel"], s["integridade_falhou"], s["falhas_seguidas"]), ("erro", True, 1))
+        # o proximo backup bom limpa o erro
+        backup_banco.fazer_backup_do_dia(b, tempfile.mkdtemp(dir=TMP), pasta=tempfile.mkdtemp(dir=TMP))
+        s = backup_banco.status()
+        self.assertEqual((s["nivel"], s["integridade"], s["falhas_seguidas"]), ("ok", "ok", 0))
+        self.assertTrue(s["integridade_em"])
+
+    def test_atrasado_vira_aviso(self):
+        backup_banco._estado.update({"ultimo_backup": "2026-11-01T03:00:00", "tentativa_em": "2026-12-03T08:00:00",
+                                     "erro": "", "erro_extra": "", "integridade": "ok"})
+        s = backup_banco.status()
+        self.assertEqual((s["atrasado"], s["nivel"]), (True, "aviso"))
+
+    def test_pasta_extra_pelo_painel(self):
+        dados = tempfile.mkdtemp(dir=TMP)
+        self.assertIn("caminho completo", backup_banco.definir_pasta_extra(dados, "pasta relativa"))
+        self.assertIn("outra pasta", backup_banco.definir_pasta_extra(dados, dados))
+        extra = os.path.join(tempfile.mkdtemp(dir=TMP), "Backup Painel")
+        self.assertEqual(backup_banco.definir_pasta_extra(dados, extra), "")
+        self.assertEqual(backup_banco._pasta_extra(dados), extra)
+        self.assertTrue(os.path.isdir(extra))
+        b = novo_banco()
+        backup_banco.fazer_backup_do_dia(b, dados, pasta=tempfile.mkdtemp(dir=TMP))
+        self.assertEqual(len(os.listdir(extra)), 1)  # a copia extra foi feita la
+        self.assertEqual(backup_banco.definir_pasta_extra(dados, ""), "")  # desligar
+        self.assertEqual(backup_banco._pasta_extra(dados), "")
+
+
+class TesteOrigemUsbNaNuvem(unittest.TestCase):
+    """Ciclos da USB com identificacao propria de cada banco na VPS: banco
+    novo nao colide com o antigo; banco restaurado de backup troca a
+    identificacao dos ids novos; banco que ja existia continua como sempre."""
+
+    def usb(self, b, n):
+        for _ in range(n):
+            b.gravar_ciclo("enfestadeiras", 1, 1, "2026-12-01 07:00:00", "2026-12-01 07:01:00", 60.0, "")
+
+    def test_banco_novo_tem_identificacao_propria(self):
+        b = novo_banco()
+        self.usb(b, 1)
+        dispositivo, origem = b.origem_usb(1)
+        self.assertTrue(dispositivo.startswith("NOTEBOOK-SERIAL-U"))
+        self.assertEqual(origem, 1)
+        self.assertNotEqual(novo_banco().origem_usb(1)[0], dispositivo)  # reinstalacao: outra
+
+    def test_banco_que_ja_existia_fica_como_sempre(self):
+        b = novo_banco()
+        self.usb(b, 3)
+        with b._lock, b._conn:  # como um banco de antes desta versao
+            b._conn.execute("DELETE FROM segredos WHERE chave = 'origem_usb'")
+        from banco_dados import BancoDados
+        b2 = BancoDados(b.caminho)
+        self.assertEqual(b2.origem_usb(2), (None, None))  # a VPS usa NOTEBOOK-SERIAL + id, como antes
+
+    def test_banco_restaurado_troca_a_identificacao_dos_ids_novos(self):
+        from banco_dados import BancoDados
+        b = novo_banco()
+        self.usb(b, 3)
+        copia = os.path.join(tempfile.mkdtemp(dir=TMP), "backup.db")
+        b.fazer_backup(copia)  # backup com os ids 1..3
+        self.usb(b, 2)
+        b.registrar_usb_enviados([1, 2, 3, 4, 5])  # a VPS recebeu ate o 5
+        antigo4 = b.origem_usb(4)
+        enviados = b._arquivo_usb_enviados()
+        b._conn.close()
+        restaurado = os.path.join(os.path.dirname(enviados), "painel.db")
+        for sufixo in ("", "-wal", "-shm"):
+            if os.path.exists(restaurado + sufixo):
+                os.remove(restaurado + sufixo)
+        import shutil
+        shutil.copy(copia, restaurado)  # restaurado do backup (mesma pasta de dados)
+        r = BancoDados(restaurado)
+        self.assertEqual(r.origem_usb(2), b.origem_usb(2))  # os que ja estavam la: iguais
+        self.usb(r, 1)  # novo id 4
+        self.assertNotEqual(r.origem_usb(4), antigo4)
+        self.assertTrue(any("voltou no tempo" in a["resumo"] for a in r.ultimas_alteracoes()))
+        # na VPS os dois "id 4" ficam guardados
+        vps = novo_banco()
+        for dispositivo, origem in (antigo4, r.origem_usb(4)):
+            self.assertTrue(vps.gravar_ciclo_remoto("enfestadeiras", dispositivo, origem, 1, 1, "?", "?", 60.0, ""))
+
+
 class TesteRedeDoEnv(unittest.TestCase):
     """Nomes e IP de rede vem do .env (gerar_segredos.py -> segredos_app.json
     "rede"); o padrao so vale sem o arquivo."""

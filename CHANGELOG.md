@@ -1,5 +1,35 @@
 # Histórico de versões
 
+## 2.0.0-alfa.9 — backup em destaque e ciclos da USB sem colisão na VPS (app 2.0.0-alfa.9 · firmwares e programa remoto sem mudança)
+
+- **Backup do banco em destaque** (o backup é o que garante os dados): uma
+  faixa no topo de todas as telas avisa quando o backup falha, quando o banco
+  não passa na verificação de integridade (vermelha: "não apague nem
+  substitua nada — chame o suporte"), quando o backup está atrasado (mais de
+  26 h sem cópia nova com o app aberto) ou quando a cópia extra falha. Antes
+  isso só aparecia na barra de sincronização recolhida. A faixa some sozinha
+  quando o backup volta ao normal; "Ver backup" abre o cartão.
+- **Cartão Backup (Configurações → Sistema)**: situação (em dia, atrasado,
+  falhou, integridade falhou), quando a integridade foi conferida, tentativas
+  seguidas com falha e, no próprio computador da fábrica, **"Fazer backup
+  agora"** e a **pasta da cópia extra** (outro disco, OneDrive ou rede),
+  antes só pelo `dados/backup.json`. A pasta é conferida (caminho completo,
+  diferente da pasta de dados, gravável) e a primeira cópia é feita na hora.
+  Sem cópia extra, o cartão recomenda configurar. Nova rota `POST /backup`
+  (só no próprio computador, como as senhas guardadas). O backup automático
+  e o manual nunca rodam juntos.
+- **Ciclos lidos pela USB sem colisão na VPS**: na VPS eles eram
+  identificados por "NOTEBOOK-SERIAL" + id local do notebook; se o banco do
+  notebook recomeçasse do zero (reinstalação) ou voltasse no tempo
+  (restaurado de um backup), os ciclos novos repetiam ids já usados e a VPS
+  os ignorava. Agora cada banco tem a sua identificação
+  (`NOTEBOOK-SERIAL-U…`), e um banco que voltou no tempo troca a identificação
+  a partir dali (registrado na auditoria). O banco que já existe continua com
+  a identificação de sempre: nada do que já está na VPS é reenviado como
+  novo. A VPS não precisa de atualização.
+- 131 testes (novos: aviso do backup, pasta extra, identificação da USB em
+  banco novo, banco antigo e banco restaurado).
+
 ## 2.0.0-alfa.8 — revisão de robustez e integridade dos dados (em preparo; app 2.0.0-alfa.8 · firmware do Coletor Individual 4.0.0-alfa.4 · firmware do Coletor Central 3.2.1 · programa remoto 1.2.1)
 
 - **Rede toda no `.env`** (nada de endereço fixo no código): além das

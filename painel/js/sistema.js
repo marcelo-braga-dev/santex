@@ -69,18 +69,57 @@
     const alvo = $("cfg-sis-backup-corpo");
     if (!alvo) return;
     const b = r.backup || {};
-    const estado = b.erro ? selo("Falhou", "erro") : b.ultimo_backup ? selo("Em dia", "ok") : selo("Ainda não feito", "aviso");
+    if (alvo.contains(document.activeElement) && document.activeElement.id === "sis-bk-pasta") return; // digitando a pasta
+    const estado = b.integridade_falhou ? selo("Integridade falhou", "erro") : b.erro ? selo("Falhou", "erro")
+      : b.atrasado ? selo("Atrasado", "aviso") : b.ultimo_backup ? selo("Em dia", "ok") : selo("Ainda não feito", "aviso");
     let html = `<div class="sis-topo">${estado}<span class="sis-grande">${b.ultimo_backup ? quando(b.ultimo_backup) : "—"}</span></div>`;
-    if (b.erro) html += `<div class="sis-erro">${esc(b.erro)}</div>`;
+    if (b.integridade_falhou) html += `<div class="sis-erro"><b>O banco não passou na verificação de integridade.</b> Os backups anteriores foram mantidos — não apague nem substitua nada e chame o suporte.<br>${esc(b.integridade)}</div>`;
+    else if (b.erro) html += `<div class="sis-erro">${esc(b.erro)}${b.falhas_seguidas > 1 ? ` · ${numero(b.falhas_seguidas)} tentativas seguidas` : ""}</div>`;
+    const local = !!r.computador && r.app && r.app.modo !== "nuvem"; // ações só no próprio computador da fábrica
     html += `<div class="cfg-lista">` +
+      linha("Integridade", b.integridade === "ok" ? `conferida${b.integridade_em ? " em " + quando(b.integridade_em) : ""}` : b.integridade_falhou ? "falhou" : "—") +
       linha("Cópias guardadas", `${numero(b.quantidade)}${b.quantidade ? ` · ${bytes(b.bytes)}` : ""}`) +
       linha("Guarda", `${b.diarios || 14} diárias + ${b.mensais || 12} mensais`) +
       (b.maisAntigo ? linha("Mais antiga", esc(b.maisAntigo)) : "") +
       (r.computador ? linha("Pasta", `<span class="sis-pasta" title="${esc(r.computador.pastaBackup)}">${esc(r.computador.pastaBackup)}</span>`) : "") +
       (b.pasta_extra ? linha("Cópia extra", `<span class="sis-pasta" title="${esc(b.pasta_extra)}">${esc(b.pasta_extra)}</span>${b.erro_extra ? " · falhou" : ""}`) : "") +
-      `</div><div class="cfg-nota">O backup roda sozinho uma vez por dia; a cópia passa por uma verificação de integridade antes de substituir as antigas.</div>`;
+      `</div>`;
+    if (local) {
+      const semExtra = !b.pasta_extra;
+      html += (semExtra ? `<div class="sis-aviso-extra">Recomendado: uma <b>cópia extra</b> fora deste disco (outro HD, pen drive fixo, OneDrive ou pasta da rede) — protege se o computador estragar ou for perdido.</div>` : "") +
+        `<label class="config-field sis-bk-campo">Pasta da cópia extra<input class="input" id="sis-bk-pasta" type="text" placeholder="ex.: D:\\Backup Painel" value="${esc(b.pasta_extra || "")}"></label>` +
+        `<div class="sis-bk-botoes"><button class="btn" type="button" data-sis-bk="pasta">Salvar pasta</button>` +
+        `<button class="btn primary" type="button" data-sis-bk="agora">Fazer backup agora</button></div>` +
+        `<div class="cfg-nota" id="sis-bk-msg"></div>`;
+    }
+    html += `<div class="cfg-nota">O backup roda sozinho uma vez por dia (e confere de hora em hora); cada cópia passa pela verificação de integridade antes de substituir as antigas, que nunca são apagadas se ela falhar.</div>`;
     alvo.innerHTML = html;
   }
+
+  async function acaoBackup(acao) {
+    const msg = $("sis-bk-msg");
+    const corpo = acao === "agora" ? { acao: "agora" } : { acao: "pasta_extra", pasta: ($("sis-bk-pasta") || {}).value || "" };
+    const botoes = document.querySelectorAll("[data-sis-bk]");
+    botoes.forEach((b) => { b.disabled = true; });
+    if (msg) msg.textContent = acao === "agora" ? "Fazendo o backup…" : "Conferindo a pasta…";
+    let texto = "", ok = false;
+    try {
+      const res = await fetch(N.CONTROLE_URL + "/backup", {
+        method: "POST", headers: N.cabecalhosControle({ "Content-Type": "application/json" }), body: JSON.stringify(corpo),
+      });
+      const d = await res.json().catch(() => ({}));
+      ok = res.ok && d.ok;
+      texto = ok ? (acao === "agora" ? "Backup feito e conferido." : (corpo.pasta ? "Pasta salva — a cópia extra já foi feita lá." : "Cópia extra desligada."))
+        : (d.erro || d.mensagem || (res.status === 403 ? "Só no painel aberto neste computador (endereço localhost)." : `Erro ${res.status}.`));
+    } catch (e) { texto = "Sem resposta do servidor."; }
+    await atualizar();
+    const m = $("sis-bk-msg");
+    if (m) { m.textContent = texto; m.style.color = ok ? "var(--good)" : "var(--critical)"; }
+  }
+  document.addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-sis-bk]");
+    if (b && !b.disabled) acaoBackup(b.dataset.sisBk);
+  });
 
   function renderSinc(r) {
     const alvo = $("cfg-sis-sinc-corpo");
