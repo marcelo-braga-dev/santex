@@ -14,9 +14,9 @@ o desenvolvimento no notebook (Windows).
 
 | Parte | Onde | O que faz |
 |---|---|---|
-| Firmware 3.2.1 (ESP32) — **Coletor Central** | `firmware/controle_producao_horimetro/` | Lê 4 relés, guarda ciclos na flash, responde ao notebook na rede local e envia para a VPS por HTTPS |
-| Firmware 4.0 (ESP32) — **Coletor Individual** (2.0, alfa; entrada no GPIO 4) | `firmware/coletor_individual/` + `ferramentas/provisionar_coletor.py` | Um ESP32 por máquina: lê 1 relé e envia ao servidor local por push assinado (`/api/v2/coletor`); depois de gravar o firmware, preparado e adotado pelo painel (Máquinas → Coletores → "+ Novo coletor (USB)") e atualizado pelo Wi-Fi |
-| App da fábrica (Windows) — produção 1.7.5; `main` = 2.0.0-alfa.9 | `app/` + `ferramentas/` + `painel/` | Servidor + painel web (abas Visão geral, Desempenho e Relatórios — Excel/PDF); lê o ESP32; banco SQLite; backup diário; **mestre** (edita sem senha); sincroniza configuração (duas mãos, 15 s) e histórico com a VPS |
+| Firmware 3.2.2 (ESP32) — **Coletor Coletivo** | `firmware/coletor_coletivo/` | Lê 4 relés, guarda ciclos na flash, responde ao notebook na rede local e envia para a VPS por HTTPS |
+| Firmware 4.0 (ESP32) — **Coletor Individual** (2.0, alfa; entrada no GPIO 4) | `firmware/coletor_individual/` + `ferramentas/provisionar_coletor.py` | Um ESP32 por máquina: lê 1 relé e envia ao servidor local por push assinado (`/api/v2/coletor`); o firmware vai dentro do `.exe` (`ferramentas/compilar_firmware.py` → `build/`, fora do git) e o painel grava a placa pela USB, prepara e adota (Máquinas → Coletores → "+ Novo coletor (USB)"; `docs/coletores-dia-a-dia.md`); atualizado pelo Wi-Fi em ondas |
+| App da fábrica (Windows) — produção 1.7.5; `main` = 2.0.0-alfa.13 | `app/` + `ferramentas/` + `painel/` | Servidor + painel web (abas Visão geral, Desempenho e Relatórios — Excel/PDF); lê o ESP32; banco SQLite; backup diário; **mestre** (edita sem senha); sincroniza configuração (duas mãos, 15 s) e histórico com a VPS |
 | Servidor da VPS | o mesmo código, `PAINEL_MODO=nuvem`; instalação em `vps/` | Recebe do ESP32 e do notebook; painel com senha de visualização ou de edição; auditoria |
 | Programa remoto | `remoto/painel_remoto.py` + `remoto/icone.ico` | "Painel de Produção.exe": janela que só abre a VPS (sem chave); cópia publicada em `vps/app-remoto/` e baixada pelo painel da VPS |
 | Geradores | `gerar/` → saída em `distribuir/` (fora do git) | `gerar.bat`: `.exe` da fábrica, `.exe` remoto, pacote da VPS |
@@ -69,10 +69,11 @@ Ao fim de cada sessão, atualize `docs/progresso-2.0.md`.
 ## Testes e build
 
 ```
-python -m unittest discover -s testes -v      # 131 testes, pasta temporária
+python -m unittest discover -s testes -v      # 173 testes, pasta temporária
 python ferramentas/simulador_coletores.py     # 2.0: 50 coletores virtuais, banco temporário (--aparelhos, --minutos)
 python ferramentas/teste_volume.py            # 2.0: 1 ano de 50 máquinas em banco temporário (~5 min)
-python ferramentas/gerar_segredos.py          # .env -> segredos.h (Central e Individual) + app/segredos_app.json
+python ferramentas/gerar_segredos.py          # .env -> segredos.h (Coletivo e Individual) + app/segredos_app.json
+python ferramentas/compilar_firmware.py       # firmware do Coletor Individual -> firmware/coletor_individual/build/ (embutido no .exe)
 gerar\gerar.bat                               # menu: .exe da fábrica / .exe remoto / pacote VPS -> distribuir\
 python gerar/exe_fabrica.py                   # (ou cada um direto)
 python gerar/exe_remoto.py

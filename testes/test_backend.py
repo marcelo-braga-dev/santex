@@ -537,7 +537,7 @@ class TesteServidor(unittest.TestCase):
         # senha certa: envia multipart com X-Senha, espera voltar e compara a versao
         with open(os.path.join(dir_dados, "conexao.json"), "w", encoding="utf-8") as f:
             json.dump({"senha_equipamento": "senha-do-equip"}, f)
-        r = monitor_wifi.atualizar_firmware_esp(status, bin_ok, "controle_producao_horimetro.ino.bin", dir_dados, espera_s=10)
+        r = monitor_wifi.atualizar_firmware_esp(status, bin_ok, "coletor_coletivo.ino.bin", dir_dados, espera_s=10)
         self.assertTrue(r["ok"], r)
         self.assertEqual((r["antes"]["versao"], r["depois"]["versao"]), ("3.2", "3.3"))
         self.assertTrue(recebido["tipo"].startswith("multipart/form-data"))

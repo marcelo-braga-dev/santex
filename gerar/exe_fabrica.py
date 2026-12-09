@@ -48,6 +48,30 @@ DISPOSITIVOS_SRC = os.path.join(RAIZ_PROJETO, "ferramentas", "dispositivos.py") 
 RECEPTOR_SRC = os.path.join(RAIZ_PROJETO, "ferramentas", "receptor_push.py")  # 2.0: /api/v2/coletor
 PROVISIONAR_SRC = os.path.join(RAIZ_PROJETO, "ferramentas", "provisionar_coletor.py")  # 2.0: coletor pela USB e firmware pelo Wi-Fi
 WIFI_WINDOWS_SRC = os.path.join(RAIZ_PROJETO, "ferramentas", "wifi_windows.py")  # 2.0: cadastro do coletor pelo Wi-Fi
+CAMPANHA_SRC = os.path.join(RAIZ_PROJETO, "ferramentas", "campanha_ota.py")  # 2.0.0-alfa.10: atualizacao em ondas
+FIRMWARE_COLETOR_SRC = os.path.join(RAIZ_PROJETO, "ferramentas", "firmware_coletor.py")  # 2.0.0-alfa.13: firmware embutido
+
+# 2.0.0-alfa.13: o firmware do Coletor Individual vai DENTRO do .exe - ao abrir,
+# o app instala sozinho a versao nova (ninguem precisa enviar o .bin) e o
+# painel grava placas novas pela USB. Compila se o .ino mudou (arduino-cli do
+# Arduino IDE); sem arduino-cli, usa o build/ que ja existir.
+import sys  # noqa: E402
+
+sys.path.insert(0, os.path.join(RAIZ_PROJETO, "ferramentas"))
+import compilar_firmware  # noqa: E402
+import firmware_coletor  # noqa: E402
+
+if compilar_firmware.achar_arduino_cli():
+    compilar_firmware.compilar()
+_FW = firmware_coletor.ler_pasta(compilar_firmware.BUILD)
+if not _FW or not _FW["usb"]:
+    raise SystemExit("ERRO: falta o firmware do Coletor Individual compilado (firmware/coletor_individual/build/): "
+                     "instale o Arduino IDE (núcleo esp32) e rode python ferramentas/compilar_firmware.py")
+if _FW["versao"] != compilar_firmware.versao_do_ino():
+    raise SystemExit(f"ERRO: o firmware compilado ({_FW['versao']}) não é o do .ino ({compilar_firmware.versao_do_ino()}): "
+                     "rode python ferramentas/compilar_firmware.py")
+print(f"Firmware do Coletor Individual embutido: {_FW['versao']}")
+ARQUIVOS_FIRMWARE = [caminho for _endereco, caminho in firmware_coletor.arquivos_usb(compilar_firmware.BUILD)]
 # Chave das acoes no ESP32 (gerada por ferramentas/gerar_segredos.py a partir
 # do .env) - o firmware gravado precisa ter a mesma.
 SEGREDOS_APP = os.path.join(DIR_BASE, "segredos_app.json")
@@ -93,6 +117,14 @@ ARGS = [
     f"--add-data={RECEPTOR_SRC}{SEP}ferramentas",
     f"--add-data={PROVISIONAR_SRC}{SEP}ferramentas",
     f"--add-data={WIFI_WINDOWS_SRC}{SEP}ferramentas",
+    f"--add-data={CAMPANHA_SRC}{SEP}ferramentas",
+    f"--add-data={FIRMWARE_COLETOR_SRC}{SEP}ferramentas",
+    *[f"--add-data={arq}{SEP}firmware_coletor" for arq in ARQUIVOS_FIRMWARE],
+    # 2.0.0-alfa.13: gravador de firmware pela USB (provisionar_coletor.py, carregado como arquivo solto)
+    "--hidden-import=esptool",
+    "--collect-submodules=esptool",
+    "--collect-data=esptool",
+    "--hidden-import=contextlib",
     f"--add-data={SEGREDOS_APP}{SEP}app",
     f"--add-data={BUILD_INFO}{SEP}app",
     "--hidden-import=serial.tools.list_ports",

@@ -386,11 +386,11 @@ class TesteRotasSetores(unittest.TestCase):
         self.assertIn("2", outro.obter_maquinas("malharia"))
         nuvem.gravar_item(outro, "enfestadeiras", "malharia/maquina:2", item)
         self.assertNotIn("2", outro.obter_maquinas("malharia"))
-        # recusas: maquina que nao esta no setor, Coletor Central, Coletor Individual em uso
+        # recusas: maquina que nao esta no setor, Coletor Coletivo, Coletor Individual em uso
         self.assertEqual(self.pedir("/config", {"setor": "malharia", "removerMaquinas": [2]})[0], 400)
         st, r = self.pedir("/config", {"setor": "enfestadeiras", "removerMaquinas": [1]})
         self.assertEqual(st, 400)
-        self.assertIn("Coletor Central", r["erro"])
+        self.assertIn("Coletor Coletivo", r["erro"])
         dispositivos.registrar_contato(b, "esp-0000000000A1", "unitario")
         dispositivos.adotar(b, "esp-0000000000A1", "malharia", 1)
         st, r = self.pedir("/config", {"setor": "malharia", "removerMaquinas": [1]})

@@ -1,6 +1,6 @@
 # Firmware (ESP32)
 
-Arquivo: `firmware/controle_producao_horimetro/controle_producao_horimetro.ino`
+Arquivo: `firmware/coletor_coletivo/coletor_coletivo.ino`
 
 ## Visão geral
 
@@ -255,11 +255,11 @@ O `GET /info` ganhou campos de diagnóstico (`versao`, `rtc_responde`, `i2c`, `i
 não conhece, então o app antigo continua funcionando com o firmware novo.
 
 Gravação: Arduino IDE, placa **ESP32 Dev Module**, esquema de partição padrão (o firmware usa
-~84% da área de programa). A versão anterior fica em `firmware/_backup/controle_producao_horimetro_v1.ino`.
+~84% da área de programa). A versão anterior fica em `firmware/_backup/coletor_coletivo_v1.ino`.
 
 ## Firmware 4.0 — Coletor Individual (versão 2.0 do sistema — alfa)
 
-**Nomes**: *Coletor Central* = um ESP32 com várias máquinas ligadas por fio
+**Nomes**: *Coletor Coletivo* = um ESP32 com várias máquinas ligadas por fio
 (firmware 3.2, Enfestadeiras); *Coletor Individual* = um ESP32 em cada
 máquina (firmware 4.0).
 
@@ -333,7 +333,7 @@ ainda é gravado pela USB):
 
 1. Arduino IDE → **Sketch → Exportar binário compilado**. Na pasta
    `build/esp32.esp32.esp32/` do sketch sai o
-   `controle_producao_horimetro.ino.bin` (use esse, **não** o `.merged.bin`).
+   `coletor_coletivo.ino.bin` (use esse, **não** o `.merged.bin`).
 2. **Mais simples (app 1.7.4+)**: no painel do computador da fábrica, aba
    **Diagnóstico do controlador → Atualizar firmware**, escolha o `.bin` e
    clique em **Enviar e atualizar** — o app usa a senha do equipamento
@@ -545,7 +545,7 @@ para nunca serem confundidos com produção real.
 Nomes de rede e senhas (`EMPRESA_SSID_PADRAO`, `EMPRESA_SENHA_PADRAO`,
 `AP_SSID`, `AP_SENHA`, `API_CHAVE`, `NUVEM_URL`, `NUVEM_CHAVE`) ficam no arquivo **`.env`** da raiz do projeto, que
 **não vai para o git** (`.gitignore`). O Arduino IDE não lê o `.env`; o
-script abaixo gera `firmware/controle_producao_horimetro/segredos.h` (também
+script abaixo gera `firmware/coletor_coletivo/segredos.h` (também
 fora do git) a partir dele:
 
 ```

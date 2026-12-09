@@ -312,9 +312,9 @@ class TesteRedeDoEnv(unittest.TestCase):
         try:
             monitor_wifi.ARQUIVO_CHAVE_APP = arq
             with open(arq, "w", encoding="utf-8") as f:
-                json.dump({"rede": {"painel_nome_rede": "producao", "esp32_nome_rede": "central",
+                json.dump({"rede": {"painel_nome_rede": "producao", "esp32_nome_rede": "coletivo",
                                     "esp32_ap_ip": "10.9.8.1"}}, f)
-            self.assertEqual(monitor_wifi.enderecos_padrao(), ("10.9.8.1", "central.local"))
+            self.assertEqual(monitor_wifi.enderecos_padrao(), ("10.9.8.1", "coletivo.local"))
             self.assertEqual(monitor_wifi.prefixo_rede_propria(), "10.9.8.")
             self.assertEqual(monitor_wifi.rede_app()["painel_nome_rede"], "producao")
             os.remove(arq)  # sem o arquivo (VPS, testes): o padrao

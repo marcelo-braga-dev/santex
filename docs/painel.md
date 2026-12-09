@@ -561,17 +561,17 @@ neste aparelho, ou o primeiro ativo do cadastro. Trocar de setor:
 
 ### Cadastro (⚙ Configurações → Máquinas → Setores e máquinas)
 
-Aba **Máquinas** (2.0.0-alfa.3): tudo o que é de máquina num lugar só — Setores e máquinas, Coletores e Coletor Central (ESP32). O cartão "Máquinas e meta" da aba Produção saiu:
+Aba **Máquinas** (2.0.0-alfa.3): tudo o que é de máquina num lugar só — Setores e máquinas, Coletores e Coletor Coletivo (ESP32). O cartão "Máquinas e meta" da aba Produção saiu:
 máquinas e meta ficam aqui, por setor.
 
 - **Criar**: nome, tipo de coleta (*Coletor Individual* — um ESP32 por
-  máquina — ou *Coletor Central* — várias máquinas num ESP32) e, se quiser,
+  máquina — ou *Coletor Coletivo* — várias máquinas num ESP32) e, se quiser,
   quantas máquinas já cadastrar. O
   identificador interno (slug, ex. `costura`) sai do nome e **nunca muda**,
   porque é gravado em cada ciclo; renomear muda só o nome exibido.
 - **↑ / ↓** mudam a ordem.
 - **Clicar no setor** (ou em "Máquinas") abre as máquinas dele logo abaixo:
-  nome, produção (m/h), o coletor ligado a cada uma (Coletor Central: a
+  nome, produção (m/h), o coletor ligado a cada uma (Coletor Coletivo: a
   entrada; Coletor Individual: o aparelho adotado, com aviso de "sem sinal")
   e a **meta de rendimento** do setor. **Salvar máquinas** grava só o que
   mudou. Enquanto houver algo digitado e não salvo, as atualizações
@@ -581,7 +581,7 @@ máquinas e meta ficam aqui, por setor.
 - **Remover** tira a máquina do setor **sem apagar nada**: ela sai da tela e
   dos relatórios, o histórico fica guardado e adicionar de novo o mesmo
   número traz tudo de volta (coluna `maquinas.ativa`). Não vale no Coletor
-  Central (as entradas são fixas no aparelho) nem em máquina com Coletor
+  Coletivo (as entradas são fixas no aparelho) nem em máquina com Coletor
   Individual em uso (libere o aparelho antes). O painel só mostra
   "removida" quando o servidor confirma (servidor anterior à alfa.3 não
   remove).

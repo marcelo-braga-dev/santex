@@ -712,26 +712,30 @@ class BancoDados:
         (ativa = 0) so com incluir_removidas - ai com "ativa": False."""
         with self._lock:
             linhas = self._conn.execute(
-                "SELECT maquina, nome, metros_por_min, ativa FROM maquinas WHERE setor = ?"
+                "SELECT maquina, nome, metros_por_min, ativa, grupo FROM maquinas WHERE setor = ?"
                 + ("" if incluir_removidas else " AND ativa = 1"),
                 (setor,),
             ).fetchall()
         saida = {}
         for l in linhas:
             item = {"nome": l["nome"], "metrosPorMin": l["metros_por_min"]}
+            if l["grupo"]:
+                item["grupo"] = l["grupo"]  # 2.0.0-alfa.11: linha / celula
             if not l["ativa"]:
                 item["ativa"] = False
             saida[str(l["maquina"])] = item
         return saida
 
-    def salvar_maquina(self, setor, maquina, nome, metros_por_min, ativa=True):
-        """Cria ou atualiza (e reativa uma maquina removida)."""
+    def salvar_maquina(self, setor, maquina, nome, metros_por_min, ativa=True, grupo=None):
+        """Cria ou atualiza (e reativa uma maquina removida). grupo (linha /
+        celula, 2.0.0-alfa.11): None = mantem o que ja estava; "" = sem grupo."""
         with self._lock, self._conn:
             self._conn.execute(
-                "INSERT INTO maquinas (setor, maquina, nome, metros_por_min, ativa) VALUES (?, ?, ?, ?, ?) "
+                "INSERT INTO maquinas (setor, maquina, nome, metros_por_min, ativa, grupo) VALUES (?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(setor, maquina) DO UPDATE SET "
-                "nome = excluded.nome, metros_por_min = excluded.metros_por_min, ativa = excluded.ativa",
-                (setor, maquina, nome, metros_por_min, 1 if ativa else 0),
+                "nome = excluded.nome, metros_por_min = excluded.metros_por_min, ativa = excluded.ativa, "
+                "grupo = COALESCE(excluded.grupo, maquinas.grupo)",
+                (setor, maquina, nome, metros_por_min, 1 if ativa else 0, grupo),
             )
 
     def remover_maquina(self, setor, maquina):
@@ -1255,6 +1259,9 @@ class BancoDados:
             colunas_maquinas = {l["name"] for l in self._conn.execute("PRAGMA table_info(maquinas)")}
             if "ativa" not in colunas_maquinas:
                 self._conn.execute("ALTER TABLE maquinas ADD COLUMN ativa INTEGER NOT NULL DEFAULT 1")
+            # 2.0.0-alfa.11: linha / celula da maquina (agrupa a Visao geral)
+            if "grupo" not in colunas_maquinas:
+                self._conn.execute("ALTER TABLE maquinas ADD COLUMN grupo TEXT")
             # 2.0.0-alfa.8: deslocamento dos ids de um Coletor Individual que
             # recomecou a numeracao (ver base_origem)
             colunas_disp = {l["name"] for l in self._conn.execute("PRAGMA table_info(dispositivos)")}

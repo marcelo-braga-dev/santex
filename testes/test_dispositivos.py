@@ -200,6 +200,9 @@ class TesteAdocao(unittest.TestCase):
 
 
 class TesteAlertas(unittest.TestCase):
+    def setUp(self):
+        dispositivos.esquecer_rssi()
+
     def test_alertas_de_comunicacao(self):
         from datetime import datetime, timedelta
         b = banco_com_setor()
@@ -212,12 +215,33 @@ class TesteAlertas(unittest.TestCase):
         tipos = lambda lista: sorted(a["tipo"] for a in lista)  # noqa: E731
         agora = datetime.now()
         self.assertEqual(tipos(dispositivos.alertas(b, agora)), ["flash", "novo", "relogio", "sinal_fraco"])
-        # 2 min depois sem contato de ninguem: o AP1 (2 aparelhos) vira UM alerta de repetidor; C fica "sem sinal"
+        # 2 min depois sem contato de NINGUEM (2 APs): e a rede, um alerta so (2.0.0-alfa.12)
         depois = agora + timedelta(minutes=2)
         lista = dispositivos.alertas(b, depois)
-        self.assertEqual(tipos(lista), ["flash", "novo", "relogio", "repetidor", "sem_sinal", "sinal_fraco"])
-        self.assertEqual(next(a for a in lista if a["tipo"] == "sem_sinal")["dispositivo"], C)
-        self.assertIn(ap1, next(a for a in lista if a["tipo"] == "repetidor")["texto"])
+        self.assertEqual(tipos(lista), ["flash", "novo", "rede", "relogio"])
+        # 2.0.0-alfa.13: um coletor sem bssid (Coletivo no cabo) nao vira "sem sinal" a parte
+        dispositivos.registrar_contato(b, "esp-0000000000BB", "multi")
+        coletivo = b.obter_dispositivo("esp-0000000000BB")
+        coletivo.update(situacao="ativo", setor="costura", ultimo_contato=agora.isoformat(timespec="seconds"))
+        b.salvar_dispositivo(coletivo)
+        self.assertEqual(tipos(dispositivos.alertas(b, depois)), ["flash", "novo", "rede", "relogio"])
+        # ... e, se ele continua respondendo (no cabo), a rede dos APs fora ainda e "rede fora"
+        coletivo["ultimo_contato"] = depois.isoformat(timespec="seconds")
+        b.salvar_dispositivo(coletivo)
+        self.assertIn("rede", tipos(dispositivos.alertas(b, depois)))
+        coletivo["situacao"] = "bloqueado"  # fora do resto do teste
+        b.salvar_dispositivo(coletivo)
+        # C (do AP2) volta a falar: o AP1 (2 aparelhos) vira UM alerta de repetidor, com as maquinas
+        d = b.obter_dispositivo(C)
+        d["ultimo_contato"] = depois.isoformat(timespec="seconds")
+        b.salvar_dispositivo(d)
+        lista = dispositivos.alertas(b, depois)
+        self.assertEqual(tipos(lista), ["flash", "novo", "relogio", "repetidor", "sinal_fraco"])
+        rep = next(a for a in lista if a["tipo"] == "repetidor")
+        self.assertIn(ap1, rep["texto"])
+        self.assertEqual(rep["maquinas"], [["costura", 1], ["costura", 2]])
+        d["ultimo_contato"] = agora.isoformat(timespec="seconds")  # C some de novo (sem sinal sozinho abaixo)
+        b.salvar_dispositivo(d)
         # so B volta a falar: o AP1 nao esta mais todo fora -> A aparece sozinho como sem sinal
         d = b.obter_dispositivo(B)
         d["ultimo_contato"] = depois.isoformat(timespec="seconds")
@@ -225,6 +249,26 @@ class TesteAlertas(unittest.TestCase):
         lista = dispositivos.alertas(b, depois)
         self.assertEqual(sorted(a["dispositivo"] for a in lista if a["tipo"] == "sem_sinal"), [A, C])
         self.assertNotIn("repetidor", tipos(lista))
+
+    def test_media_do_sinal_em_10_min(self):
+        dispositivos.anotar_rssi(A, -60, agora_s=1000)
+        dispositivos.anotar_rssi(A, -80, agora_s=1300)
+        dispositivos.anotar_rssi(A, -90, agora_s=1500)
+        self.assertEqual(dispositivos.rssi_medio(A, agora_s=1500), (-77, 3))
+        self.assertEqual(dispositivos.rssi_medio(A, agora_s=1700), (-85, 2))  # a de 1000 s saiu da janela
+        dispositivos.anotar_rssi(A, 5, agora_s=1700)  # invalido: ignorado
+        self.assertEqual(dispositivos.rssi_medio(A, agora_s=2500), (None, 0))
+
+    def test_sinal_fraco_pela_media(self):
+        b = banco_com_setor()
+        # ultimo valor bom, mas a media de 10 min e ruim: avisa
+        for rssi in (-85, -84, -86, -60):
+            dispositivos.registrar_contato(b, A, "unitario", saude={"rssi": rssi})
+        dispositivos.adotar(b, A, "costura", 1)
+        fraco = [a for a in dispositivos.alertas(b) if a["tipo"] == "sinal_fraco"]
+        self.assertEqual(len(fraco), 1)
+        self.assertIn("média de 10 min", fraco[0]["texto"])
+        self.assertEqual(dispositivos.lista_para_painel(b)[0]["rssiMedio"], -79)
 
 
 class TesteRotasDispositivos(unittest.TestCase):

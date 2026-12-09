@@ -42,23 +42,29 @@ class TesteColetorPeloPainel(unittest.TestCase):
         if not servidor.banco.obter_setor("tecelagem-usb"):
             setores.criar(servidor.banco, {"nome": "Tecelagem USB", "tipoColeta": "unitario"})
         # placa simulada na "COM99"
-        cls.antigos = (pc.listar_portas, pc.preparar_pela_usb, pc.ler_aparelho)
+        cls.antigos = (pc.listar_portas, pc.preparar_pela_usb, pc.reconhecer_placa)
         cls.chamadas = []
+        cls.placa = {"tipo": "individual"}  # o que a "placa" na COM99 responde (2.0.0-alfa.13)
 
-        def preparar(porta, mestra, ssid, senha, srv, ap_senha="", registro=None):
-            cls.chamadas.append({"porta": porta, "mestra": mestra, "ssid": ssid, "senha": senha, "servidor": srv})
+        def preparar(porta, mestra, ssid, senha, srv, ap_senha="", registro=None, gravar=None, apagar=False):
+            cls.chamadas.append({"porta": porta, "mestra": mestra, "ssid": ssid, "senha": senha, "servidor": srv,
+                                 "gravar": gravar, "apagar": apagar})
             if ssid == "erro":
                 raise pc.ErroProvisionamento("o aparelho recusou CHAVE")
             return {"dispositivo": "esp-0000000000C1", "etiqueta": "CI-0000C1", "firmware": "4.0.0-alfa.3",
                     "provisionado": True, "ssid": ssid, "servidor": srv, "saude": {"rssi": 0}}
         pc.listar_portas = lambda: [{"porta": "COM99", "descricao": "USB-Enhanced-SERIAL CH9102", "chip": "WCH", "provavelEsp": True}]
         pc.preparar_pela_usb = preparar
-        pc.ler_aparelho = lambda porta: {"dispositivo": "esp-0000000000C1", "etiqueta": "CI-0000C1", "firmware": "4.0.0-alfa.3",
-                                         "provisionado": False, "saude": {}}
+        def reconhecer(porta):
+            if cls.placa["tipo"] != "individual":
+                return dict(cls.placa)
+            return {"tipo": "individual", "status": {"dispositivo": "esp-0000000000C1", "etiqueta": "CI-0000C1",
+                                                     "firmware": "4.0.0-alfa.3", "provisionado": False, "saude": {}}}
+        pc.reconhecer_placa = reconhecer
 
     @classmethod
     def tearDownClass(cls):
-        pc.listar_portas, pc.preparar_pela_usb, pc.ler_aparelho = cls.antigos
+        pc.listar_portas, pc.preparar_pela_usb, pc.reconhecer_placa = cls.antigos
         cls.srv.shutdown()
         cls.srv.server_close()
         os.environ.pop("COLETOR_CHAVE_MESTRA", None)
@@ -82,7 +88,7 @@ class TesteColetorPeloPainel(unittest.TestCase):
         porta = self.srv.server_address[1]  # a porta em que este servidor atende (nunca a 80 de producao)
         self.assertTrue(all(s.endswith(f":{porta}") for s in r["servidores"]), r["servidores"])
         st, r = self.pedir("/coletores/usb", {"acao": "ler", "porta": "COM99"})
-        self.assertEqual((st, r["aparelho"]["etiqueta"]), (200, "CI-0000C1"))
+        self.assertEqual((st, r["tipo"], r["aparelho"]["etiqueta"]), (200, "individual", "CI-0000C1"))
         self.assertEqual(self.pedir("/coletores/usb", {"acao": "ler", "porta": "COM1"})[0], 400)  # porta que nao existe
         st, r = self.pedir("/coletores/usb", {"acao": "preparar", "porta": "COM99", "ssid": "COLETORES", "senha": "senha-da-rede",
                                               "lembrar": True, "servidor": "http://10.20.0.1", "setor": "tecelagem-usb",
@@ -102,7 +108,7 @@ class TesteColetorPeloPainel(unittest.TestCase):
         st, r = self.pedir("/coletores/usb", {"acao": "preparar", "porta": "COM99", "ssid": "erro", "servidor": "http://10.20.0.1"})
         self.assertEqual(st, 400)
         self.assertIn("recusou", r["erro"])
-        # leitura do Coletor Central pelo cabo ligada: nenhuma porta e aberta
+        # leitura do Coletor Coletivo pelo cabo ligada: nenhuma porta e aberta
         antigo = servidor._leitura_pelo_cabo
         servidor._leitura_pelo_cabo = lambda: True
         try:
@@ -146,9 +152,54 @@ class TesteColetorPeloPainel(unittest.TestCase):
         nomes = {d["dispositivo"] for d in r["dispositivos"] if d["comandoPendente"] == "ota"}
         self.assertIn(disp, nomes)
         self.assertNotIn("esp-0000000000F2", nomes)
-        # o Coletor Central nao atualiza por aqui
+        # o Coletor Coletivo nao atualiza por aqui
         dispositivos.registrar_multi(b, "403FA83CFC3F-01FCB9D1", "enfestadeiras")
         self.assertEqual(self.pedir("/dispositivos", {"acao": "atualizar", "dispositivo": "403FA83CFC3F-01FCB9D1"})[0], 400)
+
+
+    def test_gravar_firmware_e_substituir_pela_usb(self):
+        """2.0.0-alfa.13: placa nova (sem firmware) gravada pela USB com o
+        firmware guardado; maquina ocupada = substituicao; Coletor Coletivo
+        nunca e gravado."""
+        b = servidor.banco
+        pasta = servidor._pasta_firmware()
+        self.assertEqual(self.pedir("/coletores/firmware", bruto=firmware_falso("4.0.0-alfa.9"))[0], 200)
+        for nome in ("bootloader.bin", "partitions.bin", "boot_app0.bin"):
+            os.remove(os.path.join(pasta, nome)) if os.path.exists(os.path.join(pasta, nome)) else None
+        self.placa["tipo"] = "desconhecida"
+        try:
+            st, r = self.pedir("/coletores/usb", {"acao": "ler", "porta": "COM99"})
+            self.assertEqual((st, r["tipo"], r["aparelho"], r["firmware"]["usb"]), (200, "desconhecida", None, False))
+            # sem os auxiliares (so o .bin enviado pelo painel): nao grava
+            corpo = {"acao": "preparar", "porta": "COM99", "ssid": "COLETORES", "senha": "senha-da-rede",
+                     "servidor": "http://10.20.0.1", "gravar": True, "apagar": True}
+            st, r = self.pedir("/coletores/usb", corpo)
+            self.assertEqual(st, 400)
+            self.assertIn("firmware completo", r["erro"])
+            for nome in ("bootloader.bin", "partitions.bin", "boot_app0.bin"):
+                with open(os.path.join(pasta, nome), "wb") as arq:
+                    arq.write(b"" * 64)
+            self.assertTrue(self.pedir("/coletores/usb")[1]["firmware"]["usb"])
+            # maquina 7 ocupada por outro coletor: substitui (o antigo vira reserva)
+            antigo = "esp-0000000000D7"
+            dispositivos.registrar_contato(b, antigo, "unitario", "4.0.0-alfa.9")
+            dispositivos.adotar(b, antigo, "tecelagem-usb", 7)
+            st, r = self.pedir("/coletores/usb", {**corpo, "setor": "tecelagem-usb", "maquina": 7, "substituir": True})
+            self.assertEqual(st, 200, r)
+            gravar = self.chamadas[-1]["gravar"]
+            self.assertEqual([e for e, _ in gravar], ["0x1000", "0x8000", "0xe000", "0x10000"])
+            self.assertTrue(self.chamadas[-1]["apagar"])
+            self.assertEqual((r["dispositivo"]["setor"], r["dispositivo"]["maquina"]), ("tecelagem-usb", 7))
+            self.assertEqual(b.obter_dispositivo(antigo)["situacao"], "reserva")
+            # Coletor Coletivo na USB: recusa apagar
+            self.placa["tipo"] = "coletivo"
+            st, r = self.pedir("/coletores/usb", corpo)
+            self.assertEqual(st, 409)
+            self.assertIn("Coletor Coletivo", r["erro"])
+        finally:
+            self.placa["tipo"] = "individual"
+            if (b.obter_dispositivo("esp-0000000000C1") or {}).get("situacao") == "ativo":
+                dispositivos.liberar(b, "esp-0000000000C1")  # os outros testes adotam a mesma placa simulada
 
 
 if __name__ == "__main__":

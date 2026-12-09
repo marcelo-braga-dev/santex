@@ -1,4 +1,6 @@
 // Controle de producao - horimetro de ATE 4 MAQUINAS no mesmo ESP32.
+// "Coletor Coletivo" (ate a 3.2.1: "Coletor Central"; pasta e sketch eram
+// controle_producao_horimetro). 3.2.2: so o nome do .bin na pagina /atualizar.
 // Placa: ESP32 DevKit V1 / NodeMCU-32S (modulo WROOM-32), alimentado por
 // fonte (5V no pino VIN ou USB). SEM display/LCD/botoes - so os 4 contatos
 // secos, o RTC, o Wi-Fi e a Serial.
@@ -322,7 +324,7 @@ uint32_t contagemBoots = 0;
 //  - reinicio seguro se a memoria livre ficar perigosamente baixa
 //  - registro dos ultimos eventos na flash (sobrevive a reinicios)
 // ---------------------------------------------------------------------
-const char *FIRMWARE_VERSAO = "3.2.1";
+const char *FIRMWARE_VERSAO = "3.2.2";
 const unsigned long INTERVALO_REDETECTAR_RTC_MS = 30000UL;   // testa o RTC a cada 30 s
 const uint8_t FALHAS_PARA_RTC_AUSENTE = 3;                   // 3 falhas seguidas = RTC sumiu
 const unsigned long SEM_PC_PARA_RECONECTAR_MS = 15UL * 60UL * 1000UL; // 15 min sem o PC alcancar
@@ -2170,7 +2172,7 @@ void responderSalvarConfig() {
 // padrao, com 2 slots OTA): os ciclos (LittleFS) e a configuracao (NVS) nao
 // sao tocados, e se a transmissao cair o firmware atual continua.
 // Arquivo: Arduino IDE -> Sketch -> Exportar binario compilado
-// (controle_producao_horimetro.ino.bin, NAO o .merged.bin).
+// (coletor_coletivo.ino.bin, NAO o .merged.bin).
 // ---------------------------------------------------------------------
 bool otaAutorizado = false;
 String otaErro;
@@ -2185,7 +2187,7 @@ button{margin-top:16px;padding:11px 18px;border:0;border-radius:6px;background:#
 button:disabled{background:#93a3b8}progress{width:100%;height:18px;margin-top:14px}small{color:#6b7280}#msg{margin-top:12px;font-weight:600}</style></head><body>
 <h1>Atualizar firmware</h1>
 <section><p>Firmware atual: <b>%VERSAO%</b> <small>(compilado em %COMPILADO%)</small></p>
-<p><small>Use o arquivo <b>controle_producao_horimetro.ino.bin</b> (Arduino IDE &rarr; Sketch &rarr; Exportar binário compilado), não o <i>.merged.bin</i>.
+<p><small>Use o arquivo <b>coletor_coletivo.ino.bin</b> (Arduino IDE &rarr; Sketch &rarr; Exportar binário compilado), não o <i>.merged.bin</i>.
 Os ciclos guardados e a configuração do Wi-Fi são mantidos. Prefira atualizar com as máquinas paradas: durante o envio (cerca de 30 s) a leitura dos contatos pausa.</small></p>
 <label>Arquivo .bin</label><input type="file" id="arq" accept=".bin">
 <label>Senha do equipamento</label><input type="password" id="senha" autocomplete="off">

@@ -26,6 +26,7 @@ maquina por aparelho).
 import re
 import threading
 import time
+from collections import deque
 from datetime import datetime
 
 PERFIS = ("multi", "unitario")
@@ -89,6 +90,40 @@ def sem_sinal(d, agora=None):
     return ((agora or datetime.now()) - visto).total_seconds() > SEM_SINAL_S
 
 
+# -- 2.0.0-alfa.12: sinal Wi-Fi dos ultimos 10 min (so na memoria) ----------
+JANELA_RSSI_S = 600
+_rssi = {}  # dispositivo -> deque[(segundos, rssi)]
+_trava_rssi = threading.Lock()
+
+
+def anotar_rssi(dispositivo, rssi, agora_s=None):
+    if not isinstance(rssi, int) or isinstance(rssi, bool) or not -120 <= rssi < 0:
+        return
+    agora_s = time.time() if agora_s is None else agora_s
+    with _trava_rssi:
+        fila = _rssi.setdefault(dispositivo, deque(maxlen=400))
+        fila.append((agora_s, rssi))
+
+
+def esquecer_rssi():
+    """Testes: comeca sem historico de sinal."""
+    with _trava_rssi:
+        _rssi.clear()
+
+
+def rssi_medio(dispositivo, agora_s=None):
+    """(media, amostras) do RSSI nos ultimos 10 min; (None, 0) sem amostras."""
+    agora_s = time.time() if agora_s is None else agora_s
+    with _trava_rssi:
+        fila = _rssi.get(dispositivo)
+        if not fila:
+            return None, 0
+        while fila and agora_s - fila[0][0] > JANELA_RSSI_S:
+            fila.popleft()
+        valores = [r for _, r in fila]
+    return (round(sum(valores) / len(valores)), len(valores)) if valores else (None, 0)
+
+
 def registrar_contato(banco, dispositivo, perfil, firmware=None, ip=None, saude=None):
     """Chamado a cada contato de um aparelho JA AUTENTICADO. Cria o registro
     "novo" se ele nao existir; atualiza ultimo contato e saude. Devolve o
@@ -110,6 +145,7 @@ def registrar_contato(banco, dispositivo, perfil, firmware=None, ip=None, saude=
         d = {"dispositivo": dispositivo, "perfil": perfil, "situacao": "novo", "apelido": "", "config_rev": 0}
     novo = "criado_em" not in d
     saude = saude if isinstance(saude, dict) else {}
+    anotar_rssi(d["dispositivo"], saude.get("rssi"))
     d.update(perfil=perfil, ultimo_contato=_agora(),
              firmware=str(firmware)[:20] if firmware else d.get("firmware"),
              ip=str(ip)[:45] if ip else d.get("ip"),
@@ -254,7 +290,7 @@ def renomear(banco, dispositivo, apelido, autor=""):
 
 # -- comandos para o Coletor Individual (firmware 4.0) ------------------------
 # Ficam so na memoria: vao na resposta do proximo envio do aparelho (a cada
-# ~10 s) e expiram se ele nao aparecer. Nao vale para o Coletor Central (3.x
+# ~10 s) e expiram se ele nao aparecer. Nao vale para o Coletor Coletivo (3.x
 # nao entende comandos).
 COMANDOS = ("identificar", "reiniciar", "ota")  # "ota" = atualizar o firmware pelo Wi-Fi
 VALIDADE_COMANDO_S = 120
@@ -315,15 +351,19 @@ def executar(banco, acao, dados, autor=""):
 def lista_para_painel(banco):
     """GET /dispositivos: cada aparelho com "semSinal" calculado agora."""
     agora = datetime.now()
-    return [{**d, "semSinal": sem_sinal(d, agora), "comandoPendente": comando_pendente(d["dispositivo"]),
-             "aguardandoAprovacao": aguardando_aprovacao(banco, d["dispositivo"])}
-            for d in banco.listar_dispositivos()]
+    saida = []
+    for d in banco.listar_dispositivos():
+        media, amostras = rssi_medio(d["dispositivo"])
+        saida.append({**d, "semSinal": sem_sinal(d, agora), "comandoPendente": comando_pendente(d["dispositivo"]),
+                      "aguardandoAprovacao": aguardando_aprovacao(banco, d["dispositivo"]),
+                      "rssiMedio": media, "rssiAmostras": amostras})
+    return saida
 
 
 # -- alertas de comunicacao (plano secao 9.4) ---------------------------------
 RSSI_FRACO = -75  # dBm
 FLASH_ALTA_PCT = 50  # a flash enchendo = o servidor nao esta recebendo
-NIVEL = {"repetidor": "critico", "sem_sinal": "atencao", "flash": "atencao", "relogio": "atencao",
+NIVEL = {"rede": "critico", "repetidor": "critico", "sem_sinal": "atencao", "flash": "atencao", "relogio": "atencao",
          "sinal_fraco": "info", "reinicios": "atencao", "novo": "info"}
 
 
@@ -332,11 +372,15 @@ def alertas(banco, agora=None):
     dos aparelhos. So os ativos contam para comunicacao (novo/reserva/
     bloqueado nao tem maquina para mostrar como "sem sinal").
 
+    - rede (2.0.0-alfa.12): 3 ou mais ativos, de 2 ou mais APs, TODOS sem
+      sinal -> o problema e a rede da fabrica (ou este computador), nao um
+      repetidor; um alerta so;
     - repetidor: todos os aparelhos ativos de um mesmo AP (bssid, 2 ou mais)
-      sem sinal ao mesmo tempo -> um alerta so, no lugar dos "sem sinal";
+      sem sinal ao mesmo tempo (e outros respondendo) -> um alerta so, no
+      lugar dos "sem sinal", com as maquinas atingidas;
     - sem_sinal: sem contato ha mais de SEM_SINAL_S;
-    - sinal_fraco: ultimo RSSI pior que RSSI_FRACO (o plano pede a media de
-      10 min - fica para quando houver historico de saude);
+    - sinal_fraco: media do RSSI nos ultimos 10 min (2.0.0-alfa.12; com
+      menos de 3 amostras, o ultimo RSSI) pior que RSSI_FRACO;
     - flash: uso da flash acima de FLASH_ALTA_PCT;
     - relogio: o aparelho disse hora_valida = false (bateria do RTC);
     - reinicios: o firmware informa "resets_1h" > 3 (campo da saude);
@@ -369,18 +413,37 @@ def alertas(banco, agora=None):
         if d.get("bssid"):
             por_ap.setdefault(d["bssid"], []).append(d)
     aps_fora = {ap for ap, ds in por_ap.items() if len(ds) >= 2 and all(sem_sinal(d, agora) for d in ds)}
-    for ap in sorted(aps_fora):
-        saida.append({"tipo": "repetidor", "nivel": NIVEL["repetidor"], "bssid": ap,
-                      "texto": f"AP {ap} sem contato: {len(por_ap[ap])} aparelhos sem sinal ao mesmo tempo"})
+    # 2.0.0-alfa.13: "rede fora" decide so com os que usam os APs (tem bssid); um
+    # coletor sem bssid (ex.: o Coletor Coletivo no cabo) nao impede o alerta
+    pela_rede = [d for ds in por_ap.values() for d in ds]
+    rede_fora = len(pela_rede) >= 3 and len(por_ap) >= 2 and all(sem_sinal(d, agora) for d in pela_rede)
+    if rede_fora:
+        fora = [d for d in ativos if sem_sinal(d, agora)]
+        saida.append({"tipo": "rede", "nivel": NIVEL["rede"], "quantos": len(fora),
+                      "setores": sorted({d["setor"] for d in fora if d["setor"]}),
+                      "texto": f"Nenhum coletor responde ({len(fora)} sem sinal): a rede Wi-Fi da fábrica, o roteador "
+                               "ou a conexão deste computador pode estar fora"})
+        aps_fora = set(por_ap)  # um alerta so: nada de repetidor nem "sem sinal" um por um
+    else:
+        for ap in sorted(aps_fora):
+            ds = sorted(por_ap[ap], key=lambda x: (x["setor"] or "", x["maquina"] or 0))
+            lugares = ", ".join(onde(d) for d in ds[:6]) + (f" e mais {len(ds) - 6}" if len(ds) > 6 else "")
+            saida.append({"tipo": "repetidor", "nivel": NIVEL["repetidor"], "bssid": ap, "quantos": len(ds),
+                          "setores": sorted({d["setor"] for d in ds if d["setor"]}),
+                          "maquinas": [[d["setor"], d["maquina"]] for d in ds if d["setor"] and d["maquina"]],
+                          "texto": f"Repetidor fora? {len(ds)} coletores do mesmo ponto de acesso ({ap}) pararam de "
+                                   f"responder juntos: {lugares}"})
     for d in ativos:
         base = {"dispositivo": d["dispositivo"], "setor": d["setor"], "maquina": d["maquina"]}
         s = d.get("saude") or {}
-        if sem_sinal(d, agora) and d.get("bssid") not in aps_fora:
+        if sem_sinal(d, agora) and not rede_fora and d.get("bssid") not in aps_fora:
             saida.append({"tipo": "sem_sinal", "nivel": NIVEL["sem_sinal"], **base,
                           "texto": f"Sem sinal: {d['apelido'] or d['dispositivo']} ({onde(d)})"})
-        if isinstance(d.get("rssi"), int) and d["rssi"] < RSSI_FRACO:
-            saida.append({"tipo": "sinal_fraco", "nivel": NIVEL["sinal_fraco"], **base,
-                          "texto": f"Sinal fraco ({d['rssi']} dBm): {onde(d)}"})
+        media, amostras = rssi_medio(d["dispositivo"])
+        rssi_ref, texto_ref = (media, "média de 10 min") if amostras >= 3 else (d.get("rssi"), "último")
+        if not sem_sinal(d, agora) and isinstance(rssi_ref, int) and rssi_ref < RSSI_FRACO:
+            saida.append({"tipo": "sinal_fraco", "nivel": NIVEL["sinal_fraco"], **base, "rssi": rssi_ref,
+                          "texto": f"Sinal fraco ({rssi_ref} dBm, {texto_ref}): {onde(d)}"})
         if isinstance(s.get("flash_uso_pct"), (int, float)) and s["flash_uso_pct"] > FLASH_ALTA_PCT:
             saida.append({"tipo": "flash", "nivel": NIVEL["flash"], **base,
                           "texto": f"Memória do coletor {s['flash_uso_pct']:g}% cheia (o servidor não está recebendo?): {onde(d)}"})

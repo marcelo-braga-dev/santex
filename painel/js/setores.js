@@ -12,19 +12,19 @@
  *   pode editar (VPS sem a senha de edicao, aparelho sem PIN) so ve a lista.
  * - 2.0.0-alfa.3: aba propria "Setores e maquinas". Clicar num setor abre as
  *   maquinas dele logo abaixo: nome, producao por hora (m/h) e o coletor
- *   ligado a cada uma (Coletor Central: a entrada; Coletor Individual: o
+ *   ligado a cada uma (Coletor Coletivo: a entrada; Coletor Individual: o
  *   aparelho adotado). Salvar grava so as maquinas que mudaram (POST /config).
  *   Tambem: a meta de rendimento do setor, "+ Maquina" e "Remover" (a
  *   maquina sai do setor, o historico fica guardado; nao vale no Coletor
- *   Central, cujas entradas sao fixas, nem com Coletor Individual em uso).
+ *   Coletivo, cujas entradas sao fixas, nem com Coletor Individual em uso).
  */
 (function () {
   "use strict";
   const N = window.PainelNucleo;
   if (!N) return; // index.html antigo
   const CHAVE_LOCAL = "painel_setor";
-  const NOME_TIPO = { multi: "Coletor Central (várias máquinas num ESP32)", unitario: "Coletor Individual (um ESP32 por máquina)" };
-  const NOME_TIPO_CURTO = { multi: "Coletor Central", unitario: "Coletor Individual" };
+  const NOME_TIPO = { multi: "Coletor Coletivo (várias máquinas num ESP32)", unitario: "Coletor Individual (um ESP32 por máquina)" };
+  const NOME_TIPO_CURTO = { multi: "Coletor Coletivo", unitario: "Coletor Individual" };
   const NOVO = "+novo"; // "setor" aberto = formulario de novo setor
   const esc = N.escaparHtml;
   let estado = null; // resposta do GET /setores
@@ -114,11 +114,11 @@
   function coletorDa(s, numero) {
     const ativos = coletores.filter((d) => d.situacao === "ativo" && d.setor === s.setor);
     const individual = ativos.find((d) => d.perfil === "unitario" && Number(d.maquina) === numero);
-    const central = ativos.find((d) => d.perfil === "multi");
-    const d = individual || central;
+    const coletivo = ativos.find((d) => d.perfil === "multi");
+    const d = individual || coletivo;
     if (!d) return { texto: "Nenhum coletor nesta máquina", curto: "sem coletor", estado: "vazio" };
     const nome = individual ? `Coletor Individual ${etiquetaColetor(d.dispositivo)}${d.apelido ? " · " + d.apelido : ""}`
-      : `Coletor Central ${etiquetaColetor(d.dispositivo)} · entrada ${numero}`;
+      : `Coletor Coletivo ${etiquetaColetor(d.dispositivo)} · entrada ${numero}`;
     const curto = individual ? etiquetaColetor(d.dispositivo) : `${etiquetaColetor(d.dispositivo)} · ent. ${numero}`;
     return { texto: nome + (d.semSinal ? " · sem sinal" : ""), curto, estado: d.semSinal ? "semsinal" : "ok" };
   }
@@ -145,13 +145,17 @@
       if (c.estado !== "vazio") comColetor++;
       if (c.estado === "semsinal") semSinal++;
       const campoNome = pode ? `<input class="input" id="stm-nome-${n}" maxlength="40" value="${esc(nome)}" aria-label="Nome da máquina ${n}" />` : `<span class="stm-txt">${esc(nome)}</span>`;
+      // 2.0.0-alfa.11: linha / celula (agrupa os cartoes da Visao geral)
+      const campoGrupo = pode
+        ? `<input class="input" id="stm-grupo-${n}" maxlength="30" list="stm-grupos" value="${esc(m.grupo || "")}" placeholder="—" aria-label="Linha ou célula da máquina ${n}" />`
+        : `<span class="stm-txt">${esc(m.grupo || "—")}</span>`;
       const campoTaxa = pode
         ? `<span class="stm-taxa"><input class="input" id="stm-taxa-${n}" type="number" min="0" step="any" value="${mh}" placeholder="—" aria-label="Produção por hora da máquina ${n}" /><small>m/h</small></span>`
         : `<span class="stm-txt mono">${mh ? `${mh} m/h` : "—"}</span>`;
       const remover = pode && s.tipoColeta !== "multi"
         ? `<button class="stm-remover" type="button" data-st="remover-maquina" data-slug="${esc(s.setor)}" data-numero="${n}" title="Tirar a máquina ${n} do setor (o histórico fica guardado)" aria-label="Remover máquina ${n}">${ICO_LIXO}</button>` : "";
-      return `<div class="stm-linha" data-busca="${esc((n + " " + nome + " " + c.curto).toLowerCase())}">` +
-        `<span class="stm-num">${String(n).padStart(2, "0")}</span>${campoNome}${campoTaxa}` +
+      return `<div class="stm-linha" data-busca="${esc((n + " " + nome + " " + (m.grupo || "") + " " + c.curto).toLowerCase())}">` +
+        `<span class="stm-num">${String(n).padStart(2, "0")}</span>${campoNome}${campoGrupo}${campoTaxa}` +
         `<span class="stm-col ${c.estado}" title="${esc(c.texto)}"><i></i>${esc(c.curto)}</span><span class="stm-fim">${remover}</span></div>`;
     }).join("");
     const vazio = nums.length ? "" : `<div class="stm-vazio">Nenhuma máquina cadastrada neste setor${s.tipoColeta === "unitario" ? " — ao adotar um Coletor Individual numa máquina, ela é cadastrada sozinha" : ""}.</div>`;
@@ -173,10 +177,11 @@
     const mais = pode && s.setor !== N.SETOR_LEGADO ? botao("maquina-ed", s.setor, "+ Máquina") : "";
     const ferramentas = nums.length > 6 || mais ? `<div class="stm-ferr">${busca}${mais}</div>` : "";
     const tabela = nums.length
-      ? `<div class="stm-tabela" role="table"><div class="stm-linha stm-cab"><span>Nº</span><span>Nome</span><span>Produção</span><span>Coletor</span><span></span></div>${linhas}` +
+      ? `<div class="stm-tabela" role="table"><div class="stm-linha stm-cab"><span>Nº</span><span>Nome</span><span title="Agrupa os cartões na Visão geral (ex.: Linha 1, Célula A)">Linha / célula</span><span>Produção</span><span>Coletor</span><span></span></div>${linhas}` +
+        `<datalist id="stm-grupos">${[...new Set(Object.values(maquinasAbertas).map((m) => m && m.grupo).filter(Boolean))].sort().map((g) => `<option value="${esc(g)}"></option>`).join("")}</datalist>` +
         `<div class="stm-nada" hidden>Nenhuma máquina encontrada.</div></div>` : "";
     const salvar = pode
-      ? `<div class="stm-salvar"><span class="stm-sujo"><i></i>Alterações não salvas</span><span class="stm-salvar-dica">Nome, produção e meta salvam juntos (Enter também salva)</span>` +
+      ? `<div class="stm-salvar"><span class="stm-sujo"><i></i>Alterações não salvas</span><span class="stm-salvar-dica">Nome, linha, produção e meta salvam juntos (Enter também salva)</span>` +
         `${botao("descartar", s.setor, "Descartar")}${botao("salvar-maquinas", s.setor, "Salvar", { primario: true })}</div>` : "";
     return `<div class="stm${editorSujo ? " sujo" : ""}">${resumo}${ferramentas}${tabela}${vazio}${notaRem}${salvar}</div>`;
   }
@@ -204,17 +209,19 @@
   async function salvarMaquinas(s) {
     const mudadas = {};
     for (const n of numerosDasMaquinas(s)) {
-      const campoNome = $(`stm-nome-${n}`), campoTaxa = $(`stm-taxa-${n}`);
+      const campoNome = $(`stm-nome-${n}`), campoTaxa = $(`stm-taxa-${n}`), campoGrupo = $(`stm-grupo-${n}`);
       if (!campoNome || !campoTaxa) continue;
       const nome = campoNome.value.trim();
+      const grupo = campoGrupo ? campoGrupo.value.replace(/\s+/g, " ").trim().slice(0, 30) : undefined;
       const textoTaxa = String(campoTaxa.value).replace(",", ".").trim();
       const mh = textoTaxa === "" ? 0 : Number(textoTaxa);
       if (!nome) { erro(`Informe o nome da máquina ${n}.`); campoNome.focus(); return; }
       if (!(mh >= 0) || mh > 6000000) { erro(`Produção por hora inválida na máquina ${n}.`); campoTaxa.focus(); return; }
       const antes = maquinasAbertas[n] || {};
       const mpm = Math.round((mh / 60) * 10000) / 10000;
-      if (nome !== (antes.nome || `Máquina ${n}`) || Math.abs(mpm - (Number(antes.metrosPorMin) || 0)) > 1e-6 || !maquinasAbertas[n]) {
-        mudadas[n] = { nome, metrosPorMin: mpm };
+      const grupoMudou = grupo !== undefined && grupo !== (antes.grupo || "");
+      if (nome !== (antes.nome || `Máquina ${n}`) || Math.abs(mpm - (Number(antes.metrosPorMin) || 0)) > 1e-6 || !maquinasAbertas[n] || grupoMudou) {
+        mudadas[n] = { nome, metrosPorMin: mpm, ...(grupo !== undefined ? { grupo } : {}) };
       }
     }
     const corpo = { setor: s.setor, maquinas: mudadas };
@@ -488,7 +495,7 @@
   document.addEventListener("keydown", (ev) => {
     if (ev.key !== "Enter") return;
     if (ev.target.id === "st-renomear") document.querySelector('#cfg-setores-corpo [data-st="salvar-nome"]')?.click();
-    else if (/^stm-(nome|taxa)-\d+$/.test(ev.target.id) || ev.target.id === "stm-meta") document.querySelector('#cfg-setores-corpo [data-st="salvar-maquinas"]')?.click();
+    else if (/^stm-(nome|taxa|grupo)-\d+$/.test(ev.target.id) || ev.target.id === "stm-meta") document.querySelector('#cfg-setores-corpo [data-st="salvar-maquinas"]')?.click();
     else if (ev.target.id === "st-nome") document.querySelector('#cfg-setores-corpo [data-st="criar"]')?.click();
   });
   document.addEventListener("input", (ev) => {

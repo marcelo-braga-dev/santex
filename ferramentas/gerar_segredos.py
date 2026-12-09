@@ -1,5 +1,5 @@
 """
-Gera firmware/controle_producao_horimetro/segredos.h a partir do .env da
+Gera firmware/coletor_coletivo/segredos.h a partir do .env da
 raiz do projeto - o .env e o lugar unico das senhas (fora do git).
 
 O firmware do ESP32 e compilado pelo Arduino IDE e nao le o .env sozinho:
@@ -33,7 +33,7 @@ import sys
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ARQ_ENV = os.path.join(RAIZ, ".env")
-ARQ_SAIDA = os.path.join(RAIZ, "firmware", "controle_producao_horimetro", "segredos.h")
+ARQ_SAIDA = os.path.join(RAIZ, "firmware", "coletor_coletivo", "segredos.h")
 ARQ_SAIDA_APP = os.path.join(RAIZ, "app", "segredos_app.json")
 ARQ_SAIDA_COLETOR = os.path.join(RAIZ, "firmware", "coletor_individual", "segredos.h")
 
@@ -58,10 +58,10 @@ CHAVES_NUVEM = {
 # fica sendo o lugar unico para mudar).
 CHAVES_REDE = {
     "PAINEL_NOME_REDE": ("painel", "Nome do painel na rede local (mDNS): http://<nome>.local - servidor padrao dos coletores"),
-    "ESP32_NOME_REDE": ("horimetro", "Nome do Coletor Central na rede local (mDNS): http://<nome>.local"),
-    "ESP32_AP_IP": ("192.168.4.1", "IP do Coletor Central na rede propria dele"),
-    "NTP_SERVIDOR_1": ("a.st1.ntp.br", "Servidor de hora (NTP) principal do Coletor Central"),
-    "NTP_SERVIDOR_2": ("pool.ntp.org", "Servidor de hora (NTP) reserva do Coletor Central"),
+    "ESP32_NOME_REDE": ("horimetro", "Nome do Coletor Coletivo na rede local (mDNS): http://<nome>.local"),
+    "ESP32_AP_IP": ("192.168.4.1", "IP do Coletor Coletivo na rede propria dele"),
+    "NTP_SERVIDOR_1": ("a.st1.ntp.br", "Servidor de hora (NTP) principal do Coletor Coletivo"),
+    "NTP_SERVIDOR_2": ("pool.ntp.org", "Servidor de hora (NTP) reserva do Coletor Coletivo"),
 }
 
 

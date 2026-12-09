@@ -6,8 +6,8 @@
 // aparelho (HMAC-SHA256). Quem diz qual maquina e qual e o SERVIDOR (o
 // aparelho e "adotado" pelo painel); o firmware e o mesmo para todos.
 //
-// O "Coletor Central" (4 maquinas num ESP32, Enfestadeiras) continua com o
-// firmware 3.2 em firmware/controle_producao_horimetro/ - nada muda nele.
+// O "Coletor Coletivo" (4 maquinas num ESP32, Enfestadeiras) continua com o
+// firmware 3.2 em firmware/coletor_coletivo/ - nada muda nele.
 //
 // Contrato com o servidor: docs/firmware.md, secao "Firmware 4.0", e
 // docs/plano-2.0.md secoes 7 e 8. Resumo:
@@ -36,6 +36,13 @@
 // ota_versao. O aparelho baixa, confere o SHA-256 ANTES de ativar a imagem
 // nova (diferente = descarta e segue na versao atual) e reinicia. O resultado
 // vai na saude ("ota": ok / o erro).
+// 4.0.0-alfa.5 (atualizacao segura): a imagem nova so vale depois do primeiro
+// envio aceito pelo servidor - travou, reiniciou ou ficou 10 min sem enviar,
+// o bootloader volta para a anterior (saude: "ota_pendente", "ota_voltou").
+// Com a maquina ligada, espera ela parar (no maximo 1 h).
+// 4.0.0-alfa.6: depois de gravar a imagem nova, ignora outro "ota" ate
+// reiniciar (a campanha repete o pedido a cada envio); a espera da maquina
+// parar recomeca se os pedidos pararam por mais de 5 min.
 //
 // Cadastro sem USB (4.0.0-alfa.4):
 //   - pelo painel: o computador da fabrica entra na rede de socorro
@@ -69,8 +76,9 @@
 #include "mbedtls/md.h"
 #include "mbedtls/sha256.h"
 #include <Update.h>
+#include "esp_ota_ops.h"
 
-const char *FIRMWARE_VERSAO = "4.0.0-alfa.4";
+const char *FIRMWARE_VERSAO = "4.0.0-alfa.6";
 
 // ---- pinos ----
 const uint8_t PINO_ENTRADA = 4;  // GPIO 4 (D4) - 01/12/2026: era 16 (ver o cabecalho)
@@ -186,6 +194,29 @@ volatile unsigned long identificarAte = 0;
 volatile unsigned long reiniciarEmMs = 0;
 char erroEnvio[96] = "";
 char resultadoOta[80] = "";  // ultima atualizacao pelo Wi-Fi ("" = nenhuma neste boot)
+// 4.0.0-alfa.5: atualizacao segura. A imagem nova so se marca como boa
+// depois do primeiro envio aceito pelo servidor; se travar, reiniciar ou nao
+// conseguir enviar em OTA_CONFIRMAR_MAX_MS, o bootloader volta sozinho para
+// a versao anterior. Com a maquina ligada a atualizacao espera ate ela parar
+// (no maximo OTA_ADIAR_MAX_MS - depois vai assim mesmo: o ciclo em andamento
+// e salvo antes de reiniciar).
+const unsigned long OTA_CONFIRMAR_MAX_MS = 10UL * 60UL * 1000UL;
+const unsigned long OTA_ADIAR_MAX_MS = 60UL * 60UL * 1000UL;
+bool otaPendente = false;            // rodando a imagem nova, ainda sem confirmar
+unsigned long otaPendenteDesdeMs = 0;
+bool otaVoltou = false;              // uma imagem anterior falhou e o aparelho voltou para esta
+unsigned long otaAdiadaDesdeMs = 0;  // 0 = nenhuma atualizacao esperando a maquina parar
+// 4.0.0-alfa.6: ultimo pedido adiado. Sem pedido novo por OTA_ADIADA_ESQUECER_MS
+// (a campanha parou, foi encerrada ou o aparelho foi pulado), a espera
+// recomeca do zero no proximo pedido - nunca reinicia no meio de um ciclo
+// por causa de um adiamento de horas ou dias atras.
+unsigned long otaAdiadaUltimoMs = 0;
+const unsigned long OTA_ADIADA_ESQUECER_MS = 5UL * 60UL * 1000UL;
+bool otaGravada = false;  // 4.0.0-alfa.6: imagem nova gravada neste boot (reinicio agendado)
+
+// O nucleo (CONFIG_APP_ROLLBACK_ENABLE) confirmaria a imagem nova logo no
+// boot; assim a confirmacao fica com o firmware (confirmarOta).
+extern "C" bool verifyRollbackLater() { return true; }
 volatile bool chavePropria = false;   // a chave foi criada aqui (cadastro pelo celular)
 volatile bool chaveAprovada = true;   // false = esperando aprovacao no painel
 IPAddress ipServidorLocal;            // servidor "*.local" resolvido por mDNS
@@ -876,8 +907,46 @@ String saudeJson() {
     j += resultadoOta;
     j += '"';
   }
+  if (otaPendente) j += F(",\"ota_pendente\":true");
+  if (otaVoltou) j += F(",\"ota_voltou\":true");
   j += '}';
   return j;
+}
+
+// Estado da imagem no boot: nova aguardando confirmacao? voltou de uma falha?
+void verificarImagemNoBoot() {
+  const esp_partition_t *rodando = esp_ota_get_running_partition();
+  esp_ota_img_states_t estado;
+  if (rodando && esp_ota_get_state_partition(rodando, &estado) == ESP_OK && estado == ESP_OTA_IMG_PENDING_VERIFY) {
+    otaPendente = true;
+    otaPendenteDesdeMs = millis();
+    strlcpy(resultadoOta, "versao nova aguardando o primeiro envio aceito", sizeof(resultadoOta));
+    Serial.println(F("# Firmware novo: confirma no primeiro envio aceito (senao volta para o anterior)"));
+  }
+  const esp_partition_t *invalida = esp_ota_get_last_invalid_partition();
+  if (invalida && !otaPendente) {
+    otaVoltou = true;
+    strlcpy(resultadoOta, "voltou para esta versao (a nova falhou)", sizeof(resultadoOta));
+  }
+}
+
+// Primeiro envio aceito pelo servidor com a imagem nova: ela passa a valer.
+void confirmarOta() {
+  if (!otaPendente) return;
+  if (esp_ota_mark_app_valid_cancel_rollback() == ESP_OK) {
+    otaPendente = false;
+    snprintf(resultadoOta, sizeof(resultadoOta), "versao %s confirmada", FIRMWARE_VERSAO);
+    Serial.println(F("# Firmware novo confirmado pelo servidor"));
+  }
+}
+
+// Sem envio aceito a tempo: volta para a versao anterior (reinicia).
+void vigiarOtaPendente() {
+  if (otaPendente && millis() - otaPendenteDesdeMs > OTA_CONFIRMAR_MAX_MS) {
+    Serial.println(F("# Firmware novo sem envio aceito em 10 min - voltando para o anterior"));
+    if (ligada) salvarEstado(true, (millis() - instanteInicioCiclo) / 1000UL);
+    esp_ota_mark_app_invalid_rollback_and_reboot();
+  }
 }
 
 // Monta o corpo do envio. Devolve o ultimo id incluido (ou examinado).
@@ -961,8 +1030,29 @@ bool atualizarPeloWifi(const String &url, const String &shaEsperado, const Strin
   }
   if (versao == FIRMWARE_VERSAO) {
     strlcpy(resultadoOta, "ja estava nesta versao", sizeof(resultadoOta));
+    otaAdiadaDesdeMs = 0;
     return false;
   }
+  if (otaGravada || reiniciarEmMs) {
+    // 4.0.0-alfa.6: a imagem nova ja foi gravada (ou o aparelho vai reiniciar):
+    // um segundo "ota" agora apagaria a particao recem-marcada para o boot
+    return false;
+  }
+  if (otaPendente) {  // a imagem atual ainda nao foi confirmada: uma de cada vez
+    strlcpy(resultadoOta, "aguardando confirmar a versao atual", sizeof(resultadoOta));
+    return false;
+  }
+  if (ligada) {  // espera a maquina parar (no maximo 1 h)
+    if (otaAdiadaDesdeMs && millis() - otaAdiadaUltimoMs > OTA_ADIADA_ESQUECER_MS) otaAdiadaDesdeMs = 0;
+    otaAdiadaUltimoMs = millis();
+    if (!otaAdiadaDesdeMs) otaAdiadaDesdeMs = millis();
+    if (millis() - otaAdiadaDesdeMs < OTA_ADIAR_MAX_MS) {
+      strlcpy(resultadoOta, "adiada: maquina ligada", sizeof(resultadoOta));
+      return false;
+    }
+    salvarEstado(true, (millis() - instanteInicioCiclo) / 1000UL);  // passou de 1 h: vai assim mesmo
+  }
+  otaAdiadaDesdeMs = 0;
   Serial.print(F("# Atualizando o firmware pelo Wi-Fi para "));
   Serial.println(versao);
   WiFiClient cliente;
@@ -1028,6 +1118,7 @@ bool atualizarPeloWifi(const String &url, const String &shaEsperado, const Strin
     return false;
   }
   Serial.println(F("# Firmware novo gravado e conferido - reiniciando"));
+  otaGravada = true;
   reiniciarEmMs = millis() + 500;  // o loop salva o estado da maquina e reinicia
   return true;
 }
@@ -1094,6 +1185,7 @@ int enviarLote(Preferences &p, WiFiClient &cliente, HTTPClient &http) {
     } else if (comando.length()) {
       aplicarComando(comando);
     }
+    confirmarOta();  // a imagem nova (se for o caso) falou com o servidor: passa a valer
     ultimoEnvioOkMs = millis();
     enviosOk = enviosOk + 1;
     falhasSeguidas = 0;
@@ -1528,6 +1620,7 @@ void setup() {
   pinMode(PINO_LED, OUTPUT);
   mutexFlash = xSemaphoreCreateMutex();
   motivoReset = esp_reset_reason();
+  verificarImagemNoBoot();  // 4.0.0-alfa.5: imagem nova aguardando confirmacao?
 
   prefs.begin("coletor", false);
   contagemBoots = prefs.getUInt("boots", 0) + 1;
@@ -1583,6 +1676,7 @@ void loop() {
   }
 
   atualizarLed();
+  vigiarOtaPendente();
   servidorWeb.handleClient();
   lerSerial();
   if (ESP.getFreeHeap() < HEAP_MINIMO_SEGURO && !ligada) {

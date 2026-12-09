@@ -70,7 +70,7 @@ instale normalmente — esse já vem com instalador de tela.
 
 ## 4. Gravar o firmware pela primeira vez
 
-1. Abra `firmware/controle_producao_horimetro/controle_producao_horimetro.ino`
+1. Abra `firmware/coletor_coletivo/coletor_coletivo.ino`
    na Arduino IDE.
 2. **Tools > Board** → "ESP32 Dev Module".
 3. **Tools > Port** → a porta COM da placa.

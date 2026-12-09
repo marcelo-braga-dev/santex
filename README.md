@@ -10,7 +10,7 @@ em qualquer computador/celular da rede (`http://painel.local`).
 **Em produção: versão 1.7.5** (tag `v1.7.5`) — um setor, **Enfestadeiras**,
 com um ESP32 lendo 4 máquinas (firmware 3.2).
 
-**Em desenvolvimento na `main`: versão 2.0** (hoje `2.0.0-alfa.9`, ainda
+**Em desenvolvimento na `main`: versão 2.0** (hoje `2.0.0-alfa.13`, ainda
 não instalada) — **vários setores**, cadastrados pelo painel, e um setor
 novo com **~50 coletores ESP32, um por máquina**, que enviam os dados ao
 servidor local por uma rede Wi-Fi dedicada. Plano em
@@ -26,8 +26,9 @@ controle_producao_horimetro/
 ├── README.md · CHANGELOG.md · CLAUDE.md
 ├── .env.exemplo                     # Modelo das senhas/chave (copiar para .env - fora do git)
 │
-├── firmware/                        # ESP32 (firmware 3.2, Arduino IDE)
-│   └── controle_producao_horimetro/ #   .ino + certificados.h (raiz da VPS, público)
+├── firmware/                        # ESP32 (Arduino IDE)
+│   ├── coletor_coletivo/            #   Coletor Coletivo (3.2): .ino + certificados.h (raiz da VPS, público)
+│   └── coletor_individual/          #   Coletor Individual (4.0): um ESP32 por máquina
 ├── app/                             # Aplicativo da FÁBRICA (código): janela, servidor embutido
 ├── ferramentas/                     # Banco, sincronização com a VPS, leitura Wi-Fi/USB, setores,
 │                                    #   coletores (2.0), simulador e teste de volume

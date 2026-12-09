@@ -118,7 +118,7 @@ def apagar(banco, setor):
 
 def validar_remocao_maquinas(banco, setor, numeros):
     """2.0.0-alfa.3: maquinas que podem sair do setor. ErroSetor se alguma
-    nao puder: o setor do Coletor Central (as entradas sao fixas no
+    nao puder: o setor do Coletor Coletivo (as entradas sao fixas no
     aparelho) e maquina com um Coletor Individual em uso (libere antes)."""
     if not isinstance(numeros, list) or not numeros:
         raise ErroSetor("Informe as máquinas a remover.")
@@ -126,7 +126,7 @@ def validar_remocao_maquinas(banco, setor, numeros):
     if s is None:
         raise ErroSetor("Setor não encontrado.")
     if s.get("tipoColeta") == "multi":
-        raise ErroSetor("As máquinas do Coletor Central são as entradas fixas do aparelho: não dá para remover.")
+        raise ErroSetor("As máquinas do Coletor Coletivo são as entradas fixas do aparelho: não dá para remover.")
     ativas = banco.obter_maquinas(setor)
     saida = []
     for n in numeros:

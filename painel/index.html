@@ -751,6 +751,49 @@
      [barra da meta ............... 72%]
      [Parado | Rendimento | Producao    ] */
   .machine-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(212px, 100%), 1fr)); gap: 10px; }
+  .machine-grid > [hidden] { display: none; }
+  /* 2.0.0-alfa.11: filtro / ordem / grupos da Visao geral */
+  .mg-ferr { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  .mg-chips, .mg-dir { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .mg-chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-card); color: var(--ink-600); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: background .15s, border-color .15s, color .15s; }
+  .mg-chip strong { font-family: var(--font-mono); color: var(--ink-900); }
+  .mg-chip i { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-400); }
+  .mg-chip.mg-ligada i { background: var(--good); }
+  .mg-chip.mg-semsinal i { background: var(--warning); }
+  .mg-chip:hover { border-color: var(--border-strong); }
+  .mg-chip.ativo { background: var(--accent-wash); border-color: var(--accent); color: var(--accent); }
+  .mg-chip.ativo strong { color: var(--accent); }
+  .mg-ordem { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-600); }
+  .mg-ordem select { height: 30px; padding: 0 8px; font-size: 12.5px; width: auto; }
+  .mg-grupo { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 10px; padding: 6px 2px 0; border-bottom: 1px solid var(--border); margin-top: 4px; }
+  .mg-grupo:first-child { margin-top: 0; }
+  .mg-grupo strong { font-size: 13px; color: var(--ink-900); }
+  .mg-grupo span { font-size: 11.5px; color: var(--ink-600); padding-bottom: 5px; }
+  .mg-grupo .mg-lig { color: var(--good); font-weight: 700; }
+  .fab .panel-head { padding-top: 10px; padding-bottom: 10px; }
+  .fab .panel-body { padding-top: 10px; padding-bottom: 12px; }
+  .fab-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 6px 10px; }
+  .fab.recolhida .panel-body { display: none; }
+  .fab-setor { display: grid; grid-template-columns: minmax(0, 1fr) auto 70px auto; align-items: center; gap: 10px; padding: 7px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-sunken); color: inherit; font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; transition: border-color .15s, background .15s; }
+  .fab-setor:hover { border-color: var(--border-strong); background: var(--surface-raised); }
+  .fab-setor.atual { border-color: var(--accent); background: var(--accent-wash); }
+  .fab-nome { font-weight: 700; color: var(--ink-900); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fab-agora { font-family: var(--font-mono); color: var(--ink-600); white-space: nowrap; }
+  .fab-agora strong { color: var(--good); font-size: 14px; }
+  .fab-agora em { font-family: var(--font-sans, inherit); font-style: normal; color: var(--ink-400); }
+  .fab-barra { display: flex; height: 6px; border-radius: 999px; overflow: hidden; background: var(--border); }
+  .fab-barra i { display: block; height: 100%; }
+  .fab-barra .lig { background: var(--good); }
+  .fab-barra .par { background: var(--ink-400); opacity: .55; }
+  .fab-barra .sem { background: var(--warning); }
+  .fab-uso { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.05; font-family: var(--font-mono); font-weight: 700; color: var(--ink-900); min-width: 34px; }
+  .fab-uso small { font-family: inherit; font-size: 9.5px; font-weight: 600; color: var(--ink-400); text-transform: uppercase; letter-spacing: .05em; }
+  .fab-alerta { grid-column: 1 / -1; font-size: 11px; font-weight: 700; color: var(--warning); margin-top: -3px; }
+  .mg-rede { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+  .mg-rede-item { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 12px; border: 1.5px solid var(--critical); background: var(--critical-wash); color: var(--ink-900); font-size: 13px; }
+  .mg-rede-item svg { color: var(--critical); flex: none; }
+  .mg-rede-item strong { color: var(--critical); margin-right: 4px; }
+  .mg-vazio { padding: 18px; text-align: center; color: var(--ink-600); font-size: 13px; border: 1px dashed var(--border); border-radius: 12px; }
   /* --m-color e aplicada via style inline (ver cartaoMaquina), nao por
      classe fixa - assim qualquer id de maquina, de qualquer setor, funciona. */
   .machine-card {
@@ -764,13 +807,43 @@
   }
   .machine-card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--m-color); box-shadow: 0 0 10px var(--m-color); }
   .machine-card:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--m-color) 45%, var(--border)); box-shadow: var(--shadow); }
-  .machine-card.is-running { border-color: color-mix(in srgb, var(--good) 45%, var(--border)); }
-  .machine-card.is-running::after {
+  /* 2.0.0-alfa.11: situacao da maquina a distancia - um aro de 2px por
+     dentro do cartao (nao mexe no tamanho): verde = ligada, cinza = parada,
+     ambar = sem sinal, vermelho pulsando devagar = parada em alerta. */
+  .machine-card::after {
     content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--good) 35%, transparent), inset 0 0 18px color-mix(in srgb, var(--good) 10%, transparent);
-    animation: running-glow 2.4s ease-in-out infinite;
+    box-shadow: inset 0 0 0 2px var(--estado-cor, transparent); transition: box-shadow 0.3s ease;
   }
-  @keyframes running-glow { 50% { opacity: 0.35; } }
+  /* fundo na cor da situacao (suave em cima, mais leve embaixo); a cor da
+     maquina continua no canto e na faixa da esquerda */
+  .machine-card.is-running, .machine-card.is-parada, .machine-card.is-semsinal, .machine-card.is-alerta {
+    border-color: transparent;
+    background:
+      radial-gradient(180px 90px at 100% 0%, color-mix(in srgb, var(--m-color) 6%, transparent), transparent 70%),
+      linear-gradient(180deg, color-mix(in srgb, var(--estado-base) var(--estado-forte), var(--surface-sunken)), color-mix(in srgb, var(--estado-base) var(--estado-fraco), var(--surface-sunken)));
+  }
+  .machine-card.is-running {
+    --estado-base: var(--good); --estado-forte: 16%; --estado-fraco: 7%;
+    --estado-cor: color-mix(in srgb, var(--good) 75%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 12%, transparent);
+  }
+  .machine-card.is-parada {
+    --estado-base: var(--ink-400); --estado-forte: 11%; --estado-fraco: 5%;
+    --estado-cor: color-mix(in srgb, var(--ink-400) 45%, transparent);
+  }
+  .machine-card.is-semsinal {
+    --estado-base: var(--warning); --estado-forte: 15%; --estado-fraco: 6%;
+    --estado-cor: color-mix(in srgb, var(--warning) 65%, transparent);
+  }
+  .machine-card.is-alerta {
+    --estado-base: var(--critical); --estado-forte: 17%; --estado-fraco: 7%;
+    --estado-cor: color-mix(in srgb, var(--critical) 80%, transparent);
+    animation: alerta-cartao 2.4s ease-in-out infinite;
+  }
+  .machine-card.is-running .machine-substats, .machine-card.is-alerta .machine-substats,
+  .machine-card.is-semsinal .machine-substats { border-top-color: color-mix(in srgb, var(--estado-base) 25%, var(--border)); }
+  @keyframes alerta-cartao { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--critical) 18%, transparent); } }
+  @media (prefers-reduced-motion: reduce) { .machine-card.is-alerta { animation: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--critical) 18%, transparent); } }
 
   .mc-head { display: flex; align-items: center; gap: 7px; min-width: 0; }
   .mc-badge {
@@ -784,8 +857,8 @@
   .machine-live { display: inline-flex; align-items: center; gap: 5px; flex: none; padding: 1px 8px 1px 6px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; color: var(--ink-600); background: var(--surface-card); border: 1px solid var(--border); }
   .machine-live:empty { display: none; }
   .machine-live .live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-400); flex: none; }
-  .machine-live.is-on { color: var(--good); border-color: color-mix(in srgb, var(--good) 35%, var(--border)); background: var(--good-wash); }
-  .machine-live.is-on .live-dot { background: var(--good); box-shadow: 0 0 8px var(--good); animation: sync-pulse 1.6s ease-in-out infinite; }
+  .machine-live.is-on { color: #fff; border-color: transparent; background: var(--good); }
+  .machine-live.is-on .live-dot { background: #fff; box-shadow: 0 0 6px rgba(255, 255, 255, .9); animation: sync-pulse 1.6s ease-in-out infinite; }
   .machine-live.is-stale { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 35%, var(--border)); }
   .machine-live.is-stale .live-dot { background: var(--warning); }
 
@@ -1089,10 +1162,9 @@
   .tabela-rolagem { overflow-x: auto; }
 
   /* Alerta de maquina parada */
-  .machine-card.is-alerta { border-color: color-mix(in srgb, var(--st-parado) 55%, var(--border)); }
   @keyframes alerta-pulso { 50% { box-shadow: 0 0 0 6px var(--critical-wash); } }
-  .machine-live.is-alerta { color: var(--critical); border-color: color-mix(in srgb, var(--critical) 40%, var(--border)); background: var(--critical-wash); }
-  .machine-live.is-alerta .live-dot { background: var(--critical); }
+  .machine-live.is-alerta { color: #fff; border-color: transparent; background: var(--critical); }
+  .machine-live.is-alerta .live-dot { background: #fff; }
   .kpi-dots span.alerta { background: var(--st-parado); color: #fff; border-color: transparent; }
 
   /* Modo TV (chao de fabrica) - tema escuro proprio, legivel de longe */
@@ -1192,6 +1264,36 @@
   .lg.on { --c: var(--tv-on); } .lg.parada { --c: var(--tv-parada); } .lg.alerta { --c: var(--tv-alerta); } .lg.semsinal { --c: var(--tv-aviso); }
   .lg.sp { --c: repeating-linear-gradient(-45deg, #94a3b8 0 3px, #475569 3px 6px); }
   .tv-atualizado { margin-left: auto; }
+  /* 2.0.0-alfa.12: TV paginado (mais de 12 maquinas) */
+  .tv-grade.paginada { grid-template-rows: repeat(var(--tv-rows, 3), minmax(0, 1fr)); grid-auto-rows: 0; }
+  .tvm[hidden] { display: none; }
+  /* cartao compacto nas paginas (12 por tela): o essencial bem grande -
+     situacao, nome, rendimento, ligada / parada e a faixa do turno */
+  .tv-grade.paginada { gap: 1.2vh 1vw; }
+  .tv-grade.paginada .tvm { padding: 1.3vh 1vw 1.1vh; gap: .7vh; border-radius: 18px; }
+  .tv-grade.paginada .tvm.on::after { border-radius: 18px; }
+  .tv-grade.paginada .tvm-topo { gap: .6vw; }
+  .tv-grade.paginada .tvm-num { width: clamp(34px, 4.4vh, 62px); height: clamp(34px, 4.4vh, 62px); border-radius: 12px; font-size: clamp(17px, 2.4vh, 34px); }
+  .tv-grade.paginada .tvm-nome { font-size: clamp(15px, 1.35vw, 30px); }
+  .tv-grade.paginada .tvm-estado { font-size: clamp(12px, .95vw, 21px); padding: .45vh .7vw; gap: .4vw; }
+  .tv-grade.paginada .tvm-meio { gap: 1vw; }
+  .tv-grade.paginada .tvm-anel { width: clamp(62px, 9.5vh, 140px); }
+  .tv-grade.paginada .tvm-anel-txt strong { font-size: clamp(17px, 2.7vh, 40px); }
+  .tv-grade.paginada .tvm-anel-txt small { display: none; }
+  .tv-grade.paginada .tvm-dados { grid-template-columns: minmax(0, 1fr); gap: .6vh; }
+  .tv-grade.paginada .tvm-dados div { padding: .5vh .7vw; border-radius: 10px; display: flex; align-items: baseline; justify-content: space-between; gap: .5vw; }
+  .tv-grade.paginada .tvm-dados div:nth-child(n+3) { display: none; }
+  .tv-grade.paginada .tvm-dados small { font-size: clamp(9px, 1.05vh, 15px); }
+  .tv-grade.paginada .tvm-dados strong { font-size: clamp(13px, 2vh, 30px); }
+  .tv-grade.paginada .tvm-linha svg { height: clamp(10px, 1.6vh, 22px); }
+  .tv-grade.paginada .tvm-horas, .tv-grade.paginada .tvm-sp { display: none; }
+  .tv-pagina { display: inline-flex; align-items: center; gap: .7em; font-weight: 700; color: var(--tv-txt, #fff); }
+  .tv-pagina-pontos { display: inline-flex; gap: .4em; }
+  .tv-pagina-pontos i { width: .65em; height: .65em; border-radius: 50%; background: var(--tv-sub); opacity: .45; }
+  .tv-pagina-pontos i.atual { opacity: 1; background: var(--tv-on); }
+  .tv-pagina-pontos i.alerta { background: var(--tv-alerta); opacity: 1; }
+  .tv-pagina-barra { width: 5em; height: .35em; border-radius: 999px; background: color-mix(in srgb, var(--tv-sub) 35%, transparent); overflow: hidden; }
+  .tv-pagina-barra b { display: block; height: 100%; background: var(--tv-on); }
   .tv-sair { padding: .6vh 1vw; border-radius: 10px; font: inherit; font-weight: 700; color: var(--tv-txt); background: rgba(148, 163, 184, .12); border: 1px solid var(--tv-borda); cursor: pointer; }
   .tv-sair:hover { background: rgba(148, 163, 184, .22); }
   @media (max-width: 900px) { .tv-cab { grid-template-columns: minmax(0, 1fr) auto; } .tv-turno { grid-column: 1 / -1; order: 3; } .tv-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -1381,7 +1483,7 @@
 
   /* tabela: cabecalho fixo e rolagem propria (setor com 20, 50 maquinas) */
   .stm-tabela { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 11px; overflow: auto; max-height: min(62vh, 620px); background: var(--surface-card); }
-  .stm-linha { display: grid; grid-template-columns: 46px minmax(0, 1.7fr) minmax(110px, .8fr) minmax(0, 1fr) 40px; gap: 10px; align-items: center; padding: 3px 10px; border-top: 1px solid var(--border); font-size: 12.5px; }
+  .stm-linha { display: grid; grid-template-columns: 46px minmax(0, 1.5fr) minmax(90px, .8fr) minmax(110px, .8fr) minmax(0, 1fr) 40px; gap: 10px; align-items: center; padding: 3px 10px; border-top: 1px solid var(--border); font-size: 12.5px; }
   .stm-linha[hidden] { display: none; }
   .stm-linha:not(.stm-cab):hover { background: var(--surface-sunken); }
   .stm-cab { position: sticky; top: 0; z-index: 1; border-top: 0; padding-top: 8px; padding-bottom: 8px; background: var(--surface-raised); box-shadow: 0 1px 0 var(--border); font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-400); }
@@ -1425,8 +1527,8 @@
     .stm-resumo-dir { margin-left: 0; width: 100%; }
   }
   @media (max-width: 640px) {
-    .stm-linha { grid-template-columns: 38px minmax(0, 1fr) 96px 32px; }
-    .stm-linha > :nth-child(4) { display: none; } /* coletor: some no celular (fica na aba Coletores) */
+    .stm-linha { grid-template-columns: 38px minmax(0, 1fr) 80px 96px 32px; }
+    .stm-linha > :nth-child(5) { display: none; } /* coletor: some no celular (fica na aba Coletores) */
     .st-novo { grid-template-columns: minmax(0, 1fr); }
     .stm-salvar-dica { display: none; }
   }
@@ -1478,6 +1580,24 @@
   .dv-aviso.dv-critico { border-left-color: var(--danger, #c0392b); color: var(--danger, #c0392b); font-weight: 600; }
   .dv-aviso.dv-atencao { border-left-color: var(--warning, #b7791f); }
   /* 2.0: lista de coletores - uma linha por aparelho, acao principal a vista */
+  .dv-campanha { border: 1.5px solid var(--accent); background: var(--accent-wash); border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; display: flex; flex-direction: column; gap: 8px; }
+  .dv-campanha.dv-cp-parada { border-color: var(--critical); background: var(--critical-wash); }
+  .dv-campanha.dv-cp-concluida { border-color: var(--good); background: var(--good-wash); }
+  .dv-cp-topo { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .dv-cp-motivo { font-size: 12.5px; font-weight: 700; color: var(--critical); }
+  .dv-cp-barra { height: 8px; border-radius: 999px; background: var(--surface-sunken); overflow: hidden; }
+  .dv-cp-barra i { display: block; height: 100%; background: var(--accent); border-radius: 999px; transition: width .4s; }
+  .dv-cp-concluida .dv-cp-barra i { background: var(--good); }
+  .dv-cp-resumo { font-size: 12px; color: var(--ink-600); }
+  .dv-cp-lista summary { cursor: pointer; font-size: 12px; font-weight: 700; color: var(--ink-600); }
+  .dv-cp-item { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 0; border-top: 1px solid var(--border); font-size: 12.5px; }
+  .dv-cp-onda { font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-400); min-width: 52px; }
+  .dv-cp-onde { color: var(--ink-600); }
+  .dv-cp-etapa { margin-left: auto; font-size: 11.5px; font-weight: 700; padding: 2px 9px; border-radius: 999px; background: var(--surface-sunken); }
+  .dv-cp-etapa.ok { color: var(--good); background: var(--good-wash); }
+  .dv-cp-etapa.aviso { color: var(--warning); background: var(--warning-wash); }
+  .dv-cp-etapa.erro { color: var(--critical); background: var(--critical-wash); }
+  .dv-cp-erro { flex-basis: 100%; font-size: 11.5px; color: var(--critical); }
   .dv-grupo { display: flex; flex-direction: column; margin-bottom: 14px; border: 1px solid var(--border); border-radius: 11px; overflow: visible; background: var(--surface-card); }
   .dv-grupo-titulo { display: flex; align-items: center; gap: 6px; padding: 8px 12px; font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--ink-400); background: var(--surface-raised); border-bottom: 1px solid var(--border); border-radius: 11px 11px 0 0; }
   .dv-grupo-titulo span { font-family: var(--font-mono); margin-left: 2px; padding: 0 7px; border-radius: 999px; background: var(--surface-sunken); border: 1px solid var(--border); color: var(--ink-600); letter-spacing: 0; }
@@ -1527,6 +1647,16 @@
   .dv-usb-check { flex-direction: row !important; align-items: center; gap: 6px; font-size: 12px; }
   .dv-usb-placa { font-size: 12.5px; color: var(--ink-700, var(--ink-600)); }
   .dv-usb-ok { font-size: 12.5px; color: var(--ok, #1a7f37); font-weight: 600; }
+  /* 2.0.0-alfa.13: versao do firmware de cada coletor e gravacao pela USB */
+  .dv-fwv { font-family: var(--font-mono); padding: 0 6px; border-radius: 6px; background: var(--surface-sunken); color: var(--ink-600); }
+  .dv-fwv.em-dia { background: var(--good-wash); color: var(--good); }
+  .dv-fwv.velho { background: color-mix(in srgb, var(--warning) 18%, transparent); color: var(--ink-900); font-weight: 600; }
+  .dv-usb-fw { font-size: 12px; color: var(--ink-600); }
+  .dv-usb-fw strong { font-family: var(--font-mono); color: var(--ink-900); }
+  .dv-usb-placa.aviso { color: var(--ink-900); font-weight: 600; }
+  .dv-usb-placa.perigo { color: var(--critical); font-weight: 700; }
+  .dv-usb-barra { height: 8px; border-radius: 99px; background: var(--surface-sunken); overflow: hidden; }
+  .dv-usb-barra i { display: block; height: 100%; background: var(--accent); transition: width .4s ease; }
   .dv-wifi-lista { display: flex; flex-direction: column; gap: 6px; }
   .dv-wifi-item { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px; background: var(--surface-raised); font-size: 12.5px; cursor: pointer; }
   .dv-wifi-item span { color: var(--ink-600); }
@@ -2467,7 +2597,10 @@
         <button class="panel-tag meta-display editable" type="button" data-abrir-popup="meta" title="Meta: % do tempo disponível de cada turno que a máquina deve ficar ligada. Clique para editar.">Meta por turno <strong class="mono" id="meta-display">85%</strong><svg class="edit-ico" width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>
       </div>
       <div class="panel-body">
+        <div class="mg-rede" id="mg-rede" role="alert" hidden></div>
+        <div class="mg-ferr" id="mg-ferr" hidden></div>
         <div class="machine-grid" id="machine-grid"></div>
+        <div class="mg-vazio" id="mg-vazio" hidden></div>
       </div>
     </section>
 
@@ -2482,6 +2615,21 @@
         </div>
       </div>
       <div class="panel-body"><div class="chart-wrap" id="timeline-wrap"></div></div>
+    </section>
+
+    <!-- 2.0.0-alfa.11: visao Fabrica - todos os setores num resumo so (com 2+ setores ativos) -->
+    <section class="panel fab" id="fabrica" hidden>
+      <div class="panel-head">
+        <div class="panel-title-wrap">
+          <span class="panel-icon"><svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M3 21V10l6 3V10l6 3V6l6-3v18H3z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M7 17h2M12 17h2M17 17h1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
+          <div>
+            <div class="panel-title">Fábrica</div>
+            <div class="panel-hint">Setores agora · clique para abrir</div>
+          </div>
+        </div>
+        <button class="panel-tag fab-recolher" type="button" id="fab-recolher" aria-expanded="true">Recolher</button>
+      </div>
+      <div class="panel-body"><div class="fab-grade" id="fab-grade"></div></div>
     </section>
 
     <div class="kpi-grid kpi-5">
@@ -2740,7 +2888,7 @@
         <div class="cfg-card-corpo" id="cfg-sis-backup-corpo"><div class="cfg-nota">Carregando…</div></div>
       </section>
       <section class="cfg-card" data-cfg="sis-sinc" data-aba="sistema" id="cfg-sis-sinc">
-        <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M20 12a8 8 0 01-14 5.3M4 12a8 8 0 0114-5.3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M18 3v4h-4M6 21v-4h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div><h3>Sincronização</h3><p>Acesso remoto (VPS) e a leitura do Coletor Central</p></div></header>
+        <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M20 12a8 8 0 01-14 5.3M4 12a8 8 0 0114-5.3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M18 3v4h-4M6 21v-4h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div><h3>Sincronização</h3><p>Acesso remoto (VPS) e a leitura do Coletor Coletivo</p></div></header>
         <div class="cfg-card-corpo" id="cfg-sis-sinc-corpo"><div class="cfg-nota">Carregando…</div></div>
       </section>
       <section class="cfg-card cfg-largo cfg-total" data-cfg="sis-banco" data-aba="sistema" id="cfg-sis-banco">
@@ -2762,7 +2910,7 @@
         
       </section>
       <section class="cfg-card cfg-largo cfg-total" data-cfg="dispositivos" data-aba="maquinas" id="cfg-dispositivos">
-        <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="4" y="9" width="7" height="11" rx="1.6" stroke="currentColor" stroke-width="1.8"/><rect x="13" y="9" width="7" height="11" rx="1.6" stroke="currentColor" stroke-width="1.8"/><path d="M7.5 9V6.5a4.5 4.5 0 019 0V9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M7.5 13v3M16.5 13v3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><div><h3>Coletores</h3><p>Coletor Central (várias máquinas num ESP32) e Coletores Individuais (um ESP32 por máquina): adoção, troca, sinal e alertas</p></div></header>
+        <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="4" y="9" width="7" height="11" rx="1.6" stroke="currentColor" stroke-width="1.8"/><rect x="13" y="9" width="7" height="11" rx="1.6" stroke="currentColor" stroke-width="1.8"/><path d="M7.5 9V6.5a4.5 4.5 0 019 0V9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M7.5 13v3M16.5 13v3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><div><h3>Coletores</h3><p>Coletor Coletivo (várias máquinas num ESP32) e Coletores Individuais (um ESP32 por máquina): adoção, troca, sinal e alertas</p></div></header>
         <div class="cfg-card-corpo" id="cfg-dispositivos-corpo"><div class="cfg-nota">Carregando…</div></div>
       </section>
       <section class="cfg-card menu-app-remoto" data-cfg="app" data-aba="acesso" id="cfg-app">
@@ -2943,7 +3091,7 @@
         <label class="config-field" for="fw-arquivo">Arquivo do firmware (.bin)
           <input type="file" id="fw-arquivo" class="input" accept=".bin" />
         </label>
-        <div class="settings-note">Use o <strong>controle_producao_horimetro.ino.bin</strong> (Arduino IDE → Sketch → Exportar binário compilado), não o <em>.merged.bin</em>. Os ciclos guardados e a configuração do Wi-Fi são mantidos; se o envio cair, o firmware atual continua. Prefira atualizar com as máquinas paradas: durante a gravação (cerca de 30 s) a leitura dos contatos pausa. Só funciona neste computador.</div>
+        <div class="settings-note">Use o <strong>coletor_coletivo.ino.bin</strong> (Arduino IDE → Sketch → Exportar binário compilado), não o <em>.merged.bin</em>. Os ciclos guardados e a configuração do Wi-Fi são mantidos; se o envio cair, o firmware atual continua. Prefira atualizar com as máquinas paradas: durante a gravação (cerca de 30 s) a leitura dos contatos pausa. Só funciona neste computador.</div>
         <div><button class="btn primary small" id="fw-enviar" type="button">Enviar e atualizar</button></div>
         <progress id="fw-progresso" max="100" value="0" hidden style="width:100%"></progress>
         <div class="esp-msg" id="fw-msg" role="status"></div>
@@ -3315,6 +3463,7 @@
   <main class="tv-grade" id="tv-grade"></main>
   <footer class="tv-rodape">
     <div class="tv-legenda"><span class="lg on">Ligada</span><span class="lg parada">Parada</span><span class="lg alerta">Parada além do limite</span><span class="lg sp">Sem produção</span><span class="lg semsinal">Sem sinal</span></div>
+    <div class="tv-pagina" id="tv-pagina" hidden></div>
     <div class="tv-atualizado" id="tv-atualizado"></div>
     <button class="tv-sair" id="tv-sair" type="button">Sair (Esc)</button>
   </footer>
@@ -3725,6 +3874,8 @@
     document.querySelectorAll("#machine-grid .machine-card").forEach((c) => c.remove());
     rebuildMachineMeta();
     machineSettings = loadMachineSettings();
+    grupoDaMaquina = {};
+    document.querySelectorAll("#machine-grid .mg-grupo").forEach((c) => c.remove());
     turnos = loadTurnos();
     extras = loadExtras();
     extrasVersao++;
@@ -3806,6 +3957,7 @@
   }
 
   let machineSettings = loadMachineSettings();
+  let grupoDaMaquina = {}; // 2.0.0-alfa.11: { id: "Linha 1" } (vem do /config)
 
   function machineName(id) {
     return machineSettings[id].nome;
@@ -5319,10 +5471,12 @@
     const metaRend = metaRendimentoPct(); // mesmo traco de meta do ranking "Rendimento por maquina"
     renderBaseCalculo();
 
+    const rendimentos = {}; // 2.0.0-alfa.11: para ordenar pelo pior rendimento
     MACHINE_IDS.forEach((id) => {
       const stats = computeStats(registrosComAndamento(id), id);
       const metros = stats ? stats.producaoM : null;
       const taxa = machineRate(id);
+      rendimentos[id] = stats && !stats.semJanela && !stats.semProducaoTotal ? stats.disponibilidadePct : null;
 
       const card = cartaoMaquina(grid, id);
       definirTexto(card, "nome", machineName(id));
@@ -5360,8 +5514,181 @@
       card.classList.toggle("bateu-meta", temBase && stats.disponibilidadePct >= metaRend);
     });
     renderAoVivo();
+    organizarGrade(rendimentos);
     renderKpis();
   }
+
+  // ---------------------------------------------------------------------
+  // 2.0.0-alfa.11: Visao geral para muitas maquinas - filtro pela situacao
+  // agora (rodando / parada / sem sinal), ordem (pior rendimento primeiro) e
+  // grupos pela linha / celula de cada maquina (Configuracoes -> Setores).
+  // Os cartoes nao sao recriados: so a ordem (CSS order) e o "hidden" mudam.
+  // ---------------------------------------------------------------------
+  const GRADE_KEY = "painel_grade_visao";
+  function lerGrade() {
+    let g = {};
+    try { g = JSON.parse(localStorage.getItem(GRADE_KEY) || "{}") || {}; } catch (e) { g = {}; }
+    return {
+      filtro: ["todas", "ligada", "parada", "semsinal"].includes(g.filtro) ? g.filtro : "todas",
+      ordem: ["numero", "pior", "nome"].includes(g.ordem) ? g.ordem : "numero",
+      agrupar: g.agrupar !== false,
+    };
+  }
+  let grade = lerGrade();
+  function salvarGrade() { try { localStorage.setItem(GRADE_KEY, JSON.stringify(grade)); } catch (e) { /* sem localStorage */ } }
+  const NOME_FILTRO = { todas: "Todas", ligada: "Rodando", parada: "Parada", semsinal: "Sem sinal" };
+  let ultimoHtmlGrade = "";
+
+  // 2.0.0-alfa.12: repetidor ou rede fora (vem no /ao-vivo) - uma faixa so
+  function renderAlertaRede() {
+    const faixa = $("#mg-rede");
+    if (!faixa) return;
+    const lista = (servidorOnline && estadoAoVivo && Array.isArray(estadoAoVivo.rede)) ? estadoAoVivo.rede : [];
+    const html = lista.map((a) => `<div class="mg-rede-item"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M2 8.5a15 15 0 0120 0M5.5 12a10 10 0 0113 0M9 15.5a5 5 0 016 0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M3 3l18 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>` +
+      `<span><strong>${a.tipo === "rede" ? "Rede fora" : "Repetidor fora?"}</strong> ${escaparHtml(a.texto.replace(/^Repetidor fora\? /, ""))}</span></div>`).join("");
+    if (faixa.innerHTML !== html) faixa.innerHTML = html;
+    faixa.hidden = !lista.length;
+  }
+
+  function organizarGrade(rendimentos) {
+    renderAlertaRede();
+    const grid = $("#machine-grid"), barra = $("#mg-ferr"), vazio = $("#mg-vazio");
+    if (!grid || !barra) return;
+    const sit = {};
+    const cont = { todas: MACHINE_IDS.length, ligada: 0, parada: 0, semsinal: 0 };
+    MACHINE_IDS.forEach((id) => { sit[id] = situacaoAgora(id); if (sit[id]) cont[sit[id]]++; });
+    const temAoVivo = MACHINE_IDS.some((id) => sit[id]);
+    const grupos = [...new Set(MACHINE_IDS.map((id) => grupoDaMaquina[id]).filter(Boolean))]
+      .sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true }));
+    const mostrarBarra = MACHINE_IDS.length >= 6 || grupos.length > 0;
+    // sem barra (setor pequeno), nada de filtro escondido - ele e guardado para todos os setores
+    const filtro = temAoVivo && mostrarBarra ? grade.filtro : "todas";
+
+    // barra (so redesenha quando muda alguma contagem ou escolha)
+    let html = "";
+    if (mostrarBarra) {
+      const chips = (temAoVivo ? ["todas", "ligada", "parada", "semsinal"] : ["todas"]).map((f) =>
+        `<button class="mg-chip mg-${f}${filtro === f ? " ativo" : ""}" type="button" data-mg-filtro="${f}" aria-pressed="${filtro === f}">` +
+        `${f !== "todas" ? "<i></i>" : ""}${NOME_FILTRO[f]} <strong>${cont[f]}</strong></button>`).join("");
+      const ordem = `<label class="mg-ordem">Ordem <select class="input" id="mg-ordem">` +
+        [["numero", "Nº da máquina"], ["pior", "Pior rendimento primeiro"], ["nome", "Nome"]].map(([v, t]) =>
+          `<option value="${v}"${grade.ordem === v ? " selected" : ""}>${t}</option>`).join("") + `</select></label>`;
+      const agrupar = grupos.length
+        ? `<button class="mg-chip mg-agrupar${grade.agrupar ? " ativo" : ""}" type="button" data-mg-agrupar aria-pressed="${grade.agrupar}" title="Agrupar os cartões pela linha / célula (Configurações → Setores)">Por linha</button>` : "";
+      html = `<div class="mg-chips">${chips}</div><div class="mg-dir">${agrupar}${ordem}</div>`;
+    }
+    if (html !== ultimoHtmlGrade) { barra.innerHTML = html; ultimoHtmlGrade = html; }
+    barra.hidden = !mostrarBarra;
+
+    // ordem dos cartoes
+    const ids = MACHINE_IDS.slice();
+    if (grade.ordem === "pior") ids.sort((a, b) => (rendimentos[a] ?? Infinity) - (rendimentos[b] ?? Infinity) || a - b);
+    else if (grade.ordem === "nome") ids.sort((a, b) => machineName(a).localeCompare(machineName(b), "pt-BR", { numeric: true }) || a - b);
+    const agrupado = grade.agrupar && grupos.length > 0;
+    const indiceGrupo = (id) => (agrupado ? (grupoDaMaquina[id] ? grupos.indexOf(grupoDaMaquina[id]) : grupos.length) : 0);
+    const visiveis = {};
+    ids.forEach((id, i) => {
+      const card = grid.querySelector(`.machine-card[data-maquina="${id}"]`);
+      if (!card) return;
+      const mostra = filtro === "todas" || sit[id] === filtro;
+      const ordemCss = String(indiceGrupo(id) * 1000 + 1 + i);
+      if (card.style.order !== ordemCss) card.style.order = ordemCss;
+      if (card.hidden === mostra) card.hidden = !mostra;
+      if (mostra) visiveis[indiceGrupo(id)] = (visiveis[indiceGrupo(id)] || 0) + 1;
+    });
+
+    // titulos dos grupos (uma linha inteira da grade)
+    const nomes = agrupado ? grupos.concat(MACHINE_IDS.some((id) => !grupoDaMaquina[id]) ? ["Sem linha"] : []) : [];
+    grid.querySelectorAll(".mg-grupo").forEach((h) => { if (!nomes.includes(h.dataset.grupo)) h.remove(); });
+    nomes.forEach((nome, gi) => {
+      let h = Array.from(grid.querySelectorAll(".mg-grupo")).find((x) => x.dataset.grupo === nome);
+      if (!h) { h = document.createElement("div"); h.className = "mg-grupo"; h.dataset.grupo = nome; grid.appendChild(h); }
+      const doGrupo = MACHINE_IDS.filter((id) => (grupoDaMaquina[id] || "Sem linha") === nome);
+      const lig = doGrupo.filter((id) => sit[id] === "ligada").length;
+      const txt = `<strong>${escaparHtml(nome)}</strong><span>${doGrupo.length} máquina${doGrupo.length === 1 ? "" : "s"}${temAoVivo ? ` · <b class="mg-lig">${lig} rodando</b>` : ""}</span>`;
+      if (h.innerHTML !== txt) h.innerHTML = txt;
+      const ordemCss = String(gi * 1000);
+      if (h.style.order !== ordemCss) h.style.order = ordemCss;
+      h.hidden = !visiveis[gi];
+    });
+
+    const nenhuma = MACHINE_IDS.length > 0 && !Object.keys(visiveis).length;
+    if (vazio) {
+      vazio.hidden = !nenhuma;
+      if (nenhuma) vazio.textContent = `Nenhuma máquina "${NOME_FILTRO[filtro].toLowerCase()}" agora.`;
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // 2.0.0-alfa.11: visao Fabrica (GET /fabrica) - um cartao por setor ativo
+  // ---------------------------------------------------------------------
+  const FAB_KEY = "painel_fabrica_recolhida";
+  let fabDados = null;
+  function renderFabrica() {
+    const sec = $("#fabrica"), alvo = $("#fab-grade");
+    if (!sec || !alvo) return;
+    const lista = (fabDados && fabDados.setores) || [];
+    sec.hidden = lista.length < 2;
+    if (sec.hidden) return;
+    let recolhida = false;
+    try { recolhida = localStorage.getItem(FAB_KEY) === "1"; } catch (e) { /* sem localStorage */ }
+    sec.classList.toggle("recolhida", recolhida);
+    const btn = $("#fab-recolher");
+    btn.textContent = recolhida ? "Mostrar" : "Recolher";
+    btn.setAttribute("aria-expanded", String(!recolhida));
+    const html = lista.map((s) => {
+      const n = s.maquinas || 0;
+      const pct = (v) => (n ? (v / n) * 100 : 0);
+      const barra = s.aoVivo
+        ? `<div class="fab-barra" title="${s.ligadas} rodando · ${s.paradas} parada(s) · ${s.semSinal} sem sinal">` +
+          `<i class="lig" style="width:${pct(s.ligadas)}%"></i><i class="par" style="width:${pct(s.paradas)}%"></i><i class="sem" style="width:${pct(s.semSinal)}%"></i></div>`
+        : `<div class="fab-barra fab-pausada" title="Leitura pausada"></div>`;
+      const media = n ? fmtDuration(Math.round(s.ligadoHojeS / n)) : "—";
+      const uso = s.usoTurnosPct === null || s.usoTurnosPct === undefined ? "—" : `${Math.round(s.usoTurnosPct)}%`;
+      // compacto: uma linha por setor - nome, rodando/total, barra, uso e alerta
+      return `<button class="fab-setor${s.setor === setorAtual.id ? " atual" : ""}" type="button" data-fab-setor="${escaparHtml(s.setor)}" ` +
+        `title="${escaparHtml(s.nome)}: ligado hoje ${media} por máquina · uso dos turnos ${uso} (aproximado: ligado ÷ tempo de turno até agora, sem refeição e calendário)">` +
+        `<span class="fab-nome">${escaparHtml(s.nome)}</span>` +
+        `<span class="fab-agora">${s.aoVivo ? `<strong>${s.ligadas}</strong>/${n}` : `<em>pausada</em>`}</span>` + barra +
+        `<span class="fab-uso">${uso}<small>uso</small></span>` +
+        (s.aoVivo && s.semSinal ? `<span class="fab-alerta">${s.semSinal} sem sinal</span>` : "") + `</button>`;
+    }).join("");
+    if (alvo.innerHTML !== html) alvo.innerHTML = html;
+  }
+  async function consultarFabrica() {
+    if (!servidorOnline || document.hidden) return;
+    const visao = document.getElementById("view-visao");
+    if (visao && !visao.classList.contains("active")) return;
+    try {
+      const res = await fetch(CONTROLE_URL + "/fabrica", { cache: "no-store" });
+      fabDados = res.ok ? await res.json() : null;
+    } catch (e) { fabDados = null; }
+    renderFabrica();
+  }
+  setInterval(consultarFabrica, 15000);
+  setTimeout(consultarFabrica, 1500);
+
+  document.addEventListener("click", (ev) => {
+    const fs = ev.target.closest("[data-fab-setor]");
+    if (fs) {
+      const sel = $("#sector-select");
+      if (sel && sel.value !== fs.dataset.fabSetor) { sel.value = fs.dataset.fabSetor; sel.dispatchEvent(new Event("change")); }
+      renderFabrica();
+      return;
+    }
+    if (ev.target.closest("#fab-recolher")) {
+      const sec = $("#fabrica");
+      try { localStorage.setItem(FAB_KEY, sec.classList.contains("recolhida") ? "0" : "1"); } catch (e) { /* sem localStorage */ }
+      renderFabrica();
+      return;
+    }
+    const f = ev.target.closest("[data-mg-filtro]");
+    if (f) { grade.filtro = f.dataset.mgFiltro; salvarGrade(); renderMachineGrid(); return; }
+    if (ev.target.closest("[data-mg-agrupar]")) { grade.agrupar = !grade.agrupar; salvarGrade(); renderMachineGrid(); }
+  });
+  document.addEventListener("change", (ev) => {
+    if (ev.target.id === "mg-ordem") { grade.ordem = ev.target.value; salvarGrade(); renderMachineGrid(); }
+  });
 
   // ---------------------------------------------------------------------
   // Faixa de indicadores (KPIs) da Visao geral - consolida todas as
@@ -5372,6 +5699,16 @@
   function definirKpi(id, texto) {
     const alvo = document.getElementById(id);
     if (alvo && alvo.innerHTML !== texto) alvo.innerHTML = texto;
+  }
+
+  // 2.0.0-alfa.11: "ligada" | "parada" | "semsinal" | null (sem servidor ou
+  // leitura pausada) - usado no aro do cartao e no filtro da Visao geral
+  function situacaoAgora(id) {
+    if (!servidorOnline || !estadoAoVivo) return null;
+    if (!estadoAoVivo.rodando) return null;
+    const info = estadoAoVivo.maquinas ? estadoAoVivo.maquinas[id] : null;
+    if (!info || info.segundosSemSinal > SEGUNDOS_SEM_SINAL) return "semsinal";
+    return info.ligado ? "ligada" : "parada";
   }
 
   function maquinaLigadaAgora(id) {
@@ -5410,8 +5747,13 @@
       const alvo = document.getElementById(`live-${id}`);
       if (!alvo) return;
       const card = alvo.closest(".machine-card");
-      if (card) card.classList.toggle("is-running", maquinaLigadaAgora(id) === true);
       const info = estadoAoVivo && estadoAoVivo.maquinas ? estadoAoVivo.maquinas[id] : null;
+      if (card) { // 2.0.0-alfa.11: aro da situacao (ligada / parada / sem sinal)
+        const sit = situacaoAgora(id);
+        card.classList.toggle("is-running", sit === "ligada");
+        card.classList.toggle("is-parada", sit === "parada");
+        card.classList.toggle("is-semsinal", sit === "semsinal");
+      }
       const aplicar = (classe, html) => {
         if (alvo.className !== classe) alvo.className = classe;
         if (alvo.innerHTML !== html) alvo.innerHTML = html;
@@ -7046,6 +7388,10 @@
       }
 
       let mudouMaquina = false;
+      // 2.0.0-alfa.11: linha / celula (so do servidor - nao volta no envio das maquinas)
+      const gruposNovos = {};
+      MACHINE_IDS.forEach((id) => { const g = dados.maquinas && dados.maquinas[id] && dados.maquinas[id].grupo; if (g) gruposNovos[id] = String(g); });
+      if (JSON.stringify(gruposNovos) !== JSON.stringify(grupoDaMaquina)) { grupoDaMaquina = gruposNovos; mudouMaquina = true; }
       MACHINE_IDS.forEach((id) => {
         const item = dados.maquinas && dados.maquinas[id];
         if (!item || typeof item.nome !== "string" || !item.nome.trim()) return;
@@ -8671,7 +9017,31 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
         `<div class="tvm-meio"><div class="tvm-anel"></div><div class="tvm-dados"></div></div><div class="tvm-linha"><div class="tvm-svg"></div><div class="tvm-horas"></div></div></article>`).join("");
     }
     const ratio = window.innerWidth / Math.max(1, window.innerHeight);
-    grade.style.setProperty("--tv-cols", n <= 1 ? 1 : n <= 2 ? 2 : n <= 4 ? (ratio > 2.3 ? 4 : 2) : n <= 6 ? 3 : 4);
+    // 2.0.0-alfa.12: mais de 12 maquinas = paginas (3 linhas de 4, ou de 6 em
+    // tela bem larga) que trocam sozinhas a cada TV_PAGINA_S; setas mudam.
+    const paginar = n > 12 && window.innerWidth > 900;
+    const cols = paginar ? (ratio > 2.1 ? 6 : 4) : n <= 1 ? 1 : n <= 2 ? 2 : n <= 4 ? (ratio > 2.3 ? 4 : 2) : n <= 6 ? 3 : 4;
+    const porPagina = paginar ? cols * 3 : n;
+    const paginas = Math.max(1, Math.ceil(n / porPagina));
+    if (Date.now() - tvPaginaDesde >= TV_PAGINA_S * 1000) { tvPagina++; tvPaginaDesde = Date.now(); }
+    tvPagina = ((tvPagina % paginas) + paginas) % paginas;
+    grade.style.setProperty("--tv-cols", cols);
+    grade.style.setProperty("--tv-rows", 3);
+    grade.classList.toggle("paginada", paginar);
+    MACHINE_IDS.forEach((id, i) => {
+      const c = grade.querySelector(`[data-tv="${id}"]`);
+      const mostra = !paginar || Math.floor(i / porPagina) === tvPagina;
+      if (c && c.hidden === mostra) c.hidden = !mostra;
+    });
+    const pag = $("#tv-pagina");
+    pag.hidden = !paginar;
+    if (paginar) {
+      const alertaNa = (p) => estados.some((x, i) => x.al && Math.floor(i / porPagina) === p);
+      const passou = Math.min(1, (Date.now() - tvPaginaDesde) / (TV_PAGINA_S * 1000));
+      definirHtml(pag, `<span>Página ${tvPagina + 1} de ${paginas}</span><span class="tv-pagina-pontos">` +
+        Array.from({ length: paginas }, (_, p) => `<i class="${p === tvPagina ? "atual" : alertaNa(p) ? "alerta" : ""}"></i>`).join("") +
+        `</span><span class="tv-pagina-barra"><b style="width:${Math.round(passou * 100)}%"></b></span>`);
+    }
     estados.forEach(({ id, e, al, sp }) => {
       const card = grade.querySelector(`[data-tv="${id}"]`);
       if (!card) return;
@@ -8709,8 +9079,17 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
     clearTimeout(tvCursorTimer);
     tvCursorTimer = setTimeout(() => ov.classList.add("sem-cursor"), 3000);
   }
+  const TV_PAGINA_S = 15;
+  let tvPagina = 0, tvPaginaDesde = Date.now();
+  function trocarPaginaTV(passo) { tvPagina += passo; tvPaginaDesde = Date.now(); renderTV(); }
+  document.addEventListener("keydown", (ev) => {
+    if (!$("#tv-overlay").classList.contains("visible")) return;
+    if (ev.key === "ArrowRight" || ev.key === "PageDown") { ev.preventDefault(); trocarPaginaTV(1); }
+    else if (ev.key === "ArrowLeft" || ev.key === "PageUp") { ev.preventDefault(); trocarPaginaTV(-1); }
+  });
   function abrirTV() {
     $("#tv-overlay").classList.add("visible");
+    tvPagina = 0; tvPaginaDesde = Date.now();
     tvChaveGrade = "";
     renderTV();
     clearInterval(tvTimer); clearInterval(tvRelogioTimer);
@@ -8855,6 +9234,10 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
     return base + (selectedShift !== "all" ? `_${String(turnoNome(selectedShift)).normalize("NFD").replace(/[^\w]+/g, "").toLowerCase() || "turno" + (selectedShift + 1)}` : "");
   }
   function nomeArquivoRelatorio(rel, ext) {
+    if (rel.rapido) { // periodo da janela "Gerar relatorio"
+      const d = chaveDia(+limitesPeriodo(relf.per, relf.ref)[0]);
+      return `${rel.arquivo}_${relf.per === "dia" ? d : relf.per === "semana" ? `semana_${d}` : relf.per === "mes" ? d.slice(0, 7) : d.slice(0, 4)}.${ext}`;
+    }
     return `${rel.arquivo || rel.id}_${rotuloPeriodoArquivo()}.${ext}`;
   }
   var SEM_JANELA = "Precisa do horário real dos ciclos e de turnos cadastrados (filtro Dia, Semana, Mês ou Ano).";
@@ -9444,6 +9827,83 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
     };
   }
 
+  // 2.0.0-alfa.12: HISTORICO RAPIDO - direto do resumo diario do servidor
+  // (GET /api/v2/resumo, uma linha por dia e maquina): nao baixa os ciclos,
+  // entao um ano (ou varios) de 50 maquinas abre em segundos. Dia inteiro,
+  // todos os turnos: rendimento e paradas continuam nos outros relatorios.
+  var histRapido = { chave: "", dados: null, erro: "" };
+  function periodoHistRapido() {
+    const [ini, fim] = limitesPeriodo(relf.per, relf.ref);
+    const ate = new Date(Math.min(+fim - 1, Date.now()));
+    return { de: diaIsoDe(+ini), ate: diaIsoDe(+ate) };
+  }
+  async function carregarHistRapido() {
+    const { de, ate } = periodoHistRapido();
+    const chave = `${setorAtual.id}|${de}|${ate}`;
+    if (histRapido.chave === chave && histRapido.dados && de !== diaIsoDe(Date.now()) && ate !== diaIsoDe(Date.now())) return;
+    histRapido = { chave, dados: null, erro: "" };
+    try {
+      const res = await fetch(`${CONTROLE_URL}/api/v2/resumo?setor=${encodeURIComponent(setorAtual.id)}&de=${de}&ate=${ate}&agrupar=dia_maquina`, { cache: "no-store" });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.erro || d.mensagem || `HTTP ${res.status}`);
+      if (histRapido.chave === chave) histRapido.dados = d;
+    } catch (e) {
+      if (histRapido.chave === chave) histRapido.erro = e.message || "servidor indisponível";
+    }
+  }
+  function relHistoricoRapido() {
+    if (histRapido.erro) return { vazio: `Não foi possível buscar o resumo no servidor (${histRapido.erro}).` };
+    const d = histRapido.dados;
+    if (!d) return { vazio: "Carregando o resumo do servidor…" };
+    const linhasSrv = (d.linhas || []).filter((l) => MACHINE_IDS.includes(Number(l.maquina)));
+    if (!linhasSrv.length) return { vazio: "Nenhum ciclo gravado neste período." };
+    const porMes = relf.per === "ano" || (msDeChave(d.ate) - msDeChave(d.de)) > 62 * 86400000;
+    const chaveDe = (dia) => (porMes ? dia.slice(0, 7) : dia);
+    const rotulo = (k) => (porMes ? new Date(Number(k.slice(0, 4)), Number(k.slice(5, 7)) - 1, 1).toLocaleDateString("pt-BR", { month: "short", year: "numeric" }).replace(".", "").replace(" de ", "/") : ddmmDe(msDeChave(k)));
+    const maq = {}, per = new Map();
+    MACHINE_IDS.forEach((id) => { maq[id] = { ciclos: 0, lig: 0, prod: null, dias: new Set() }; });
+    linhasSrv.forEach((l) => {
+      const id = Number(l.maquina), m = maq[id];
+      const tx = taxaEm(id, msDeChave(l.dia) + 12 * 3600000);
+      const prod = tx > 0 ? (l.segundosLigada / 60) * tx : null;
+      m.ciclos += l.ciclos; m.lig += l.segundosLigada; m.dias.add(l.dia);
+      if (prod !== null) m.prod = (m.prod || 0) + prod;
+      const k = chaveDe(l.dia);
+      if (!per.has(k)) per.set(k, { ciclos: 0, lig: 0, prod: null, maq: {}, dias: new Set() });
+      const p = per.get(k);
+      p.ciclos += l.ciclos; p.lig += l.segundosLigada; p.dias.add(l.dia);
+      p.maq[id] = (p.maq[id] || 0) + l.segundosLigada;
+      if (prod !== null) p.prod = (p.prod || 0) + prod;
+    });
+    const chaves = [...per.keys()].sort();
+    const totLig = linhasSrv.reduce((a, l) => a + l.segundosLigada, 0);
+    const totCic = linhasSrv.reduce((a, l) => a + l.ciclos, 0);
+    const totProd = MACHINE_IDS.some((id) => maq[id].prod !== null) ? MACHINE_IDS.reduce((a, id) => a + (maq[id].prod || 0), 0) : null;
+    const diasN = new Set(linhasSrv.map((l) => l.dia)).size;
+    const linhasMaq = MACHINE_IDS.map((id) => {
+      const m = maq[id];
+      return [machineName(id), grupoDaMaquina[id] || "", m.dias.size, m.ciclos, m.lig, m.dias.size ? m.lig / m.dias.size : 0, m.prod];
+    });
+    const linhasPer = chaves.map((k) => { const p = per.get(k); return [rotulo(k), p.dias.size, p.ciclos, p.lig, p.prod]; });
+    return {
+      resumo: [["Tempo ligado", fmtDuration(Math.round(totLig)), `${diasN} dia(s) com ciclos`],
+        ["Ciclos", totCic.toLocaleString("pt-BR"), `${MACHINE_IDS.length} máquina(s)`],
+        ["Produção estimada", totProd !== null ? `${Math.round(totProd).toLocaleString("pt-BR")} m` : "sem taxa", "tempo ligado × taxa do dia"]],
+      secoes: [
+        { titulo: "Por máquina", colunas: [{ t: "Máquina", tipo: "txt", larg: 22 }, { t: "Linha", tipo: "txt", larg: 12 }, { t: "Dias", tipo: "int" }, { t: "Ciclos", tipo: "int" },
+          { t: "Ligada", tipo: "dur" }, { t: "Média por dia", tipo: "dur" }, { t: "Produção", tipo: "m" }],
+          linhas: linhasMaq, total: ["Total", "", diasN, totCic, totLig, diasN ? totLig / diasN : 0, totProd] },
+        { titulo: porMes ? "Por mês" : "Por dia", colunas: [{ t: porMes ? "Mês" : "Dia", tipo: "txt", larg: 12 }, { t: "Dias", tipo: "int" }, { t: "Ciclos", tipo: "int" },
+          { t: "Ligada (soma)", tipo: "dur" }, { t: "Produção", tipo: "m" }],
+          linhas: linhasPer, total: ["Total", diasN, totCic, totLig, totProd] }
+      ],
+      graficos: [{ tipo: "colunas", empilhado: true, titulo: `Tempo ligado por ${porMes ? "mês" : "dia"}`, unidade: "dur",
+        categorias: chaves.map(rotulo),
+        series: MACHINE_IDS.map((id) => ({ nome: machineName(id), cor: corMaquinaHex(id), valores: chaves.map((k) => Math.round(per.get(k).maq[id] || 0)) })) }],
+      nota: "Direto do resumo diário do servidor (dia inteiro, todos os turnos): rápido mesmo com anos de histórico. Rendimento, paradas e turnos estão nos outros relatórios."
+    };
+  }
+
   var RELATORIOS = [
     { id: "resumo", arquivo: "resumo_executivo", titulo: "Resumo executivo", cor: "#e25508", desc: "Indicadores do período, cada máquina contra a meta e o resultado de cada turno.",
       itens: ["Indicadores gerais", "Por máquina", "Por turno"], icone: '<path d="M4 19V9M10 19V5M16 19v-6M22 19H2" stroke-linecap="round"/>', montar: relResumo },
@@ -9462,16 +9922,25 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
     { id: "disciplina", arquivo: "disciplina_de_turno", titulo: "Disciplina de turno", cor: "#475569", desc: "Atraso na primeira partida e saída antecipada de cada máquina em cada turno.",
       itens: ["Partida × início do turno", "Desligamento × fim do turno"], icone: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6" stroke-linecap="round"/>', montar: relDisciplina },
     { id: "ciclos", arquivo: "ciclos_registrados", titulo: "Ciclos registrados", cor: "#0f766e", desc: "Todos os ciclos do filtro, com turno, horário, duração, produção e status.",
-      itens: ["Lista completa de ciclos", "Totais"], icone: '<rect x="3.5" y="4" width="17" height="16" rx="2.5"/><path d="M3.5 9.5h17M9 9.5V20"/>', montar: relCiclos }
+      itens: ["Lista completa de ciclos", "Totais"], icone: '<rect x="3.5" y="4" width="17" height="16" rx="2.5"/><path d="M3.5 9.5h17M9 9.5V20"/>', montar: relCiclos },
+    { id: "historico", arquivo: "historico_rapido", titulo: "Histórico rápido", cor: "#0369a1", rapido: true, desc: "Tempo ligado, ciclos e produção por máquina e por dia ou mês — direto do resumo do servidor, rápido mesmo com anos de dados.",
+      itens: ["Por máquina", "Por dia (ou por mês no ano)"], icone: '<path d="M3 12a9 9 0 1 0 3-6.7" stroke-linecap="round"/><path d="M3 4v4h4M12 7.5V12l3 2" stroke-linecap="round" stroke-linejoin="round"/>', montar: relHistoricoRapido }
   ];
+  function soRelatoriosRapidos(ids) { return ids.length > 0 && ids.every((id) => (RELATORIOS.find((r) => r.id === id) || {}).rapido); }
   // Aviso no topo dos relatorios que usam o tempo de turno (todos menos
   // Ciclos, que mostra a duracao bruta): evita somar intervalo como parada.
   var AVISO_DESCONTOS = "Atenção: os intervalos de refeição, as paradas programadas (feriado, folga, reunião, manutenção…) e os períodos em que a máquina foi marcada como \"Sem produção\" já estão descontados. Eles não contam como tempo disponível nem como tempo parado — o tempo parado é só o de dentro do turno, fora desses períodos.";
   function montarRelatorio(rel) {
     let dados;
     try { dados = rel.montar(); } catch (e) { dados = { vazio: "Não foi possível montar este relatório (" + e.message + ")." }; }
-    const aviso = rel.id !== "ciclos" && !dados.vazio ? AVISO_DESCONTOS : "";
-    return { ...rel, ...dados, aviso, ctx: contextoRelatorio() };
+    const aviso = rel.id !== "ciclos" && !rel.rapido && !dados.vazio ? AVISO_DESCONTOS : "";
+    const ctx = contextoRelatorio();
+    if (rel.rapido) { // 2.0.0-alfa.12: o periodo escolhido na janela (o filtro da tela nao muda)
+      const NOME = { dia: "Dia", semana: "Semana", mes: "Mês", ano: "Ano" };
+      ctx.periodo = `${NOME[relf.per] || ""}: ${formatarRotuloPeriodo(relf.per, relf.ref)}`;
+      ctx.turno = "Todos os turnos (dia inteiro)";
+    }
+    return { ...rel, ...dados, aviso, ctx };
   }
 
   // ---- pagina ----
@@ -9496,7 +9965,8 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
       paradas: temR ? `${paradas.length} paradas · ${fmtDuration(paradas.reduce((a, p) => a + p.durS, 0))}` : null,
       motivos: temR ? `${paradas.filter((p) => motivoDe(p.id, p.inicio)).length} de ${paradas.length} com motivo` : null,
       disciplina: temR ? `${R.linhas.filter((l) => l.idx !== HORA_EXTRA).length} turno(s) analisados` : null,
-      ciclos: `${records.length.toLocaleString("pt-BR")} ciclos`
+      ciclos: `${records.length.toLocaleString("pt-BR")} ciclos`,
+      historico: "Escolha o período: dia, semana, mês ou ano"
     };
     const html = RELATORIOS.map((rel) => {
       const info = rapido[rel.id];
@@ -9958,7 +10428,7 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
   }
   function confirmarFiltroRelatorio(acao, botao) {
     const { ids } = relf;
-    if (usingRealTime) {
+    if (usingRealTime && !soRelatoriosRapidos(ids)) { // so o Historico rapido: nao baixa os ciclos do periodo
       periodoSelecionado = relf.per;
       dataReferencia = new Date(relf.ref);
       selectedShift = relf.turno;
@@ -10001,9 +10471,13 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
   document.querySelectorAll("[data-relf-acao]").forEach((b) => b.addEventListener("click", async () => {
     // 2.0: setor novo (janela de dados) - garante o periodo do relatorio e o
     // anterior (comparacao) ANTES de gerar; no legado nao espera nada
-    if (janelaDesde !== null) {
+    const rapido = relf.ids.some((id) => (RELATORIOS.find((r) => r.id === id) || {}).rapido);
+    if ((janelaDesde !== null && !soRelatoriosRapidos(relf.ids)) || rapido) {
       b.disabled = true;
-      try { await garantirJanela(+limitesPeriodo(relf.per, deslocarPeriodo(relf.per, relf.ref, -1))[0]); } finally { b.disabled = false; }
+      try {
+        if (rapido) await carregarHistRapido(); // 2.0.0-alfa.12: so o resumo diario
+        if (janelaDesde !== null && !soRelatoriosRapidos(relf.ids)) await garantirJanela(+limitesPeriodo(relf.per, deslocarPeriodo(relf.per, relf.ref, -1))[0]);
+      } finally { b.disabled = false; }
     }
     confirmarFiltroRelatorio(b.dataset.relfAcao, b);
   }));
@@ -11702,7 +12176,7 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
     const arquivo = $("#fw-arquivo").files[0], msg = $("#fw-msg"), btn = $("#fw-enviar"), prog = $("#fw-progresso");
     msg.className = "esp-msg erro";
     if (!arquivo) { msg.textContent = "Escolha o arquivo .bin do firmware."; return; }
-    if (/merged|bootloader|partitions/i.test(arquivo.name)) { msg.textContent = "Use o controle_producao_horimetro.ino.bin (não o .merged.bin, .bootloader.bin ou .partitions.bin)."; return; }
+    if (/merged|bootloader|partitions/i.test(arquivo.name)) { msg.textContent = "Use o coletor_coletivo.ino.bin (não o .merged.bin, .bootloader.bin ou .partitions.bin)."; return; }
     if (!confirm(`Gravar "${arquivo.name}" no controlador agora?\n\nEle reinicia sozinho no fim (cerca de 30 s a 1 min). Os ciclos guardados são mantidos.`)) return;
     btn.disabled = true; prog.hidden = false; prog.value = 0;
     msg.className = "esp-msg"; msg.textContent = "Enviando o arquivo…";

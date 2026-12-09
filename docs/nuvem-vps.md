@@ -72,7 +72,7 @@ Requisitos: Ubuntu 22.04/24.04 ou Debian 12, acesso SSH com `sudo`, portas
    (resolve para 104.21.7.220 / 172.67.156.123). Assim o ESP32 **nunca**
    conseguiria enviar: a Cloudflare entrega certificado do Google Trust
    Services (WE1 ← GTS Root R4), mas o ESP32 só confia na Let's Encrypt
-   (`firmware/controle_producao_horimetro/certificados.h`), e a proteção
+   (`firmware/coletor_coletivo/certificados.h`), e a proteção
    anti-robô dela responde `error code: 1010` a quem não é navegador. No
    painel da Cloudflare: registro **A** `santex` → **IP da VPS**, proxy
    **desligado** (nuvem cinza).

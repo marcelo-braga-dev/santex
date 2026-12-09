@@ -33,6 +33,7 @@ import calendar
 import csv
 import json
 import os
+import re
 import sys
 import time
 from datetime import datetime
@@ -133,7 +134,7 @@ class Aparelho:
             raise ErroProvisionamento("STATUS ilegível") from None
 
 
-def provisionar(aparelho, mestra, ssid, senha, servidor, ap_senha="", hora=None, reiniciar=True):
+def provisionar(aparelho, mestra, ssid, senha, servidor, ap_senha="", hora=None, reiniciar=True, tentativas_id=10):
     """Provisiona e confere. Devolve o STATUS final (dict). Nunca registra a
     chave nem as senhas no log."""
     if not mestra:
@@ -145,7 +146,7 @@ def provisionar(aparelho, mestra, ssid, senha, servidor, ap_senha="", hora=None,
     servidor = (servidor or "").strip().rstrip("/")
     if not servidor.startswith("http://"):
         raise ErroProvisionamento("servidor precisa começar com http:// (ex.: http://<IP-do-computador>)")
-    dispositivo = aparelho.identificar()
+    dispositivo = aparelho.identificar(tentativas_id)
     aparelho.log(f"Aparelho: {dispositivo}")
     chave = receptor_push.chave_do_aparelho(mestra, dispositivo)
     aparelho.comando(f"SSID {ssid}")
@@ -215,16 +216,140 @@ def ler_aparelho(porta):
         return aparelho.status()
 
 
-def preparar_pela_usb(porta, mestra, ssid, senha, servidor, ap_senha="", registro=None):
-    """Provisiona pela USB (o que o terminal fazia) e devolve o STATUS."""
-    with _trava_usb, _abrir(porta) as ser:
-        st = provisionar(Aparelho(ser, log=lambda *_: None), mestra, ssid, senha, servidor, ap_senha=ap_senha)
+def preparar_pela_usb(porta, mestra, ssid, senha, servidor, ap_senha="", registro=None, gravar=None, apagar=False):
+    """Provisiona pela USB (o que o terminal fazia) e devolve o STATUS.
+    2.0.0-alfa.13: gravar = [(endereco, arquivo)] grava o firmware antes
+    (apagar=True apaga a flash inteira antes - placa nova ou com outro
+    programa; sem apagar, os ciclos guardados e a configuracao ficam)."""
+    with _trava_usb:
+        try:
+            if gravar:
+                _gravar_firmware(porta, gravar, apagar)
+            _progresso("preparando", 95)
+            with _abrir(porta) as ser:
+                # depois de gravar, a 1a partida formata a memoria dos ciclos: espera mais
+                st = provisionar(Aparelho(ser, log=lambda *_: None), mestra, ssid, senha, servidor, ap_senha=ap_senha,
+                                 tentativas_id=30 if gravar else 10)
+        finally:
+            _progresso("", 0)
     if registro:
         try:
             registrar(st, ssid, servidor, registro)
         except OSError:
             pass  # o registro e so conferencia
     return st
+
+
+# ---------------------------------------------------------------------------
+# 2.0.0-alfa.13: reconhecer a placa e gravar o firmware pela USB (esptool)
+# ---------------------------------------------------------------------------
+BAUD_COLETIVO = 9600
+ASSINATURA_COLETIVO = "horimetro"  # 1a linha do Coletor Coletivo: "Controle de producao - horimetro (...)"
+BAUD_GRAVACAO = 460800
+_estado_usb = {"etapa": "", "pct": 0}
+
+
+def _progresso(etapa, pct):
+    _estado_usb.update(etapa=etapa, pct=max(0, min(100, int(pct))))
+
+
+def progresso():
+    """{etapa, pct} do preparo em andamento (o painel consulta enquanto espera)."""
+    return dict(_estado_usb)
+
+
+def _parece_coletivo(porta, segundos=3.0):
+    """Escuta (sem enviar nada) a abertura da placa a 9600: o Coletor Coletivo
+    se apresenta com "Controle de producao - horimetro". Nunca se manda
+    comando a ele por aqui (o "X" dele apaga os ciclos)."""
+    import serial
+    try:
+        ser = serial.Serial(porta, BAUD_COLETIVO, timeout=0.3)
+    except serial.SerialException:
+        raise ErroProvisionamento(f"não consegui abrir a {porta}: a placa está conectada (cabo de dados)? Feche o monitor "
+                                  "serial do Arduino IDE, se estiver aberto.") from None
+    try:
+        fim = time.monotonic() + segundos
+        while time.monotonic() < fim:
+            if ASSINATURA_COLETIVO in ser.readline().decode("ascii", errors="replace").lower():
+                return True
+        return False
+    finally:
+        ser.close()
+
+
+def reconhecer_placa(porta):
+    """O que esta na USB: {"tipo": "individual", "status": {...}} (Coletor
+    Individual respondendo), {"tipo": "coletivo"} (o Coletor Coletivo - nunca
+    gravar) ou {"tipo": "desconhecida"} (placa nova, vazia ou com outro
+    programa: precisa gravar o firmware)."""
+    with _trava_usb:
+        if _parece_coletivo(porta):
+            return {"tipo": "coletivo"}
+        with _abrir(porta) as ser:
+            aparelho = Aparelho(ser, log=lambda *_: None)
+            try:
+                aparelho.identificar(tentativas=6)
+            except ErroProvisionamento:
+                return {"tipo": "desconhecida"}
+            return {"tipo": "individual", "status": aparelho.status()}
+
+
+class _SaidaEsptool:
+    """Recebe o que o esptool escreve e transforma em progresso (o .exe
+    nao tem console: sem isso o print do esptool falharia)."""
+
+    def __init__(self, base, faixa, partes=1):
+        self.base, self.faixa, self.texto = base, faixa, []
+        self.partes, self.parte = max(1, partes), 0  # um arquivo de cada vez, cada um de 0 a 100%
+
+    def write(self, texto):
+        self.texto.append(texto)
+        del self.texto[:-40]
+        for pct in re.findall(r"(\d{1,3}(?:\.\d)?) ?%", texto):
+            feito = (min(self.parte, self.partes - 1) + float(pct) / 100) / self.partes
+            _progresso("gravando", self.base + feito * self.faixa)
+        self.parte += texto.count("Hash of data verified")
+        return len(texto)
+
+    def flush(self):
+        pass
+
+    def ultimas(self):
+        return " ".join("".join(self.texto).split())[-200:]
+
+
+def _rodar_esptool(argumentos, saida):
+    import contextlib
+    import esptool
+    with contextlib.redirect_stdout(saida), contextlib.redirect_stderr(saida):
+        try:
+            esptool.main(argumentos)
+        except SystemExit as fim:
+            if fim.code not in (0, None):
+                raise ErroProvisionamento("a gravação falhou: " + (saida.ultimas() or str(fim.code))) from None
+        except Exception as erro:  # noqa: BLE001 - FatalError do esptool, porta caiu...
+            raise ErroProvisionamento(f"a gravação falhou: {erro}. Se repetir, segure o botão BOOT da placa ao "
+                                      "clicar em gravar (algumas placas não entram no modo de gravação sozinhas)") from None
+
+
+def _gravar_firmware(porta, arquivos, apagar=False):
+    """Grava bootloader + particoes + boot_app0 + programa (o que o Arduino
+    IDE faz no "Carregar"). Chamado com _trava_usb."""
+    try:
+        import esptool  # noqa: F401
+    except ImportError:
+        raise ErroProvisionamento("falta o gravador de firmware (pip install -r app/requirements.txt)") from None
+    base = ["--chip", "esp32", "--port", porta, "--baud", str(BAUD_GRAVACAO)]
+    if apagar:
+        _progresso("apagando a placa", 2)
+        _rodar_esptool(base + ["erase-flash"], _SaidaEsptool(2, 0))
+    _progresso("gravando", 10)
+    mapa = [x for endereco, caminho in arquivos for x in (endereco, caminho)]
+    _rodar_esptool(base + ["write-flash", "-z", "--flash-mode", "keep", "--flash-freq", "keep", "--flash-size", "keep"] + mapa,
+                   _SaidaEsptool(10, 80, len(arquivos)))
+    _progresso("reiniciando a placa", 92)
+    time.sleep(1.5)
 
 
 def enderecos_deste_computador():

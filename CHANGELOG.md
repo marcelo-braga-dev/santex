@@ -1,5 +1,175 @@
 # Histórico de versões
 
+## 2.0.0-alfa.13 — firmware no próprio app, gravação pela USB, revisão das ondas e "Coletor Coletivo" (app 2.0.0-alfa.13 · firmware do Coletor Individual 4.0.0-alfa.6 · firmware do Coletor Coletivo 3.2.2 · programa remoto sem mudança)
+
+Este pacote reúne quatro coisas:
+- **firmware dos coletores no próprio app**, gravado na placa pelo painel;
+- correções de uma revisão profunda das alfa.10–12;
+- a troca de nome pedida pelo usuário;
+- o guia do dia a dia, em `docs/coletores-dia-a-dia.md`.
+
+A 3.2.2 do Coletor Coletivo só muda o nome do `.bin` na página de
+atualização: não precisa regravar.
+
+- **O firmware do Coletor Individual vem dentro do `.exe`.** Ao abrir, o app
+  instala sozinho a versão embutida quando ela é mais nova que a guardada
+  (nunca durante uma atualização em ondas). Não é mais preciso enviar o `.bin`;
+  o botão virou "Enviar outro firmware (.bin)", para casos especiais.
+  - `ferramentas/compilar_firmware.py` compila (com o `arduino-cli` do Arduino
+    IDE) e deixa os 4 arquivos da gravação em `firmware/coletor_individual/build/`,
+    fora do git.
+  - O `gerar/exe_fabrica.py` compila se o `.ino` mudou e recusa gerar sem o
+    firmware da mesma versão.
+  - Módulo novo: `ferramentas/firmware_coletor.py`.
+- **"+ Novo coletor (USB)" grava o firmware.** Placa nova de fábrica, troca ou
+  manutenção: um clique confere a placa, grava o firmware se faltar ou estiver
+  desatualizado, prepara e adota na máquina.
+  - A placa de fábrica é apagada antes, com confirmação.
+  - Um Coletor Individual é regravado **sem apagar**: ciclos e configuração
+    ficam.
+  - A barra de progresso acompanha a gravação (`GET /coletores/usb?progresso=1`).
+  - Gravador: `esptool` 5.x (novo em `app/requirements.txt`, empacotado no `.exe`).
+  - Testado numa ESP32 nova: 32 s da placa de fábrica até o coletor preparado.
+- **O Coletor Coletivo nunca é gravado por aqui.** O painel o reconhece só
+  escutando a Serial a 9600, sem mandar comando (`reconhecer_placa`: individual,
+  coletivo ou desconhecida), e recusa apagá-lo.
+- **Substituição no preparo.** Se a máquina escolhida já tem coletor, o painel
+  pergunta e troca: o antigo vira reserva e o histórico fica.
+- **Versão do firmware em cada coletor.** O selo mostra "✓" (em dia) ou
+  "desatualizado". A barra mostra o firmware do computador, de onde veio e
+  quantos coletores estão desatualizados.
+
+- **"Coletor Central" passa a se chamar "Coletor Coletivo"** em todo o painel,
+  código, documentação e histórico. A pasta do firmware
+  `firmware/controle_producao_horimetro/` virou `firmware/coletor_coletivo/`
+  (sketch `coletor_coletivo.ino`; o `.bin` exportado agora é
+  `coletor_coletivo.ino.bin`). O `gerar_segredos.py` grava o `segredos.h`
+  na pasta nova. O campo `centrais` do `GET /sistema` virou `coletivos`. O
+  perfil interno continua `multi`.
+- **Atualização em ondas** (`ferramentas/campanha_ota.py`):
+  - um texto antigo na saúde do aparelho ("voltou para esta versao (a nova
+    falhou)", que o firmware repete em todo boot, ou o erro de uma tentativa
+    anterior) não para mais a campanha: a referência é tirada quando o
+    "ota" é **entregue**, e erros e reinícios só contam em envios depois
+    disso;
+  - um reinício comum antes da entrega, ou enquanto o aparelho espera a
+    máquina parar, não para mais a campanha;
+  - "Parar" congela os prazos: quem estava atualizando não falha durante a
+    pausa e o "Continuar" não o pula mais;
+  - "falha ao ativar o firmware" é reconhecido como erro (antes o aparelho
+    baixava o arquivo de novo a cada envio por 15 min);
+  - coletores **novos** (ainda não adotados) entram na campanha, primeiro,
+    com os de reserva; o botão "Atualizar todos em ondas (N)" conta só quem
+    a campanha atualiza (com sinal);
+  - o `GET /dispositivos` não dá mais erro 500 de vez em quando (cópia do
+    estado da campanha).
+- **Firmware do Coletor Individual 4.0.0-alfa.6**: depois de gravar a imagem
+  nova, ignora outro "ota" até reiniciar (antes, um segundo pedido logo em
+  seguida apagava a imagem recém-gravada e o aparelho voltava para a versão
+  antiga); a espera da máquina parar (até 1 h) recomeça se os pedidos
+  pararam por mais de 5 min.
+- **Enviar firmware durante uma campanha** mostra a mensagem certa (antes:
+  "Servidor indisponível.").
+- **"Rede fora"**: um coletor sem ponto de acesso conhecido (ex.: o Coletor
+  Coletivo no cabo) não gera mais um "sem sinal" à parte nem impede o alerta.
+- **Visão geral**: num setor pequeno (sem a barra de filtros), o filtro
+  escolhido em outro setor ("Rodando" etc.) não esconde mais cartões.
+
+## 2.0.0-alfa.12 — TV paginado, histórico rápido e saúde da rede (app 2.0.0-alfa.12 · firmware do Coletor Individual 4.0.0-alfa.5 · Coletor Coletivo e programa remoto sem mudança)
+
+As três versões (alfa.10, alfa.11 e alfa.12) foram feitas juntas: para usar,
+basta o `.exe` / o `git pull` desta. O firmware 4.0.0-alfa.5 (da alfa.10)
+precisa ser gravado uma vez pela USB em cada coletor que ainda está na
+4.0.0-alfa.4: a volta automática para a versão anterior só existe a partir
+dele. Daí em diante, as atualizações vão pelo Wi-Fi, em ondas.
+
+- **Modo TV paginado**: com mais de 12 máquinas, a TV mostra 12 por página
+  (3 linhas de 4; 18 numa tela bem larga) e troca sozinha a cada 15 s. O
+  rodapé mostra "Página X de Y", um ponto por página (vermelho = página com
+  máquina em alerta) e uma barrinha do tempo até a próxima; ← / → (ou Page
+  Up / Page Down) trocam na hora. Até 12 máquinas, nada muda.
+- **Relatório "Histórico rápido"** (Relatórios): tempo ligado, ciclos e
+  produção estimada por máquina (com a linha / célula) e por dia (por mês no
+  ano), com gráfico — direto do resumo diário do servidor
+  (`/api/v2/resumo`), sem baixar os ciclos. Um ano de 50 máquinas abre em
+  segundos; Excel e PDF como os outros. É o dia inteiro, todos os turnos:
+  rendimento, paradas e turnos continuam nos outros relatórios (eles ainda
+  precisam dos ciclos do período).
+- **Saúde da rede dos coletores**:
+  - **Média do sinal de 10 min** de cada coletor (guardada só na memória do
+    app): aparece ao lado do último valor no cartão Coletores, e o aviso
+    "sinal fraco" passa a usar a média (um pico ruim não avisa; um sinal
+    ruim constante avisa mesmo que a última leitura tenha sido boa).
+  - **"Repetidor fora?"**: quando todos os coletores de um mesmo ponto de
+    acesso param de responder juntos (e os outros continuam), um alerta só
+    com as máquinas atingidas, também numa **faixa vermelha acima dos
+    cartões da Visão geral** do setor.
+  - **"Rede fora"**: quando nenhum coletor de nenhum ponto de acesso
+    responde, um alerta só (o problema é a rede, o roteador ou este
+    computador) em vez de um por coletor.
+- 152 testes (novos: média do sinal, sinal fraco pela média, rede fora ×
+  repetidor fora).
+
+## 2.0.0-alfa.11 — Visão geral para muitas máquinas (app 2.0.0-alfa.11 · firmwares e programa remoto sem mudança)
+
+- **Situação da máquina visível de longe** nos cartões da Visão geral: aro
+  verde e etiqueta verde sólida quando está **ligada**; aro cinza quando está
+  **parada**; aro âmbar **sem sinal**; aro vermelho com pulso suave e
+  etiqueta vermelha quando está **parada em alerta**. O fundo do cartão
+  ganha um tom suave da mesma cor. O aro fica por dentro
+  do cartão (o tamanho não muda) e o pulso respeita "reduzir movimento" do
+  sistema.
+- **Filtro pela situação agora**: Todas · Rodando · Parada · Sem sinal, com
+  a contagem em cada botão (só com a leitura ao vivo funcionando).
+- **Ordem**: nº da máquina, **pior rendimento primeiro** ou nome.
+- **Linha / célula de cada máquina** (Configurações → Setores → máquinas,
+  coluna nova, com sugestões das linhas já usadas): a Visão geral agrupa os
+  cartões por linha ("Por linha" liga e desliga), com quantas estão rodando
+  em cada uma. Sincroniza com a VPS junto da máquina e entra na auditoria.
+  Banco: coluna nova `grupo` em `maquinas` (aditiva). Painel antigo que salva
+  a máquina sem a linha não apaga a linha.
+- **Visão Fábrica** (na Visão geral, abaixo da linha do tempo, com 2 ou
+  mais setores ativos): uma linha compacta por setor com rodando / total, a
+  barra rodando / parada / sem sinal, o uso dos turnos até agora
+  (aproximado: sem refeição e calendário — o rendimento exato continua no
+  setor) e o aviso de coletores sem sinal; o tempo ligado hoje por máquina
+  aparece ao passar o mouse. Clicar abre o setor; dá para recolher. Nova
+  rota `GET /fabrica`.
+- As escolhas de filtro, ordem e agrupamento ficam guardadas no navegador.
+- Testes novos: linha da máquina salva / mantida / limpa e na
+  sincronização, tempo de turno decorrido — inclusive turno da noite e
+  horário diferente no dia — e o resumo da Fábrica.
+
+## 2.0.0-alfa.10 — atualização dos coletores pelo Wi-Fi com segurança (app 2.0.0-alfa.10 · firmware do Coletor Individual 4.0.0-alfa.5 · Coletor Coletivo e programa remoto sem mudança)
+
+- **O coletor volta sozinho para a versão anterior** se a nova não funcionar:
+  depois de atualizar pelo Wi-Fi, a versão nova só é confirmada no primeiro
+  envio aceito pelo servidor. Se ela travar, reiniciar sem parar ou ficar
+  10 min sem conseguir enviar, o ESP32 volta para a versão anterior (que
+  ficou guardada na outra metade da flash) e avisa o painel no próximo
+  envio. Nenhum ciclo se perde: o estado da máquina é salvo antes.
+- **Não atualiza com a máquina rodando**: com a entrada ligada, o coletor
+  adia a atualização até a máquina parar (no máximo 1 h; passou disso,
+  salva o estado e atualiza).
+- **Atualização em ondas** (Configurações → Sistema → Coletores → "Atualizar
+  todos em ondas"): primeiro 2 coletores (reserva primeiro); só segue se os
+  dois voltarem na versão nova e enviarem normalmente por 10 min. Depois,
+  de 10 em 10. **Para sozinha** se algum falhar: erro informado pelo
+  firmware (download, SHA-256), voltou para a versão anterior, reiniciou sem
+  atualizar, não atualizou no prazo (15 min; 75 min com a máquina ligada)
+  ou ficou sem sinal. O painel mostra a onda, a etapa de cada coletor, a
+  barra de progresso e o motivo da parada; "Continuar" pula os que falharam,
+  "Encerrar" deixa os restantes na versão atual. Coletores sem sinal no
+  início ficam de fora (listados). O estado fica no banco (sobrevive a
+  reiniciar o app). Enquanto há uma campanha, o firmware enviado não pode
+  ser trocado.
+- Novas rotas: `GET /dispositivos` traz `campanha`; `POST
+  /coletores/campanha` (`iniciar`, `parar`, `continuar`, `encerrar`; só no
+  app da fábrica, com edição). Banco: nada novo (estado em `segredos`,
+  chave `campanha_ota`).
+- Testes novos: ondas, parada automática, prazos, referência de
+  reinício, estado após reiniciar o app.
+
 ## 2.0.0-alfa.9 — backup em destaque e ciclos da USB sem colisão na VPS (app 2.0.0-alfa.9 · firmwares e programa remoto sem mudança)
 
 - **Backup do banco em destaque** (o backup é o que garante os dados): uma
@@ -30,17 +200,17 @@
 - 131 testes (novos: aviso do backup, pasta extra, identificação da USB em
   banco novo, banco antigo e banco restaurado).
 
-## 2.0.0-alfa.8 — revisão de robustez e integridade dos dados (em preparo; app 2.0.0-alfa.8 · firmware do Coletor Individual 4.0.0-alfa.4 · firmware do Coletor Central 3.2.1 · programa remoto 1.2.1)
+## 2.0.0-alfa.8 — revisão de robustez e integridade dos dados (em preparo; app 2.0.0-alfa.8 · firmware do Coletor Individual 4.0.0-alfa.4 · firmware do Coletor Coletivo 3.2.1 · programa remoto 1.2.1)
 
 - **Rede toda no `.env`** (nada de endereço fixo no código): além das
   redes Wi-Fi, senhas e `NUVEM_URL`, entram `PAINEL_NOME_REDE` (painel.local),
   `ESP32_NOME_REDE` (horimetro.local), `ESP32_AP_IP` (rede própria do Coletor
-  Central) e `NTP_SERVIDOR_1/2`. O `gerar_segredos.py` acrescenta ao `.env`
+  Coletivo) e `NTP_SERVIDOR_1/2`. O `gerar_segredos.py` acrescenta ao `.env`
   as que faltarem (com o valor de hoje) e gera também o
   `firmware/coletor_individual/segredos.h` (servidor padrão). Usam o `.env`:
   o firmware 3.2.1 (nome mDNS, IP da rede própria, servidores de hora e o
   nome da rede nas páginas), o Coletor Individual (servidor padrão), o app
-  (anúncio mDNS e busca do Coletor Central, por `monitor_wifi.rede_app()`),
+  (anúncio mDNS e busca do Coletor Coletivo, por `monitor_wifi.rede_app()`),
   o programa remoto 1.2.1 (sem URL embutida: só a do `.env`, gravada pelo
   gerador; sem ela, avisa) e o `vps/Caddyfile` (`DOMINIO_DA_VPS`, preenchido
   pelo `gerar/pacote_vps.ps1` com o domínio do `NUVEM_URL`). Mesmo
@@ -84,8 +254,8 @@
   principais à vista (Adotar, Aprovar, Atualizar, Identificar). Trocar,
   Liberar, Reiniciar, Apelido e Bloquear foram para o menu "Mais". Os grupos
   viraram blocos com cabeçalho. Cabeçalho da página Configurações mais baixo.
-  O cartão "Coletor Central (ESP32)" saiu e Coletores ocupa a largura toda;
-  o diagnóstico do Coletor Central abre pelo botão na barra do cartão
+  O cartão "Coletor Coletivo (ESP32)" saiu e Coletores ocupa a largura toda;
+  o diagnóstico do Coletor Coletivo abre pelo botão na barra do cartão
   Coletores (só no computador da fábrica).
 - **Configurações: abas Aparência e Dados saíram; a aba Sistema ficou
   completa.** Os cartões Dados (importar, backup em CSV, relatórios) e
@@ -100,7 +270,7 @@
     pasta.
   - **Sincronização:** acesso remoto (servidor, último envio da configuração
     e do histórico, ciclos esperando envio, erro) e a leitura do Coletor
-    Central; na VPS, quando chegou o último envio e de onde.
+    Coletivo; na VPS, quando chegou o último envio e de onde.
   - **Banco de dados:** tamanho, ciclos registrados, último ciclo,
     alterações na auditoria, disco livre e uma tabela por setor (máquinas
     com produção, ciclos, primeiro e último dia), contada pelo `resumo_dia`
@@ -162,7 +332,7 @@
   que atende) + chave do aparelho + hora, e já sai **adotada** no setor e
   na máquina escolhidos (a máquina é cadastrada se faltar). A rede pode ficar
   guardada neste computador (a senha nunca volta para o painel nem vai para
-  a VPS). Recusa se a leitura do Coletor Central estiver ligada pelo cabo
+  a VPS). Recusa se a leitura do Coletor Coletivo estiver ligada pelo cabo
   (abrir uma porta USB reinicia a placa ligada nela). Rota `/coletores/usb`.
 - **Atualização do firmware pelo Wi-Fi** (Coletor Individual 4.0.0-alfa.3 ou
   mais novo): envia-se o `.bin` uma vez pelo painel ("Enviar firmware") —
@@ -197,8 +367,8 @@
 
 - **Correção**: nos setores de Coletores Individuais, os cartões mostravam
   "Pausada" (ou "Sem sinal") e "Ligadas agora" ficava vazio — o `/ao-vivo`
-  usava a situação da leitura do **Coletor Central** para todos os setores.
-  Agora só o setor do Coletor Central depende dela; nos outros, cada máquina
+  usava a situação da leitura do **Coletor Coletivo** para todos os setores.
+  Agora só o setor do Coletor Coletivo depende dela; nos outros, cada máquina
   mostra Ligada / Parada / Sem sinal pelo último contato do aparelho dela.
   Vale no notebook e na VPS.
 - Conferido de ponta a ponta com 3 coletores simulados (protocolo real,
@@ -210,7 +380,7 @@
 Não liberada (produção na 1.7.5). A VPS e o notebook estão com a alfa.2
 (deploy de teste de 30/11/2026); esta é a próxima.
 
-- **Nomes dos dois tipos de coleta**: **Coletor Central** (um ESP32 com
+- **Nomes dos dois tipos de coleta**: **Coletor Coletivo** (um ESP32 com
   várias máquinas ligadas por fio — as Enfestadeiras, firmware 3.2) e
   **Coletor Individual** (um ESP32 em cada máquina — firmware 4.0). No
   código continuam `multi` e `unitario`.
@@ -231,23 +401,23 @@ Não liberada (produção na 1.7.5). A VPS e o notebook estão com a alfa.2
   segredos). Testado contra um aparelho falso.
 - **Comandos para o Coletor Individual**: `POST /dispositivos`
   `{acao: identificar|reiniciar}`; vão na resposta do próximo envio do
-  aparelho (expiram em 2 min). O Coletor Central (3.x) não aceita.
+  aparelho (expiram em 2 min). O Coletor Coletivo (3.x) não aceita.
 - **Painel → Configurações → Máquinas → Coletores**: lista agrupada (novos,
   em uso, reservas, bloqueados) com sinal, AP, IP, memória e último contato;
   alertas (repetidor fora, sem sinal, sinal fraco...); adotar (setor +
   máquina + apelido), trocar, liberar, identificar, reiniciar, bloquear.
-  Somente leitura na VPS. O cartão do 3.2 virou "Coletor Central (ESP32)".
-- **Configurações → Máquinas** (aba nova, junta tudo o que é de máquina: Setores e máquinas, Coletores e o Coletor Central; a aba Sistema fica só com "Sobre"): clicar num setor abre as
+  Somente leitura na VPS. O cartão do 3.2 virou "Coletor Coletivo (ESP32)".
+- **Configurações → Máquinas** (aba nova, junta tudo o que é de máquina: Setores e máquinas, Coletores e o Coletor Coletivo; a aba Sistema fica só com "Sobre"): clicar num setor abre as
   máquinas dele — nome, produção (m/h), coletor ligado a cada uma e a meta de
   rendimento do setor; **+ Máquina** e **Remover**. Remover não apaga nada
   (coluna nova `maquinas.ativa`, só aditiva): a máquina sai da tela, o
   histórico fica guardado e readicionar o mesmo número traz de volta; o
-  número de uma removida não é reaproveitado. Recusado no Coletor Central
+  número de uma removida não é reaproveitado. Recusado no Coletor Coletivo
   (entradas fixas) e em máquina com Coletor Individual em uso. A remoção
   sincroniza com a VPS (item `maquina:N` com `"ativa": false`; a VPS alfa.2
   ainda não entende — precisa da alfa.3). Sai da aba Produção o cartão
   "Máquinas e meta".
-- **Correção**: o cadastro marcava o Coletor Central como "sem sinal" com ele
+- **Correção**: o cadastro marcava o Coletor Coletivo como "sem sinal" com ele
   no ar (o contato só era registrado quando chegava ciclo novo). Agora conta
   a cada leitura e guarda IP, sinal e AP.
 - Alertas de comunicação com o nome do setor (antes, o identificador).
@@ -420,7 +590,7 @@ teste (VPS primeiro, só com o OK do usuário; passo a passo em
 ## 1.7.4 — atualizar o firmware do controlador pelo painel (app 1.7.4 · firmware 3.2 e programa remoto 1.2.0, sem mudança)
 
 - **Diagnóstico do controlador → Atualizar firmware**: escolha o
-  `controle_producao_horimetro.ino.bin` e clique em **Enviar e atualizar**. O
+  `coletor_coletivo.ino.bin` e clique em **Enviar e atualizar**. O
   aplicativo repassa o arquivo ao ESP32 (rota `/atualizar` do firmware 3.2)
   com a **senha do equipamento embutida no app** — nada para digitar —,
   espera o controlador reiniciar e mostra a versão antes → depois.
@@ -508,7 +678,7 @@ o ciclo. O notebook estava certo; a VPS ficou sem ~1 h 10 min de produção.
   `http://<ip do controlador>/atualizar` (link no fim da página do ESP32),
   pela rede própria (192.168.4.1) ou pela rede da empresa/repetidor. Pede a
   senha do equipamento, conferida antes de gravar; aceita só o
-  `controle_producao_horimetro.ino.bin` (Arduino IDE → Sketch → Exportar
+  `coletor_coletivo.ino.bin` (Arduino IDE → Sketch → Exportar
   binário compilado). Grava na outra partição de aplicativo: ciclos e
   configuração são mantidos e, se o envio cair, o firmware atual continua.
   **A gravação do 3.2 ainda é pela USB**; a partir dele, as próximas vão

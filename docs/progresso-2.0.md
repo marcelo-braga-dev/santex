@@ -2,8 +2,11 @@
 
 > Diário de execução do [plano da 2.0](plano-2.0.md). Atualize ao fim de
 > cada sessão: o que ficou pronto, o que falta e onde parou.
-> Última atualização: **02/12/2026** (preparação do deploy de teste da
-> `2.0.0-alfa.2` — ver "Deploy de teste" logo abaixo).
+> Última atualização: **09/12/2026** (alfa.10 a alfa.13 feitas juntas,
+> **sem commit**; versão na `main` = `2.0.0-alfa.13`, firmware do Coletor
+> Individual `4.0.0-alfa.6`, do Coletor Coletivo `3.2.2` — ver "Registro das
+> sessões" no fim). **"Coletor Central" agora se chama "Coletor Coletivo"**
+> (pasta `firmware/coletor_coletivo/`).
 
 ## Deploy de teste da `2.0.0-alfa.2` (pedido pelo usuário em 30/11/2026)
 
@@ -49,8 +52,8 @@ antigos; a leitura volta quando o aparelho for religado.
   - uma correção urgente na 1.7.x sai da tag:
     `git checkout -b correcao-1.7 v1.7.5` → corrige → tag `v1.7.6` → deploy
     a partir dessa tag. Depois, leve a correção para a `main`.
-- O `APP_VERSAO` da `main` é **`"2.0.0-alfa.9"`** (o que cada alfa trouxe
-  está no `CHANGELOG.md`). Nenhum deploy de teste foi feito ainda: só com o OK do usuário, VPS primeiro
+- O `APP_VERSAO` da `main` é **`"2.0.0-alfa.13"`** (o que cada alfa trouxe
+  está no `CHANGELOG.md`). Deploy de teste feito em 03/12/2026 (alfa.9, VPS e notebook). Novos deploys: só com o OK do usuário, VPS primeiro
   (`vps/CLAUDE_VPS.md`). Cada entrega nova sobe o número da alfa.
 - As regras do `CLAUDE.md` continuam valendo: banco de produção nunca
   apagado, testes só em pasta temporária, nunca ler o ESP32 real.
@@ -60,10 +63,10 @@ antigos; a leitura volta quando o aparelho for religado.
 | Fase | Situação |
 |---|---|
 | 0. Rede e hardware | Decisões tomadas (plano §2 e §5); instalação e prova de alcance **pendentes** (com o usuário) |
-| **1. Fundação multi-setor** | **Código pronto** (1.1 a 1.5, versão `2.0.0-alfa.1`). Falta o **deploy de teste** (VPS primeiro, depois o `.exe`), que depende do OK do usuário |
-| 2. Protocolo e servidor (push dos ESP32) | **Quase pronta**: 2.1, 2.2, 2.3, 2.5 (simulador: 50 aparelhos sem perda) e 2.6 (alertas) feitas; 2.4 (fila) adiada com base nas medições; falta a rodada de 24 h do simulador |
-| 3. Firmware 4.0 | **Em andamento**: firmware do Coletor Individual escrito e compilando (`4.0.0-alfa.1`), provisionamento pela USB; falta bancada (5 ESP32 por 7 dias), OTA e o perfil `multi` |
-| 4. Painel 50 máquinas | **Em andamento**: cartão Coletores e aba Setores e máquinas (com remover máquina) feitos; faltam a visão compacta de 50 máquinas, grupos, filtros e o modo TV paginado |
+| **1. Fundação multi-setor** | **Pronta** e em teste: deploy de teste da alfa.9 feito em 03/12 (VPS e notebook) |
+| 2. Protocolo e servidor (push dos ESP32) | **Quase pronta**: 2.1, 2.2, 2.3, 2.5 (simulador: 50 aparelhos sem perda) e 2.6 (alertas, com média de RSSI de 10 min e "rede fora" desde a alfa.12) feitas; 2.4 (fila) adiada com base nas medições; falta a rodada de 24 h do simulador |
+| 3. Firmware 4.0 | **Em andamento**: Coletor Individual `4.0.0-alfa.6` (entrada no GPIO 4; preparado pelo painel; OTA pelo Wi-Fi com volta automática para a versão anterior e adiamento com a máquina ligada; atualização em ondas no servidor). Falta bancada longa (5 ESP32 por 7 dias, inclusive uma OTA de verdade que falhe e volte) e o perfil `multi` |
+| 4. Painel 50 máquinas | **Quase pronta** (alfa.11/12): situação clara nos cartões, filtros, ordem pelo pior rendimento, grupos por linha/célula, visão Fábrica, TV paginado, relatório "Histórico rápido". Falta: Desempenho e os relatórios por turno ainda calculam no navegador a partir dos ciclos (períodos longos de 50 máquinas pesam) — levar o cálculo por turno para o servidor |
 | 5. Piloto | Não iniciada |
 | 6. Implantação | Não iniciada |
 
@@ -405,7 +408,7 @@ ou antes de passar de ~100 aparelhos.
 - **Rodada de 24 h** do simulador (critério da fase 2), de preferência no
   mini-PC: `python ferramentas/simulador_coletores.py --minutos 1440`.
 - 2.4 (estado ao vivo em memória), se o piloto pedir.
-- Média de RSSI de 10 min (histórico de saúde).
+- ~~Média de RSSI de 10 min~~ (feita na alfa.12, só na memória do app).
 - Depois: **fase 3 (firmware 4.0)** — o protocolo do servidor já está
   pronto e testado pelo simulador.
 
@@ -458,12 +461,12 @@ Painel no navegador sem tocar em nada real: um script que aponta
 
 ## Fase 3 e 4 — o que já foi feito (30/11/2026, versão `2.0.0-alfa.3`)
 
-- **Nomes** combinados com o usuário: *Coletor Central* (multi, 3.2) e
+- **Nomes** combinados com o usuário: *Coletor Coletivo* (multi, 3.2) e
   *Coletor Individual* (unitário, 4.0) — no painel e na documentação.
 - **Firmware 4.0** em `firmware/coletor_individual/` (sketch próprio, e não a
   modularização do 3.2 prevista no plano §7.1: o 3.2 fica congelado e o
   coletor de 1 máquina é bem mais simples; juntar os dois perfis numa base só
-  fica para quando o Coletor Central migrar, se migrar). Detalhes em
+  fica para quando o Coletor Coletivo migrar, se migrar). Detalhes em
   `docs/firmware.md`. Compila; **não testado em hardware**.
 - **`ferramentas/provisionar_coletor.py`** + `testes/test_provisionamento.py`
   (aparelho falso que imita a Serial do firmware; confere que a chave
@@ -474,18 +477,18 @@ Painel no navegador sem tocar em nada real: um script que aponta
   máquina (pedido do usuário): cartão Setores e máquinas
   (`painel/js/setores.js`: máquinas do setor ao clicar, meta, + Máquina,
   Remover), cartão Coletores (`painel/js/dispositivos.js`) e o cartão do
-  Coletor Central (ESP32). A aba Sistema ficou só com "Sobre". Conferidos no navegador
+  Coletor Coletivo (ESP32). A aba Sistema ficou só com "Sobre". Conferidos no navegador
   (Edge sem janela por CDP, com Node 24, contra servidor de teste em banco
   temporário): adoção, identificar entregue no batimento, edição, remoção e
   recusas, sem erro no console.
 - **Remover máquina** = `maquinas.ativa = 0` (coluna nova, aditiva); sincroniza
   como `maquina:N` com `"ativa": false`. O `/config` passa a devolver
   `maquinasRemovidas` e, no POST com `removerMaquinas`, a confirmação.
-- **Correção**: contato do Coletor Central registrado a cada leitura (o
+- **Correção**: contato do Coletor Coletivo registrado a cada leitura (o
   cadastro mostrava "sem sinal" com ele no ar).
 
 **alfa.4 (30/11)**: o `/ao-vivo` dos setores de Coletores Individuais não
-depende mais da leitura do Coletor Central (os cartões ficavam "Pausada").
+depende mais da leitura do Coletor Coletivo (os cartões ficavam "Pausada").
 Conferido com 3 coletores simulados no navegador.
 
 **Primeira bancada com hardware real (01/12/2026)** — ESP32-D0WD-V3 rev 3.1,
@@ -552,7 +555,7 @@ Ficou anotado para depois (não feito nesta sessão):
   como `origem_id`: se o banco do notebook recomeçar do zero (reinstalação sem
   o banco antigo), os ciclos novos da USB colidem com os antigos na VPS e são
   ignorados lá. Só afeta a leitura pela USB (legado).
-- **Coletor Central (3.2)**: linha malformada vinda do ESP32 é pulada e a
+- **Coletor Coletivo (3.2)**: linha malformada vinda do ESP32 é pulada e a
   limpeza da flash passa por cima dela (o ciclo some). Nunca visto; se
   aparecer no log ("linha ignorada"), guardar a linha crua num arquivo antes.
 - Ciclos feitos **antes da primeira adoção** (bancada, testes com SIM)
@@ -572,6 +575,9 @@ Ficou anotado para depois (não feito nesta sessão):
 | 27/11/2026 | Fase 2, etapa 2.1: atualização incremental do `/dados` (`X-Ultimo-Id`, `apos=`), conferida no navegador e no volume. Etapa 2.2: cadastro de dispositivos (adoção, troca, ESP32 multi registrado pela série). Etapa 2.3: `/api/v2/coletor` (HMAC por aparelho, chave-mestra gerada pelo `gerar_segredos.py`). Etapa 2.5: simulador (50 e 200 aparelhos por 3 min, com queda de rede e relógio errado: nenhum ciclo perdido nem duplicado); 2.4 adiada. Etapa 2.6: alertas de comunicação. Versão `2.0.0-alfa.2`. 96 testes passando |
 | 30/11/2026 | ESP32 das Enfestadeiras sem comunicação desde 27/11 (TP-Link isolado da rede da Vivo); voltou ~13:20. Deploy de teste da `2.0.0-alfa.2` (VPS pelo Claude da VPS, `.exe` no notebook) funcionando. Fases 3/4 iniciadas: firmware 4.0, provisionamento, comandos, cartão Coletores, aba Setores e máquinas com remover máquina, correção do "sem sinal". Correção da sincronização (revisão da VPS nunca guardada, desde a alfa.1) e remoção protegida contra a VPS alfa.2. Versão `2.0.0-alfa.3`. 104 testes passando |
 | 02/12/2026 | Revisão de robustez (alfa.8): perda de ciclos com a NVS do Coletor Individual apagada, ciclo na máquina da hora dele, contato sem desfazer adoção, trava no cadastro, backup conferido, contador do firmware recuperado. 121 testes passando |
-| 02/12/2026 | Painel (alfa.8): seletor de setor em destaque e fora do cabeçalho; cartões da Visão geral compactos (~150 px, rendimento na barra com o traço da meta); Configurações → Máquinas em lista + detalhe (busca, tabela com rolagem, barra de salvar), Coletores com menu "Mais"; corrigido o cartão Coletores preso em "Carregando…"; cartão "Coletor Central (ESP32)" removido (diagnóstico pelo botão em Coletores); abas Aparência e Dados viram cartões da aba Sistema, que ganhou Sobre, Backup, Sincronização, Banco de dados e Coletores (`GET /sistema`, `painel/js/sistema.js`). Conferido no Chrome com banco temporário (claro, escuro, tela estreita). 123 testes passando |
-| 03/12/2026 | Fechamento da alfa.8: análise final (segredos, rotas, testes, simulador de 50 coletores sem perda nem duplicado). Rede toda no `.env` (`PAINEL_NOME_REDE`, `ESP32_NOME_REDE`, `ESP32_AP_IP`, `NTP_SERVIDOR_1/2`; `NUVEM_URL` também no programa remoto 1.2.1 e no `Caddyfile` via `DOMINIO_DA_VPS`); firmware Central 3.2.1 e Coletor Individual leem do `segredos.h`; app por `monitor_wifi.rede_app()`. Teste do Wi-Fi sem o nome/BSSID reais; `firmware/*/build/` no .gitignore. **Rodar `gerar_segredos.py` antes de compilar/gerar.** 125 testes passando |
+| 02/12/2026 | Painel (alfa.8): seletor de setor em destaque e fora do cabeçalho; cartões da Visão geral compactos (~150 px, rendimento na barra com o traço da meta); Configurações → Máquinas em lista + detalhe (busca, tabela com rolagem, barra de salvar), Coletores com menu "Mais"; corrigido o cartão Coletores preso em "Carregando…"; cartão "Coletor Coletivo (ESP32)" removido (diagnóstico pelo botão em Coletores); abas Aparência e Dados viram cartões da aba Sistema, que ganhou Sobre, Backup, Sincronização, Banco de dados e Coletores (`GET /sistema`, `painel/js/sistema.js`). Conferido no Chrome com banco temporário (claro, escuro, tela estreita). 123 testes passando |
+| 03/12/2026 | Fechamento da alfa.8: análise final (segredos, rotas, testes, simulador de 50 coletores sem perda nem duplicado). Rede toda no `.env` (`PAINEL_NOME_REDE`, `ESP32_NOME_REDE`, `ESP32_AP_IP`, `NTP_SERVIDOR_1/2`; `NUVEM_URL` também no programa remoto 1.2.1 e no `Caddyfile` via `DOMINIO_DA_VPS`); firmware do Coletor Coletivo 3.2.1 e Coletor Individual leem do `segredos.h`; app por `monitor_wifi.rede_app()`. Teste do Wi-Fi sem o nome/BSSID reais; `firmware/*/build/` no .gitignore. **Rodar `gerar_segredos.py` antes de compilar/gerar.** 125 testes passando |
 | 03/12/2026 | alfa.9: backup em destaque (faixa em todas as telas: falhou, integridade, atrasado, cópia extra; cartão com "Fazer backup agora" e pasta da cópia extra, `POST /backup` só neste computador) e ciclos da USB com identificação por banco na VPS (`NOTEBOOK-SERIAL-U…`, troca ao voltar no tempo; banco existente mantém a de sempre). Cadastro pelo celular: decidido não fazer. Conferido no Chrome com banco temporário. 131 testes passando |
+| 03/12/2026 | **Deploy de teste da `2.0.0-alfa.9` feito** (pelo usuário): VPS na alfa.9 (no ar 08:30, recebendo do ESP32 e do notebook, backup ok) e notebook com o `.exe` alfa.9 (no ar 08:37; leitura Wi-Fi do Coletor Coletivo conectada; histórico na nuvem em dia, 0 pendentes; backup ok, integridade ok). Falta configurar a cópia extra do backup |
+| 03/12/2026 | **alfa.10 + alfa.11 + alfa.12 (sem commit)**. alfa.10: firmware 4.0.0-alfa.5 (`verifyRollbackLater`; confirma a imagem no 1º envio aceito, volta sozinho em 10 min sem confirmar ou se travar; adia a OTA com a máquina ligada até 1 h; `ota_pendente`/`ota_voltou` na saúde; compilado: 83% da partição) e `ferramentas/campanha_ota.py` (canário de 2, ondas de 10, para sozinha; estado no segredo `campanha_ota`; rotas `POST /coletores/campanha`, `campanha` no `GET /dispositivos`; firmware não troca no meio). alfa.11: aro de situação nos cartões (pedido do usuário: ligada verde, parada cinza, sem sinal âmbar, alerta vermelho), filtros/ordem/grupos (coluna `grupo` em `maquinas`, item `maquina:n` leva `grupo`), visão Fábrica (`GET /fabrica`). alfa.12: TV paginado (12 por página, 15 s, setas), relatório "Histórico rápido" (`/api/v2/resumo`, sem baixar ciclos), média de RSSI 10 min, "Repetidor fora?" com as máquinas e "Rede fora", faixa na Visão geral (`rede` no `/ao-vivo`). Conferido no Chrome com banco temporário. 152 testes passando. **Antes de usar a OTA em ondas: gravar a 4.0.0-alfa.5 pela USB nos coletores que estão na alfa.4** |
+| 09/12/2026 | **alfa.13 (sem commit)**: revisão profunda (xhigh) das alfa.10–12, 12 achados corrigidos. Campanha: referência tirada na **entrega** do "ota" (`entregue_contato`), erros/reinícios só em envios depois dela (texto antigo "voltou para esta versao" e reinício comum não param mais); parada congela prazos; "falha" nos erros; novos entram na campanha; cópia profunda no `situacao`. Firmware 4.0.0-alfa.6: ignora "ota" depois de gravar (`otaGravada`), adiamento esquecido após 5 min sem pedido. 409 do firmware lê o corpo; "rede fora" só com quem tem bssid; filtro da grade só com a barra. **Renome pedido pelo usuário: "Coletor Central" → "Coletor Coletivo"** em tudo (pasta `firmware/coletor_coletivo/`, sketch `coletor_coletivo.ino`, firmware 3.2.2 só pelo nome do `.bin`; `centrais` → `coletivos` no `/sistema`). A raiz do repositório continua `controle_producao_horimetro`. **Firmware no próprio app** (pedido do usuário: deixar prático inserir/trocar/manter 50 ESP32): `ferramentas/firmware_coletor.py` (embutido → instalado ao iniciar, se mais novo, nunca em campanha), `ferramentas/compilar_firmware.py` (arduino-cli → `build/`), `exe_fabrica.py` embute os 4 arquivos e o esptool 5.x; "+ Novo coletor (USB)" grava o firmware (placa de fábrica: apaga; Coletor Individual: sem apagar), reconhece o Coletor Coletivo só escutando a 9600 e recusa, substitui o coletor da máquina; selo de versão em cada coletor. **Testado na ESP32 de bancada (COM14, CI-5A53A8, nova de fábrica): apagada + gravada + preparada (rede e servidor de TESTE) em 32 s; regravada sem apagar manteve a configuração.** Guia: `docs/coletores-dia-a-dia.md`. Próximo: conferir a tela no navegador com banco temporário; gravar o `.exe` e testar o firmware embutido |

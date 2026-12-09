@@ -9,7 +9,7 @@ ou a AP_SENHA do .env depois). O computador da fabrica:
      placa em http://192.168.4.1 (le o id, grava rede/servidor/chave/hora);
   3. VOLTA para a rede em que estava - sempre, mesmo se algo falhar (finally).
 Enquanto isso o computador fica fora da rede da fabrica (~20-30 s): a leitura
-do Coletor Central e o envio a VPS so atrasam (nada se perde).
+do Coletor Coletivo e o envio a VPS so atrasam (nada se perde).
 
 So Windows (netsh). Usado por app/servidor.py (/coletores/wifi).
 """

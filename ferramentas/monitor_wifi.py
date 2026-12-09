@@ -92,7 +92,7 @@ def rede_app():
 
 
 def enderecos_padrao():
-    """IP da rede propria do Coletor Central e o nome mDNS dele."""
+    """IP da rede propria do Coletor Coletivo e o nome mDNS dele."""
     rede = rede_app()
     return (rede["esp32_ap_ip"], rede["esp32_nome_rede"] + ".local")
 
@@ -627,10 +627,10 @@ def validar_firmware(dados):
     if not dados:
         return "Nenhum arquivo recebido."
     if len(dados) > TAMANHO_MAX_FIRMWARE:
-        return ("Arquivo grande demais para o controlador — use o controle_producao_horimetro.ino.bin "
+        return ("Arquivo grande demais para o controlador — use o coletor_coletivo.ino.bin "
                 "(não o .merged.bin nem o .bootloader.bin).")
     if dados[0] != 0xE9 or len(dados) < 64 * 1024:
-        return ("Este arquivo não é um firmware do ESP32. Use o controle_producao_horimetro.ino.bin "
+        return ("Este arquivo não é um firmware do ESP32. Use o coletor_coletivo.ino.bin "
                 "(Arduino IDE → Sketch → Exportar binário compilado), não o .merged.bin.")
     return ""
 

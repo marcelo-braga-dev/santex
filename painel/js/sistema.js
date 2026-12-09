@@ -4,7 +4,7 @@
  *
  * GET /sistema a cada 30 s enquanto a aba esta na tela: versao e ha quanto
  * tempo o servidor esta no ar, backup, sincronizacao com a VPS e leitura do
- * Coletor Central, banco de dados (por setor) e espaco em disco, coletores.
+ * Coletor Coletivo, banco de dados (por setor) e espaco em disco, coletores.
  * So leitura - nada aqui altera dados. Caminhos de pastas e o nome do
  * computador so vem quando o painel e aberto no proprio computador da fabrica.
  */
@@ -130,7 +130,7 @@
       const ok = s.estado === "conectado";
       html = `<div class="sis-topo">${ok ? selo("Recebendo", "ok") : selo("Sem envio recente", "aviso")}</div><div class="cfg-lista">` +
         linha("Última sincronização", s.ultima_sincronizacao ? `${quando(s.ultima_sincronizacao)} <small>${haQuanto(s.ultima_sincronizacao)}</small>` : "—") +
-        linha("Fonte", s.fonte === "esp" ? "Coletor Central direto" : s.fonte === "notebook" ? "computador da fábrica" : "—") +
+        linha("Fonte", s.fonte === "esp" ? "Coletor Coletivo direto" : s.fonte === "notebook" ? "computador da fábrica" : "—") +
         linha("Último contato do computador da fábrica", quando(s.ultimo_contato_notebook)) + `</div>`;
     } else {
       const h = s.historico || {};
@@ -143,7 +143,7 @@
         linha("Ciclos esperando envio", h.pendentes === null || h.pendentes === undefined ? "—" : numero(h.pendentes), h.pendentes > 0 ? "sis-atencao" : "") +
         (typeof h.total_nuvem === "number" ? linha("Ciclos na VPS", numero(h.total_nuvem)) : "") + `</div>`;
       const l = s.leitura || {};
-      html += `<div class="sis-sub">Leitura do Coletor Central</div><div class="cfg-lista">` +
+      html += `<div class="sis-sub">Leitura do Coletor Coletivo</div><div class="cfg-lista">` +
         linha("Situação", l.rodando ? selo("Lendo", "ok") : selo("Pausada", "neutro")) +
         linha("Origem", l.modo === "wifi" ? "Wi-Fi" : l.modo === "serial" ? "Cabo USB" : esc(l.modo || "—")) + `</div>`;
     }
@@ -181,7 +181,7 @@
       ["Bloqueados", c.bloqueado, "neutro"], ["Sem sinal", c.semSinal, c.semSinal ? "erro" : "neutro"],
     ].map(([k, v, t]) => `<div class="sis-cont ${t}"><strong>${numero(v || 0)}</strong><span>${k}</span></div>`).join("");
     alvo.innerHTML = `<div class="sis-conts">${chips}</div><div class="cfg-lista">` +
-      linha("Coletores", `${numero(c.total)} <small>(${numero(c.individuais)} individuais · ${numero(c.centrais)} central)</small>`) +
+      linha("Coletores", `${numero(c.total)} <small>(${numero(c.individuais)} individuais · ${numero(c.coletivos)} ${c.coletivos === 1 ? "coletivo" : "coletivos"})</small>`) +
       linha("Setores", `${numero(st.ativos)} ativos de ${numero(st.total)}`) +
       linha("Máquinas cadastradas", numero(st.maquinas)) +
       (r.app && r.app.modo !== "nuvem" ? linha("Firmware para atualizar pelo Wi-Fi", c.firmwareDisponivel ? `<span class="sis-mono">${esc(c.firmwareDisponivel)}</span>` : "nenhum enviado") : "") +

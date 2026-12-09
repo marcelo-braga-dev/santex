@@ -135,7 +135,7 @@ class TesteProcessar(unittest.TestCase):
         with dispositivos._trava_comandos:
             dispositivos._comandos[ID] = ("reiniciar", time.monotonic() - 1)
         self.assertIsNone(self.enviar()[1]["comando"])
-        # o Coletor Central (3.x) nao entende comandos
+        # o Coletor Coletivo (3.x) nao entende comandos
         dispositivos.registrar_multi(self.b, "403FA83CFC3F-01FCB9D1", "costura")
         with self.assertRaises(dispositivos.ErroDispositivo):
             dispositivos.executar(self.b, "identificar", {"dispositivo": "403FA83CFC3F-01FCB9D1"})
@@ -190,13 +190,13 @@ class TesteRotaColetor(unittest.TestCase):
         self.assertEqual((st, r["ack_ate"], r["gravados"]), (200, 1, 1))
         self.assertEqual(b.total_ciclos("malharia"), 1)
         # 2.0.0-alfa.4: o painel mostra o ao vivo do setor de Coletores Individuais
-        # mesmo com a leitura do Coletor Central parada (antes: "Pausada")
+        # mesmo com a leitura do Coletor Coletivo parada (antes: "Pausada")
         with urllib.request.urlopen(self.base + "/ao-vivo?setor=malharia", timeout=5) as resp:
             ao_vivo = json.loads(resp.read())
         self.assertTrue(ao_vivo["rodando"])
         self.assertTrue(ao_vivo["maquinas"]["3"]["ligado"])
         with urllib.request.urlopen(self.base + "/ao-vivo?setor=enfestadeiras", timeout=5) as resp:
-            self.assertFalse(json.loads(resp.read())["rodando"])  # o Central continua dependendo da leitura dele
+            self.assertFalse(json.loads(resp.read())["rodando"])  # o Coletivo continua dependendo da leitura dele
         # assinatura errada: 401, e muitas seguidas do mesmo IP bloqueiam
         cab, corpo = pedido(dispositivo=disp, mestra="errada")
         self.assertEqual(self.post(cab, corpo)[0], 401)
