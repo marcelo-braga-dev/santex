@@ -20,6 +20,10 @@
  *     "Atualizar firmware" (um) ou "Atualizar todos": o aparelho baixa,
  *     confere o SHA-256 e reinicia na versao nova.
  *
+ * 2.0.0-alfa.14: cartao "Firmware dos coletores" (mesma aba Maquinas, mesmo
+ * GET /dispositivos): versao deste computador, versao de cada coletor,
+ * desatualizados, ultimas atualizacoes, ondas e envio de outro .bin.
+ *
  * 2.0.0-alfa.8 (cadastro sem USB):
  *   - "Procurar coletores pelo Wi-Fi": acha as redes COLETOR-xxxxxx; o
  *     computador entra na escolhida por ~30 s, grava tudo e volta (/coletores/wifi);
@@ -32,7 +36,6 @@
   const esc = N.escaparHtml;
   const NOME_TIPO = { multi: "Coletor Coletivo", unitario: "Coletor Individual" };
   const NOME_SITUACAO = { novo: "Novos — aguardando adoção", ativo: "Em uso", reserva: "Reservas", bloqueado: "Bloqueados" };
-  const ORDEM = ["novo", "ativo", "reserva", "bloqueado"];
   let estado = null; // resposta do GET /dispositivos
   let aberto = null; // {tipo: "adotar"|"trocar"|"renomear", id}
   let ocupado = false;
@@ -43,11 +46,16 @@
   let wifi = null;
 
   function $(id) { return document.getElementById(id); }
+  const SPIN = `<span class="dv-spin" aria-hidden="true"></span>`;
 
   function etiqueta(id) {
     if (/^esp-[0-9A-F]{12}$/.test(id)) return "CI-" + id.slice(-6);
     return "CC-" + id.split("-").pop().slice(-6);
   }
+  // 2.0.0-alfa.21: o coletor e chamado pelo Nome (campo "apelido" no banco); sem nome, pela etiqueta
+  // a etiqueta (CI-xxxxxx) so aparece quando o coletor ainda nao tem nome; senao, so na dica do mouse e na busca
+  function nomeColetor(d) { return (d && d.apelido) || etiqueta(d.dispositivo); }
+  function chamar(id) { const d = (estado.dispositivos || []).find((x) => x.dispositivo === id); return d ? nomeColetor(d) : etiqueta(id); }
 
   function nomeSetor(slug) {
     const s = N.setores.find((x) => x.id === slug);
@@ -63,13 +71,28 @@
     return `há ${Math.round(s / 86400)} dia(s)`;
   }
 
-  function sinal(rssi, media, amostras) {
-    if (typeof rssi !== "number" || rssi >= 0) return "—";
+  // 2.0.0-alfa.17: icone de barrinhas (4 bom, 3 ok, 2 fraco, 1 ruim) e icone "sem sinal"
+  const BARRAS = { bom: 4, ok: 3, fraco: 2, ruim: 1, sem: 0 };
+  const NOME_NIVEL = { bom: "sinal bom", ok: "sinal razoável", fraco: "sinal fraco", ruim: "sinal ruim", sem: "sem sinal" };
+  function iconeSinal(nivel) {
+    const n = BARRAS[nivel] ?? 0;
+    const barras = [0, 1, 2, 3].map((i) => {
+      const h = 4 + i * 3.4;
+      return `<rect x="${1 + i * 4.2}" y="${15 - h}" width="3" height="${h}" rx="0.8" class="${i < n ? "on" : "off"}"/>`;
+    }).join("");
+    const corte = nivel === "sem" ? `<path d="M1.5 1.5l15 13" class="corte"/>` : "";
+    return `<svg class="dv-barras sinal-${nivel}" width="18" height="16" viewBox="0 0 18 16" aria-hidden="true">${barras}${corte}</svg>`;
+  }
+  function nivelRssi(ref) { return ref >= -60 ? "bom" : ref >= -70 ? "ok" : ref >= -75 ? "fraco" : "ruim"; }
+  function nivelPct(pct) { return pct >= 70 ? "bom" : pct >= 50 ? "ok" : pct >= 30 ? "fraco" : "ruim"; }
+  function sinal(rssi, media, amostras, semSinal) {
+    if (semSinal) return `<span class="dv-sinal sinal-sem" title="Sem sinal: o coletor não envia há mais de 30 s">${iconeSinal("sem")}</span>`;
+    if (typeof rssi !== "number" || rssi >= 0) return `<span class="dv-sinal sinal-nada" title="Ainda sem medida de sinal">${iconeSinal("sem")}</span>`;
     // 2.0.0-alfa.12: com historico, a cor segue a media dos ultimos 10 min
-    const ref = typeof media === "number" && amostras >= 3 ? media : rssi;
-    const nivel = ref >= -60 ? "bom" : ref >= -70 ? "ok" : ref >= -75 ? "fraco" : "ruim";
-    const med = typeof media === "number" && amostras >= 3 && media !== rssi ? ` <small>(média 10 min ${media})</small>` : "";
-    return `<span class="dv-sinal dv-${nivel}" title="${amostras ? `${amostras} leitura(s) nos últimos 10 min` : ""}">${rssi} dBm${med}</span>`;
+    const usaMedia = typeof media === "number" && amostras >= 3;
+    const nivel = nivelRssi(usaMedia ? media : rssi);
+    const titulo = `${NOME_NIVEL[nivel]}: ${rssi} dBm agora${usaMedia ? ` · média de 10 min ${media} dBm (${amostras} leituras)` : ""}`;
+    return `<span class="dv-sinal sinal-${nivel}" title="${esc(titulo)}">${iconeSinal(nivel)}</span>`;
   }
 
   async function buscar() {
@@ -99,48 +122,121 @@
     const setores = N.setores.filter((s) => s.ativo);
     const preferido = setores.find((s) => s.tipoColeta === "unitario") || setores[0];
     const opcoes = setores.map((s) => `<option value="${esc(s.id)}"${s === preferido ? " selected" : ""}>${esc(s.nome)}</option>`).join("");
-    return `<div class="dv-form"><label class="config-field">Setor<select class="select" id="dv-setor">${opcoes}</select></label>` +
-      `<label class="config-field">Máquina nº<input class="input" id="dv-maquina" type="number" min="1" max="64" step="1" value="${preferido ? maquinaLivre(preferido.id) : 1}" /></label>` +
-      `<label class="config-field">Apelido (opcional)<input class="input" id="dv-apelido" maxlength="40" value="${esc(d.apelido || "")}" placeholder="Ex.: Reta 12" /></label>` +
-      `<span class="dv-form-acoes">${botao("confirmar-adotar", d.dispositivo, "Adotar", { primario: true })}${botao("cancelar", d.dispositivo, "Cancelar")}</span></div>`;
+    return `<div class="dv-form"><div class="dv-form-titulo">Adotar ${esc(nomeColetor(d))} numa máquina</div>` +
+      `<div class="dv-campos"><label class="config-field c-5">Setor<select class="select" id="dv-setor">${opcoes}</select></label>` +
+      `<label class="config-field c-2">Máquina nº<input class="input" id="dv-maquina" type="number" min="1" max="64" step="1" value="${preferido ? maquinaLivre(preferido.id) : 1}" /></label>` +
+      `<label class="config-field c-5"><span>Nome do coletor <em>(recomendado)</em></span><input class="input" id="dv-apelido" maxlength="40" value="${esc(d.apelido || "")}" placeholder="Ex.: Reta 12" /></label></div>` +
+      `<div class="dv-form-rodape"><span class="dv-form-dica">A máquina sugerida é a próxima livre do setor.</span><span class="dv-form-acoes">${botao("cancelar", d.dispositivo, "Cancelar")}${botao("confirmar-adotar", d.dispositivo, "Adotar", { primario: true })}</span></div></div>`;
   }
 
   function formTrocar(d) {
     const candidatos = (estado.dispositivos || []).filter((x) => x.perfil === "unitario" && (x.situacao === "novo" || x.situacao === "reserva"));
     if (!candidatos.length) {
-      return `<div class="dv-form"><span class="cfg-nota">Nenhum aparelho novo ou reserva disponível. Ligue o aparelho substituto (provisionado) e espere ele aparecer em “Novos”.</span>` +
-        `<span class="dv-form-acoes">${botao("cancelar", d.dispositivo, "Fechar")}</span></div>`;
+      return `<div class="dv-form"><div class="dv-form-titulo">Trocar o aparelho de ${esc(nomeColetor(d))}</div>` +
+        `<div class="dv-form-rodape"><span class="dv-form-dica">Nenhum aparelho novo ou reserva disponível. Ligue o substituto já preparado (ou prepare pela USB, que já substitui) e espere ele aparecer em “Novos”.</span>` +
+        `<span class="dv-form-acoes">${botao("cancelar", d.dispositivo, "Fechar")}</span></div></div>`;
     }
-    const opcoes = candidatos.map((x) => `<option value="${esc(x.dispositivo)}">${esc(etiqueta(x.dispositivo))}${x.apelido ? " · " + esc(x.apelido) : ""}${x.semSinal ? " (sem sinal)" : ""}</option>`).join("");
-    return `<div class="dv-form"><label class="config-field">Aparelho que assume a máquina<select class="select" id="dv-novo">${opcoes}</select></label>` +
-      `<span class="dv-form-acoes">${botao("confirmar-trocar", d.dispositivo, "Trocar", { primario: true })}${botao("cancelar", d.dispositivo, "Cancelar")}</span></div>`;
+    const opcoes = candidatos.map((x) => `<option value="${esc(x.dispositivo)}">${esc(nomeColetor(x))}${x.semSinal ? " (sem sinal)" : ""}</option>`).join("");
+    return `<div class="dv-form"><div class="dv-form-titulo">Trocar o aparelho de ${esc(nomeColetor(d))}</div>` +
+      `<div class="dv-campos"><label class="config-field c-6">Aparelho que assume a máquina<select class="select" id="dv-novo">${opcoes}</select></label></div>` +
+      `<div class="dv-form-rodape"><span class="dv-form-dica">O histórico continua na mesma máquina; ${esc(nomeColetor(d))} vira reserva.</span><span class="dv-form-acoes">${botao("cancelar", d.dispositivo, "Cancelar")}${botao("confirmar-trocar", d.dispositivo, "Trocar", { primario: true })}</span></div></div>`;
   }
 
   function formRenomear(d) {
-    return `<div class="dv-form"><label class="config-field">Apelido<input class="input" id="dv-apelido" maxlength="40" value="${esc(d.apelido || "")}" /></label>` +
-      `<span class="dv-form-acoes">${botao("confirmar-renomear", d.dispositivo, "Salvar", { primario: true })}${botao("cancelar", d.dispositivo, "Cancelar")}</span></div>`;
+    return `<div class="dv-form"><div class="dv-form-titulo">${d.apelido ? `Mudar o nome de ${esc(d.apelido)}` : "Dar um nome ao coletor"}</div>` +
+      `<div class="dv-campos"><label class="config-field c-6">Nome<input class="input" id="dv-apelido" maxlength="40" value="${esc(d.apelido || "")}" placeholder="Ex.: Reta 12" /></label></div>` +
+      `<div class="dv-form-rodape"><span class="dv-form-dica">É como o coletor é chamado nas listas e nas máquinas. Use o nome escrito na caixa do coletor.</span><span class="dv-form-acoes">${botao("cancelar", d.dispositivo, "Cancelar")}${botao("confirmar-renomear", d.dispositivo, "Salvar", { primario: true })}</span></div></div>`;
   }
 
   // 2.0.0-alfa.13: versao do firmware de cada coletor, comparada com a deste computador
+  // 2.0.0-alfa.14: compacto (coluna "Firmware" da lista); o texto completo vai no title
   function seloFirmware(d) {
     if (!d.firmware) return "";
     const fw = estado && estado.firmwareColetor;
-    if (d.perfil !== "unitario" || !fw) return `firmware ${esc(d.firmware)}`;
-    return d.firmware === fw.versao
-      ? `<span class="dv-fwv em-dia" title="Mesma versão do firmware guardado neste computador">firmware ${esc(d.firmware)} ✓</span>`
-      : `<span class="dv-fwv velho" title="O firmware guardado neste computador é o ${esc(fw.versao)}">firmware ${esc(d.firmware)} · desatualizado</span>`;
+    if (d.perfil !== "unitario" || !fw) return `<span class="dv-fwv" title="Firmware do aparelho">${esc(d.firmware)}</span>`;
+    if (d.firmware === fw.versao) return `<span class="dv-fwv em-dia" title="Em dia: mesma versão do firmware guardado neste computador">${esc(d.firmware)} ✓</span>`;
+    if (compararVersao(d.firmware, fw.versao) > 0) return `<span class="dv-fwv" title="Mais nova que a deste computador (${esc(fw.versao)})">${esc(d.firmware)} ↑</span>`;
+    return `<span class="dv-fwv velho" title="Desatualizado: o firmware deste computador é o ${esc(fw.versao)}">${esc(d.firmware)} ⚠</span>`;
   }
 
-  function linha(d) {
+  // 2.0.0-alfa.14: mesma ordem de ferramentas/firmware_coletor.chave_versao
+  // (alfa < beta < rc < final); texto ilegivel perde de qualquer versao
+  const ETAPAS_VERSAO = { alfa: 0, alpha: 0, beta: 1, rc: 2 };
+  function chaveVersao(v) {
+    const m = /^(\d+)\.(\d+)\.(\d+)(?:-([a-z]+)\.?(\d+)?)?$/.exec(String(v || "").trim());
+    if (!m) return [-1];
+    return [+m[1], +m[2], +m[3], m[4] ? (ETAPAS_VERSAO[m[4]] ?? -1) : 9, +(m[5] || 0)];
+  }
+  function compararVersao(a, b) {
+    const x = chaveVersao(a), y = chaveVersao(b);
+    for (let i = 0; i < Math.max(x.length, y.length); i++) {
+      const d = (x[i] ?? -2) - (y[i] ?? -2);
+      if (d) return d > 0 ? 1 : -1;
+    }
+    return 0;
+  }
+  // mesmo criterio de ferramentas/campanha_ota (ERROS_DO_FIRMWARE / TEXTO_VOLTOU)
+  function erroOta(texto) {
+    const t = String(texto || "").toLowerCase();
+    return !!t && !t.includes("voltou para esta versao") && ["falhou", "falha", "nao confere", "incompleto", "sem espaco", "invalido"].some((p) => t.includes(p));
+  }
+  // para o cartao Firmware: erro, ou a versao nova falhou e o aparelho voltou para a anterior
+  function falhouOta(s) { const t = String((s || {}).ota || "").toLowerCase(); return erroOta(t) || t.includes("voltou para esta versao") || !!(s && s.ota_voltou); }
+  function ondeEsta(d) {
+    if (d.situacao === "ativo") return d.perfil === "unitario" ? `${nomeSetor(d.setor)} · Máquina ${d.maquina}` : `${nomeSetor(d.setor)} · várias máquinas`;
+    return { novo: "novo (sem máquina)", reserva: "reserva", bloqueado: "bloqueado" }[d.situacao] || d.situacao;
+  }
+  // os que a atualizacao em ondas pega: mesmo criterio de campanha_ota.iniciar
+  function alvosOndas() {
+    const fw = estado && estado.firmwareColetor;
+    return fw ? (estado.dispositivos || []).filter((d) => d.perfil === "unitario" && ["ativo", "reserva", "novo"].includes(d.situacao) && !d.semSinal && d.firmware !== fw.versao) : [];
+  }
+
+  // 2.0.0-alfa.14: lista compacta, agrupada por setor, com busca e filtros
+  let filtroLista = "todos";   // todos | atencao | desatualizados | novo | ativo | reserva | bloqueado
+  let buscaLista = "";
+  let agruparPor = "setor";    // setor | situacao
+  const gruposAbertos = {};    // <details data-grupo> abertos/fechados pelo usuario
+  const expandidos = new Set(); // linhas com os detalhes abertos
+
+  function desatualizado(d) {
+    const fw = estado && estado.firmwareColetor;
+    return !!(fw && d.perfil === "unitario" && d.firmware && d.firmware !== fw.versao && compararVersao(d.firmware, fw.versao) < 0);
+  }
+  function precisaAtencao(d) {
+    return d.situacao !== "bloqueado" && ((d.semSinal && d.situacao === "ativo") || d.aguardandoAprovacao || falhouOta(d.saude) || d.situacao === "novo");
+  }
+  const FILTROS = [
+    ["todos", "Todos", () => true],
+    ["atencao", "Precisam de atenção", precisaAtencao],
+    ["semsinal", "Sem sinal", (d) => d.semSinal && d.situacao !== "bloqueado"],
+    ["desatualizados", "Desatualizados", desatualizado],
+    ["novo", "Novos", (d) => d.situacao === "novo"],
+    ["ativo", "Em uso", (d) => d.situacao === "ativo"],
+    ["reserva", "Reservas", (d) => d.situacao === "reserva"],
+    ["bloqueado", "Bloqueados", (d) => d.situacao === "bloqueado"],
+  ];
+  function casaBusca(d, q) {
+    if (!q) return true;
+    const alvo = [etiqueta(d.dispositivo), d.dispositivo, d.apelido, d.ip, d.firmware, nomeSetor(d.setor), d.maquina ? `maquina ${d.maquina} maq ${d.maquina} m${d.maquina}` : ""]
+      .join(" ").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    return q.split(/\s+/).every((p) => alvo.includes(p));
+  }
+  function normalizarBusca(t) { return String(t || "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""); }
+
+  function linha(d, ctx) {
+    ctx = ctx || {};
     const s = d.saude || {};
     const individual = d.perfil === "unitario";
-    const onde = d.situacao === "ativo"
-      ? (individual ? `${esc(nomeSetor(d.setor))} · Máquina ${esc(String(d.maquina))}` : `${esc(nomeSetor(d.setor))} · várias máquinas`)
-      : "—";
+    let onde;
+    if (d.situacao === "ativo") {
+      onde = individual
+        ? (ctx.semSetor ? `<strong>Máquina ${esc(String(d.maquina))}</strong>` : `${esc(nomeSetor(d.setor))} · <strong>Máquina ${esc(String(d.maquina))}</strong>`)
+        : (ctx.semSetor ? "várias máquinas" : `${esc(nomeSetor(d.setor))} · várias máquinas`);
+    } else onde = `<span class="dv-sem-maquina">${d.situacao === "novo" ? "sem máquina" : d.situacao === "reserva" ? "reserva" : "bloqueado"}</span>`;
     const contato = d.semSinal ? `<span class="dv-semsinal">sem sinal · ${haQuanto(d.ultimo_contato)}</span>` : `<span class="dv-ok">${haQuanto(d.ultimo_contato)}</span>`;
     const detalhes = [
       `${NOME_TIPO[d.perfil] || d.perfil}`,
-      seloFirmware(d),
       d.ip ? `IP ${esc(d.ip)}` : "",
       d.bssid ? `AP ${esc(d.bssid)}` : "",
       typeof s.flash_uso_pct === "number" ? `memória ${s.flash_uso_pct}%` : "",
@@ -148,91 +244,320 @@
       s.hora_valida === false ? "relógio sem hora" : "",
       s.ota ? `última atualização: ${esc(s.ota)}` : "",
       d.aguardandoAprovacao ? "cadastrado pelo celular — confira a etiqueta na placa antes de adotar" : "",
+      `<span class="dv-id">${esc(d.dispositivo)}</span>`,
     ].filter(Boolean).join(" · ");
     const fw = estado && estado.firmwareColetor;
-    // 2.0: acao principal a vista; o resto no menu "Mais" (lista com 50 coletores)
+    // acao principal a vista; o resto no menu "Mais"
     let principais = "", mais = "";
     if (podeAlterar()) {
       if (individual && (d.situacao === "novo" || d.situacao === "reserva")) principais += botao("adotar", d.dispositivo, "Adotar", { primario: true });
       if (individual && d.aguardandoAprovacao && d.situacao === "ativo") principais += botao("aprovar", d.dispositivo, "Aprovar chave nova", { primario: true, titulo: "A placa foi regravada e pediu uma chave nova pelo celular" });
-      if (individual && fw && d.firmware !== fw.versao && d.situacao !== "bloqueado") {
-        principais += botao("atualizar", d.dispositivo, d.comandoPendente === "ota" ? "Atualizando…" : `Atualizar → ${esc(fw.versao)}`,
-          { titulo: "O aparelho baixa o firmware deste computador pelo Wi-Fi, confere e reinicia (nenhum ciclo se perde)" });
+      if (individual && fw && desatualizado(d) && d.situacao !== "bloqueado") {
+        principais += botao("atualizar", d.dispositivo, d.comandoPendente === "ota" ? "Atualizando…" : "Atualizar",
+          { titulo: `Atualiza para o firmware ${fw.versao}: o aparelho baixa pelo Wi-Fi, confere e reinicia (nenhum ciclo se perde)` });
       }
-      if (individual && d.situacao !== "bloqueado") principais += botao("identificar", d.dispositivo, d.comandoPendente === "identificar" ? "Identificando…" : "Identificar", { titulo: "Faz o LED do aparelho piscar por 30 s" });
+      if (individual && d.situacao !== "bloqueado") mais += botao("identificar", d.dispositivo, d.comandoPendente === "identificar" ? "Identificando…" : "Identificar (piscar o LED)", { titulo: "Faz o LED do aparelho piscar por 30 s" });
       if (individual && d.situacao === "ativo") mais += botao("trocar", d.dispositivo, "Trocar de aparelho", { titulo: "Outro aparelho assume esta máquina (aparelho com defeito)" }) + botao("liberar", d.dispositivo, "Liberar da máquina", { titulo: "Tira o aparelho da máquina (vira reserva)" });
       if (individual && d.situacao !== "bloqueado") mais += botao("reiniciar", d.dispositivo, "Reiniciar");
-      mais += botao("renomear", d.dispositivo, "Apelido");
+      mais += botao("renomear", d.dispositivo, d.apelido ? "Mudar o nome" : "Dar um nome");
+      if (individual && (d.situacao === "novo" || d.situacao === "reserva") && d.semSinal) {
+        mais += botao("arquivar", d.dispositivo, "Remover da lista", { titulo: "Placa que saiu (bancada, defeito): some do painel; volta sozinha se der sinal de novo" });
+      }
       if (individual) mais += d.situacao === "bloqueado" ? botao("desbloquear", d.dispositivo, "Desbloquear") : botao("bloquear", d.dispositivo, "Bloquear", { titulo: "Recusa os envios deste aparelho (perdido ou estranho)" });
     }
     const menu = mais ? `<details class="dv-mais"><summary class="btn small" title="Mais ações">Mais<svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></summary><div class="dv-menu">${mais}</div></details>` : "";
-    const acoes = principais + menu;
+    const aberta = expandidos.has(d.dispositivo);
+    const seta = `<button class="dv-expandir${aberta ? " aberto" : ""}" type="button" data-dv="detalhes" data-id="${esc(d.dispositivo)}" title="${aberta ? "Esconder" : "Ver"} detalhes (IP, rede, memória, última atualização)" aria-expanded="${aberta}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 6l6 6-6 6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
     const form = aberto && aberto.id === d.dispositivo
       ? (aberto.tipo === "adotar" ? formAdotar(d) : aberto.tipo === "trocar" ? formTrocar(d) : formRenomear(d)) : "";
     const st = d.situacao === "bloqueado" ? "bloqueado" : d.semSinal ? "semsinal" : d.situacao === "ativo" ? "ok" : "espera";
-    return `<div class="dv-linha dv-st-${st}${d.semSinal && d.situacao === "ativo" ? " dv-alerta" : ""}">` +
-      `<div class="dv-topo"><span class="dv-ponto" title="${d.semSinal ? "Sem sinal" : "Com sinal"}"></span><span class="dv-etiqueta">${esc(etiqueta(d.dispositivo))}</span>${d.aguardandoAprovacao ? `<span class="st-selo">aguardando aprovação</span>` : ""}${d.apelido ? `<span class="dv-apelido">${esc(d.apelido)}</span>` : ""}` +
-      `<span class="dv-onde">${onde}</span><span class="dv-contato">${contato} · ${sinal(d.rssi, d.rssiMedio, d.rssiAmostras)}</span>` +
-      (acoes ? `<div class="dv-acoes">${acoes}</div>` : "") + `</div>` +
-      `<div class="dv-detalhes">${detalhes}<span class="dv-id">${esc(d.dispositivo)}</span></div>` + form + `</div>`;
+    return `<div class="dv-linha dv-st-${st}${d.semSinal && d.situacao === "ativo" ? " dv-alerta" : ""}${aberta ? " dv-aberta" : ""}">` +
+      `<div class="dv-topo">${seta}` +
+      `<span class="dv-ident"><span class="dv-ponto" title="${d.semSinal ? "Sem sinal" : "Com sinal"}"></span>${d.apelido
+        ? `<span class="dv-apelido" title="${esc(d.apelido)} · etiqueta da placa ${esc(etiqueta(d.dispositivo))}">${esc(d.apelido)}</span>`
+        : `<span class="dv-sem-nome" title="Etiqueta da placa ${esc(etiqueta(d.dispositivo))}: dê um nome em Mais → Dar um nome">sem nome · ${esc(etiqueta(d.dispositivo))}</span>`}` +
+      `${d.aguardandoAprovacao ? `<span class="st-selo">aguardando aprovação</span>` : ""}</span>` +
+      `<span class="dv-onde">${onde}</span>` +
+      `<span class="dv-fwcol">${seloFirmware(d) || `<span class="dv-fwv">—</span>`}</span>` +
+      `<span class="dv-contato">${sinal(d.rssi, d.rssiMedio, d.rssiAmostras, d.semSinal)}${contato}</span>` +
+      `<span class="dv-acoes">${principais}${menu}</span></div>` +
+      (aberta ? `<div class="dv-detalhes">${detalhes}</div>` : "") + form + `</div>`;
   }
 
-  let ultimoHtml = "";
+  function cabecalhoGrupo(titulo, itens, extra) {
+    const semSinal = itens.filter((d) => d.semSinal && d.situacao !== "bloqueado").length;
+    const desat = itens.filter(desatualizado).length;
+    const novos = itens.filter((d) => d.situacao === "novo").length;
+    const selos = [
+      semSinal ? `<span class="dv-gsel ruim">${semSinal} sem sinal</span>` : "",
+      desat ? `<span class="dv-gsel aviso">${desat} desatualizado${desat === 1 ? "" : "s"}</span>` : "",
+      extra || "",
+      !semSinal && !desat && !novos && itens.some((d) => d.situacao === "ativo") ? `<span class="dv-gsel ok">tudo certo</span>` : "",
+    ].join("");
+    return `<summary class="dv-grupo-titulo"><svg class="dv-gseta" width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 6l6 6-6 6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>` +
+      `${titulo} <span>${itens.length}</span><em class="dv-gselos">${selos}</em></summary>`;
+  }
+
+  function grupos(lista, forcarAbertos) {
+    const blocos = []; // {chave, titulo, itens, abertoPadrao, semSetor}
+    const porMaquina = (a, b) => (a.maquina || 0) - (b.maquina || 0) || nomeColetor(a).localeCompare(nomeColetor(b), "pt-BR", { numeric: true });
+    const ordemSetor = (slug) => { const i = N.setores.findIndex((x) => x.id === slug); return i < 0 ? 999 : i; };
+    const novos = lista.filter((d) => d.situacao === "novo");
+    if (novos.length) blocos.push({ chave: "novo", titulo: NOME_SITUACAO.novo, itens: novos, abertoPadrao: true });
+    const ativos = lista.filter((d) => d.situacao === "ativo");
+    if (agruparPor === "setor") {
+      const setoresUsados = [...new Set(ativos.map((d) => d.setor))].sort((a, b) => ordemSetor(a) - ordemSetor(b));
+      setoresUsados.forEach((slug) => {
+        const itens = ativos.filter((d) => d.setor === slug).sort(porMaquina);
+        blocos.push({ chave: "setor:" + slug, titulo: esc(nomeSetor(slug)), itens, semSetor: true,
+          abertoPadrao: itens.length <= 12 || itens.some((d) => d.semSinal || d.aguardandoAprovacao) });
+      });
+    } else if (ativos.length) {
+      blocos.push({ chave: "ativo", titulo: NOME_SITUACAO.ativo, itens: ativos.sort((a, b) => ordemSetor(a.setor) - ordemSetor(b.setor) || porMaquina(a, b)), abertoPadrao: true });
+    }
+    ["reserva", "bloqueado"].forEach((sit) => {
+      const itens = lista.filter((d) => d.situacao === sit);
+      if (itens.length) blocos.push({ chave: sit, titulo: NOME_SITUACAO[sit], itens, abertoPadrao: false });
+    });
+    return blocos.map((b) => {
+      const aberto = forcarAbertos || (gruposAbertos[b.chave] ?? b.abertoPadrao);
+      const rotulo = b.chave.startsWith("setor:") ? `<span class="dv-gtipo">Em uso</span>` : "";
+      return `<details class="dv-grupo" data-grupo="${esc(b.chave)}"${aberto ? " open" : ""}>${cabecalhoGrupo(rotulo + b.titulo, b.itens)}` +
+        `<div class="dv-grupo-cols"><span></span><span>Coletor</span><span>Onde</span><span>Firmware</span><span>Sinal · contato</span><span></span></div>` +
+        b.itens.map((d) => linha(d, { semSetor: b.semSetor })).join("") + `</details>`;
+    }).join("");
+  }
+
+  function filtrosLista(lista) {
+    const chips = FILTROS.map(([id, rot, f]) => {
+      const n = lista.filter(f).length;
+      if (id !== "todos" && id !== filtroLista && !n) return "";
+      return `<button type="button" class="dv-chip${filtroLista === id ? " ativo" : ""}${id === "atencao" && n ? " alerta" : ""}" data-dv="filtro" data-id="${id}">${rot} <span>${n}</span></button>`;
+    }).join("");
+    return `<div class="dv-filtros" id="dv-filtros"><div class="dv-filtros-linha">` +
+      `<label class="dv-busca"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2"/><path d="M20 20l-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>` +
+      `<input class="input" id="dv-busca" type="search" placeholder="Buscar: nome, etiqueta, máquina, setor, IP…" value="${esc(buscaLista)}" autocomplete="off" /></label>` +
+      `<label class="dv-agrupar">Agrupar<select class="select" id="dv-agrupar"><option value="setor"${agruparPor === "setor" ? " selected" : ""}>por setor</option><option value="situacao"${agruparPor === "situacao" ? " selected" : ""}>por situação</option></select></label>` +
+      `<span class="dv-abrir-todos">${botao("grupos-abrir", "", "Abrir todos")}${botao("grupos-fechar", "", "Fechar todos")}</span></div>` +
+      `<div class="dv-chips">${chips}</div></div>`;
+  }
+
+  function htmlLista(lista) {
+    const q = normalizarBusca(buscaLista);
+    const f = (FILTROS.find((x) => x[0] === filtroLista) || FILTROS[0])[2];
+    const visiveis = lista.filter((d) => f(d) && casaBusca(d, q));
+    if (!visiveis.length) return `<div class="dv-vazio">Nenhum coletor ${q ? `com “${esc(buscaLista.trim())}”` : "neste filtro"}.</div>`;
+    return grupos(visiveis, !!q || filtroLista !== "todos");
+  }
+
+  // 2.0.0-alfa.14: o cartao e dividido em areas que se atualizam sozinhas
+  // (antes, com o formulario USB/Wi-Fi aberto, NADA era redesenhado: avisos e
+  // lista ficavam velhos ate fechar o formulario)
+  let ultimoHtml = "";             // zerado pelas acoes: forca redesenhar tudo
+  const ultimoArea = {};
+  let atualizadoEm = 0;            // ultimo GET /dispositivos que deu certo
+  function trocarArea(id, html, forcar) {
+    const el = $(id);
+    if (!el || (!forcar && ultimoArea[id] === html && el.innerHTML === html)) return;
+    ultimoArea[id] = html;
+    const senhas = ["dvu-senha", "dvw-senha"].map((x) => [x, $(x) ? $(x).value : ""]); // a senha nunca vai para o HTML
+    el.innerHTML = html;
+    senhas.forEach(([x, v]) => { if (v && $(x)) $(x).value = v; });
+  }
+  function htmlAvisos() {
+    const alertas = (estado.alertas || []).filter((a) => a.tipo !== "novo");
+    if (!alertas.length) return "";
+    const porId = Object.fromEntries((estado.dispositivos || []).map((d) => [d.dispositivo, d]));
+    const aviso = (a) => {
+      const d = a.dispositivo && porId[a.dispositivo];
+      const acoes = d ? `<span class="dv-aviso-acoes">${botao("ver", d.dispositivo, "Ver na lista")}` +
+        (podeAlterar() && d.situacao === "ativo" && d.perfil === "unitario" && a.tipo === "sem_sinal"
+          ? botao("liberar", d.dispositivo, "Liberar da máquina", { titulo: "Placa retirada de vez: ela sai da máquina (vira reserva) e o aviso some" }) : "") + `</span>` : "";
+      return `<div class="dv-aviso dv-${esc(a.nivel)}"><span>${esc(a.texto)}</span>${acoes}</div>`;
+    };
+    return `<div class="dv-alertas">${alertas.slice(0, 3).map(aviso).join("")}` +
+      (alertas.length > 3 ? `<details class="dv-alertas-mais" data-grupo="alertas"${gruposAbertos.alertas ? " open" : ""}><summary>mais ${alertas.length - 3} aviso(s)</summary>${alertas.slice(3).map(aviso).join("")}</details>` : "") + `</div>`;
+  }
+
   function render(forcar) {
+    renderFirmware();
     const corpo = $("cfg-dispositivos-corpo");
     if (!corpo) return;
-    if ((aberto || usb || wifi) && forcar !== true) return; // formulario aberto: so a propria acao redesenha
-    if (forcar !== true && corpo.querySelector(".dv-mais[open]")) return; // menu "Mais" aberto: espera fechar
-    let html;
+    forcar = forcar === true || ultimoHtml === "";
     if (!estado) {
-      html = `<div class="cfg-nota">${N.servidorOnline ? "Carregando…" : "Disponível com o aplicativo do painel aberto."}</div>`;
-    } else {
-      const lista = estado.dispositivos || [];
-      const alertas = (estado.alertas || []).filter((a) => a.tipo !== "novo");
-      const htmlAlertas = alertas.length
-        ? `<div class="dv-alertas">${alertas.map((a) => `<div class="dv-aviso dv-${esc(a.nivel)}">${esc(a.texto)}</div>`).join("")}</div>` : "";
-      const grupos = ORDEM.map((sit) => {
-        const itens = lista.filter((d) => d.situacao === sit);
-        if (!itens.length) return "";
-        return `<div class="dv-grupo"><div class="dv-grupo-titulo">${NOME_SITUACAO[sit]} <span>${itens.length}</span></div>${itens.map(linha).join("")}</div>`;
-      }).join("");
-      const vazio = lista.length ? "" : `<div class="cfg-nota">Nenhum coletor ainda. O Coletor Coletivo das Enfestadeiras aparece no primeiro contato; um Coletor Individual aparece em “Novos” quando é ligado já provisionado.</div>`;
-      const nota = podeAlterar()
-        ? "Coletor Individual: adote numa máquina para começar a gravar — antes disso, os ciclos ficam guardados no próprio aparelho. “Trocar” passa a máquina para outro aparelho sem mexer no histórico."
-        : (N.modoNuvem ? "Somente leitura: os coletores são gerenciados no computador da fábrica." : "Somente leitura: gerencie no computador do painel (ou com o PIN).");
-      html = barraFerramentas() + blocoCampanha() + (usb ? formUsb() : "") + (wifi ? formWifi() : "") + htmlAlertas + grupos + vazio +
-        `<div class="st-erro" id="dv-erro" role="alert"></div><div class="cfg-nota">${nota}</div>`;
+      const html = `<div class="cfg-nota">${N.servidorOnline ? "Carregando…" : "Disponível com o aplicativo do painel aberto."}</div>`;
+      if (corpo.innerHTML !== html) corpo.innerHTML = html;
+      ultimoHtml = "";
+      return;
     }
-    if (html === ultimoHtml && corpo.innerHTML) return;
-    ultimoHtml = html;
-    corpo.innerHTML = html;
+    if (!$("dv-area-lista")) {
+      corpo.innerHTML = `<div id="dv-area-barra"></div><div id="dv-area-form"></div><div id="dv-area-avisos"></div>` +
+        `<div id="dv-area-filtros"></div><div id="dv-area-lista"></div><div class="st-erro" id="dv-erro" role="alert"></div><div class="cfg-nota" id="dv-area-nota"></div>`;
+      for (const k in ultimoArea) delete ultimoArea[k];
+      forcar = true;
+    }
+    ultimoHtml = "pronto";
+    const lista = estado.dispositivos || [];
+    // barra e avisos: sempre (nao tem campos)
+    trocarArea("dv-area-barra", barraFerramentas());
+    trocarArea("dv-area-avisos", htmlAvisos());
+    // formulario USB/Wi-Fi: so pelas proprias acoes (nao apaga o que esta sendo digitado)
+    const form = usb ? formUsb() : wifi ? formWifi() : "";
+    if (forcar || !form || !$("dv-area-form").innerHTML) trocarArea("dv-area-form", form, forcar);
+    // lista: espera um formulario em linha ou o menu "Mais" fecharem
+    const listaPresa = aberto || $("dv-area-lista").querySelector(".dv-mais[open]");
+    const busca = $("dv-busca");
+    const digitando = busca && document.activeElement === busca;
+    if (!digitando) trocarArea("dv-area-filtros", lista.length ? filtrosLista(lista) : "");
+    if (forcar || !listaPresa) {
+      trocarArea("dv-area-lista", lista.length ? `<div id="dv-lista">${htmlLista(lista)}</div>`
+        : `<div class="cfg-nota">Nenhum coletor ainda. O Coletor Coletivo das Enfestadeiras aparece no primeiro contato; um Coletor Individual aparece em “Novos” quando é ligado já provisionado.</div>`, forcar);
+    }
+    trocarArea("dv-area-nota", podeAlterar()
+      ? "Coletor Individual: adote numa máquina para começar a gravar — antes disso, os ciclos ficam guardados no próprio aparelho. Placa retirada de vez: “Liberar da máquina” e, sem sinal, “Remover da lista” (volta sozinha se der sinal de novo)."
+      : (N.modoNuvem ? "Somente leitura: os coletores são gerenciados no computador da fábrica." : "Somente leitura: gerencie no computador do painel (ou com o PIN)."));
   }
 
-  function erro(texto) { const e = $("dv-erro"); if (e) e.textContent = texto || ""; }
+  function erro(texto) {
+    ["dv-erro", "fw-erro"].forEach((id) => { const e = $(id); if (e) e.textContent = texto || ""; }); // 2.0.0-alfa.14: os dois cartoes
+  }
 
   // --- barra: novo coletor pela USB e firmware pelo Wi-Fi ---------------------
   function barraFerramentas() {
-    if (!podeAlterar()) return "";
+    if (!podeAlterar()) {
+      return `<div class="dv-barra"><div class="dv-barra-acoes"></div><div class="dv-fw"><span class="dv-atualizado">${atualizadoEm ? `atualizado às ${new Date(atualizadoEm).toLocaleTimeString("pt-BR")}` : ""}</span>` +
+        `<button class="btn small" type="button" data-dv="recarregar"${atualizando ? " disabled" : ""}>Atualizar agora</button></div></div>`;
+    }
     const fw = estado.firmwareColetor;
-    // mesmo criterio de ferramentas/campanha_ota.iniciar: ativo, reserva ou novo, com sinal
-    const desatualizados = fw ? (estado.dispositivos || []).filter((d) => d.perfil === "unitario" && ["ativo", "reserva", "novo"].includes(d.situacao) && !d.semSinal && d.firmware !== fw.versao).length : 0;
+    // todos os desatualizados (inclusive sem sinal agora); as ondas pegam so os com sinal
+    const desatualizados = (estado.dispositivos || []).filter((d) => d.situacao !== "bloqueado" && desatualizado(d)).length;
     const novo = estado.esteComputador
       ? botao("usb-abrir", "", usb ? "Fechar o preparo pela USB" : "+ Novo coletor (USB)", { primario: !usb, titulo: "Placa nova, troca ou manutenção: ligue na USB deste computador — o painel grava o firmware, a rede e a chave e já adota na máquina" }) +
         botao("wifi-abrir", "", wifi ? "Fechar a busca pelo Wi-Fi" : "Procurar coletores pelo Wi-Fi", { titulo: "Cadastrar uma placa ligada na fonte, sem USB (pela rede de socorro COLETOR-xxxxxx)" })
       : "";
-    const quando = esc(String(fw && fw.enviadoEm || "").replace("T", " ").slice(0, 16));
-    const textoFw = fw
-      ? `Firmware dos coletores: <strong>${esc(fw.versao)}</strong> <span class="dv-fw-data">(${fw.origem === "embutido" ? `veio com o aplicativo · ${quando}` : `enviado ${quando}`})</span>` +
-        (desatualizados ? ` · <strong>${desatualizados}</strong> desatualizado${desatualizados === 1 ? "" : "s"}` : " · todos em dia")
-      : "Nenhum firmware neste computador (ele vem com o aplicativo; ou envie o .bin).";
+    // 2.0.0-alfa.14: o detalhe (envio de .bin, ondas) fica no cartao "Firmware dos coletores"
+    const textoFw = campanhaAtiva()
+      ? `Atualização em ondas para <strong>${esc(estado.campanha.versao)}</strong> ${estado.campanha.estado === "parada" ? "parada" : "em andamento"}`
+      : fw ? `Firmware <strong>${esc(fw.versao)}</strong>` + (desatualizados ? ` · <strong>${desatualizados}</strong> desatualizado${desatualizados === 1 ? "" : "s"}` : " · todos em dia")
+        : "Nenhum firmware neste computador";
     // o cartao "Coletor Coletivo (ESP32)" saiu: o diagnostico abre por aqui
     const diag = !N.modoNuvem ? `<button class="btn small" type="button" data-cfg-ir="esp" title="Relógio, rede, memória, eventos, ações e a conexão (Wi-Fi ou cabo) do Coletor Coletivo">Diagnóstico do Coletor Coletivo</button>` : "";
     return `<div class="dv-barra"><div class="dv-barra-acoes">${novo}${diag}</div>` +
-      `<div class="dv-fw"><span>${textoFw}</span>` +
-      `<label class="btn small" title="Só se precisar de uma versão diferente da que veio com o aplicativo: o .bin do sketch firmware/coletor_individual (Arduino IDE: Sketch → Exportar binário compilado)">Enviar outro firmware (.bin)` +
-      `<input type="file" id="dv-fw-arquivo" accept=".bin" hidden /></label>` +
-      (desatualizados && !campanhaAtiva() ? botao("campanha-iniciar", "", `Atualizar todos em ondas (${desatualizados})`, { primario: true, titulo: "Primeiro 2 coletores; se voltarem bem em 10 min, ondas de 10. Para sozinha se algum falhar." }) : "") +
-      `</div></div>`;
+      `<div class="dv-fw"><span>${textoFw}</span>${botao("fw-ir", "", "Ver firmware", { titulo: "Cartão Firmware dos coletores: versões, atualização em ondas e envio de outro firmware" })}` +
+      `<span class="dv-atualizado" title="A lista se atualiza sozinha a cada 10 s">${atualizando ? `${SPIN}atualizando…` : atualizadoEm ? `atualizado às ${new Date(atualizadoEm).toLocaleTimeString("pt-BR")}` : ""}</span>` +
+      `<button class="btn small" type="button" data-dv="recarregar"${atualizando ? " disabled" : ""} title="Buscar agora a situação dos coletores">Atualizar agora</button></div></div>`;
+  }
+
+  // --- 2.0.0-alfa.14: cartao "Firmware dos coletores" --------------------------
+  const detalhesFw = {}; // <details data-fw> abertos/fechados pelo usuario (sobrevivem ao redesenho)
+  function abertoFw(chave, padrao) { return (detalhesFw[chave] ?? padrao) ? " open" : ""; }
+  function kb(bytes) { return typeof bytes === "number" ? `${Math.round(bytes / 1024)} KB` : ""; }
+  function dataCurta(iso) {
+    const t = Date.parse(iso || "");
+    return Number.isFinite(t) ? new Date(t).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+  }
+
+  // 2.0.0-alfa.14: resumo numa faixa; listas recolhidas (abrem no clique)
+  function linhasVersoes(lista, fw) {
+    const grupos = new Map();
+    lista.forEach((d) => { const v = d.firmware || ""; if (!grupos.has(v)) grupos.set(v, []); grupos.get(v).push(d); });
+    const total = lista.length || 1;
+    return [...grupos.entries()].sort((a, b) => compararVersao(b[0], a[0])).map(([v, ds]) => {
+      let cls = "", rot = "";
+      if (fw && v === fw.versao) { cls = "atual"; rot = "a deste computador"; }
+      else if (!v) rot = "ainda não informou";
+      else if (fw && compararVersao(v, fw.versao) < 0) { cls = "velha"; rot = "desatualizada"; }
+      else if (fw) rot = "mais nova";
+      const quem = ds.sort((a, b) => nomeColetor(a).localeCompare(nomeColetor(b), "pt-BR", { numeric: true })).map((d) =>
+        `<span class="${d.semSinal ? "fw-mudo" : ""}" title="${esc(ondeEsta(d))}${d.semSinal ? " · sem sinal" : ""}">${esc(nomeColetor(d))}</span>`).join("");
+      return `<div class="fw-versao ${cls}"><span class="fw-versao-nome">${v ? esc(v) : "—"}${rot ? `<small>${rot}</small>` : ""}</span>` +
+        `<span class="fw-versao-barra"><i style="width:${Math.max(3, Math.round((ds.length / total) * 100))}%"></i></span><span class="fw-versao-qtd">${ds.length}</span>` +
+        `<div class="fw-versao-quem">${quem}</div></div>`;
+    }).join("");
+  }
+
+  function htmlFirmware() {
+    const fw = estado.firmwareColetor, emb = estado.firmwareEmbutido;
+    const todos = estado.dispositivos || [];
+    const ind = todos.filter((d) => d.perfil === "unitario" && d.situacao !== "bloqueado");
+    const coletivos = todos.filter((d) => d.perfil === "multi");
+    const emDia = fw ? ind.filter((d) => d.firmware === fw.versao) : [];
+    const desat = ind.filter(desatualizado);
+    const falhas = ind.filter((d) => falhouOta(d.saude));
+    const semSinal = ind.filter((d) => d.semSinal);
+    const alvos = alvosOndas();
+    const editar = podeAlterar();
+    const pct = ind.length ? Math.round((emDia.length / ind.length) * 100) : 0;
+
+    // 1) faixa de resumo: versao | andamento | acoes
+    let versao;
+    if (fw) {
+      const detalhe = [fw.origem === "embutido" ? "veio com o aplicativo" : "enviado pelo painel", dataCurta(fw.enviadoEm) ? "desde " + dataCurta(fw.enviadoEm) : "",
+        kb(fw.tamanho), fw.sha256 ? "SHA-256 " + fw.sha256 : ""].filter(Boolean).join(" · ");
+      const novaNoApp = emb && emb.versao !== fw.versao && compararVersao(emb.versao, fw.versao) > 0;
+      versao = `<div class="fw-r-versao" title="${esc(detalhe)}"><span class="fw-r-rot">Neste computador</span><strong>${esc(fw.versao)}</strong>` +
+        `<span class="fw-r-sub">${fw.origem === "embutido" ? "veio com o aplicativo" : "enviado pelo painel"} · ${fw.usb ? "USB e Wi-Fi" : `<span class="dv-semsinal">só Wi-Fi</span>`}` +
+        `${novaNoApp ? ` · <span class="fw-r-nova">o aplicativo traz a ${esc(emb.versao)}</span>` : ""}</span></div>`;
+    } else {
+      versao = `<div class="fw-r-versao"><span class="fw-r-rot">Neste computador</span><strong class="fw-r-nenhum">${N.modoNuvem ? "no computador da fábrica" : "nenhum firmware"}</strong>` +
+        `<span class="fw-r-sub">${N.modoNuvem ? "o firmware fica no computador da fábrica" : "vem com o aplicativo (ou envie um .bin)"}</span></div>`;
+    }
+    const pilula = (n, txt, cls) => n ? `<span class="dv-gsel ${cls}">${n} ${txt}</span>` : "";
+    const situacao = !ind.length ? `<span class="fw-r-sub">Nenhum Coletor Individual ainda.</span>`
+      : `<div class="fw-r-andamento"><div class="fw-r-linha"><span><strong>${emDia.length} de ${ind.length}</strong> em dia</span>` +
+        `<span class="fw-r-pilulas">${pilula(desat.length, desat.length === 1 ? "desatualizado" : "desatualizados", "aviso")}${pilula(falhas.length, falhas.length === 1 ? "com falha" : "com falha", "ruim")}` +
+        `${pilula(semSinal.length, "sem sinal", "ruim")}${!desat.length && !falhas.length && fw ? `<span class="dv-gsel ok">todos em dia</span>` : ""}</span></div>` +
+        (fw ? `<div class="dv-cp-barra fw-r-barra"><i style="width:${pct}%"></i></div>` : "") + `</div>`;
+    const acoes = editar ? `<div class="fw-r-acoes">` +
+      (alvos.length && !campanhaAtiva() ? botao("campanha-iniciar", "", `Atualizar ${alvos.length} em ondas`, { primario: true, titulo: "Primeiro 2 coletores; se voltarem bem em 10 min, ondas de 10. Para sozinha se algum falhar. Os sem sinal ficam de fora." }) : "") +
+      `<label class="btn small" title="Só se precisar de uma versão diferente da que veio com o aplicativo (Arduino IDE: Sketch → Exportar binário compilado)">Enviar .bin<input type="file" id="dv-fw-arquivo" accept=".bin" hidden /></label></div>` : "";
+    const resumo = `<div class="fw-resumo">${versao}${situacao}${acoes}</div>`;
+
+    // 2) desatualizados e falhas (recolhido)
+    const atencao = [...new Set([...falhas, ...desat])];
+    const itemPend = (d) => {
+      const s = d.saude || {};
+      const pendente = d.comandoPendente === "ota";
+      const btn = editar && fw && desatualizado(d) && !d.semSinal && !pendente ? botao("atualizar", d.dispositivo, "Atualizar", { titulo: `Baixa a ${fw.versao} pelo Wi-Fi, confere e reinicia (nenhum ciclo se perde)` }) : "";
+      return `<div class="fw-item"><strong class="dv-apelido">${esc(nomeColetor(d))}</strong><span class="dv-onde">${esc(ondeEsta(d))}</span>` +
+        `<span class="fw-seta">${esc(d.firmware || "—")}${fw && desatualizado(d) ? ` → <strong>${esc(fw.versao)}</strong>` : ""}</span>` +
+        (d.semSinal ? `<span class="dv-semsinal">sem sinal</span>` : pendente ? `<span class="dv-cp-etapa aviso">atualizando…</span>` : "") +
+        (btn ? `<span class="dv-acoes">${btn}</span>` : "") +
+        (falhouOta(s) && s.ota ? `<span class="fw-ota-texto erro">última tentativa: ${esc(s.ota)}</span>` : "") + `</div>`;
+    };
+    const listaAtencao = atencao.length
+      ? `<details class="fw-dobra" data-fw="atencao"${abertoFw("atencao", false)}><summary>Desatualizados e falhas <span>${atencao.length}</span></summary>` +
+        atencao.sort((a, b) => falhouOta(b.saude) - falhouOta(a.saude) || compararVersao(a.firmware, b.firmware)).map(itemPend).join("") + `</details>` : "";
+
+    // 3) versoes em uso (recolhido; o resumo ja aparece no titulo)
+    const contagem = new Map();
+    ind.forEach((d) => contagem.set(d.firmware || "—", (contagem.get(d.firmware || "—") || 0) + 1));
+    const resumoVersoes = [...contagem.entries()].sort((a, b) => compararVersao(b[0], a[0]))
+      .map(([v, n]) => `<em class="${fw && v === fw.versao ? "ok" : fw && v !== "—" && compararVersao(v, fw.versao) < 0 ? "velha" : ""}">${esc(v)} · ${n}</em>`).join("");
+    const coletivo = coletivos.length ? `<div class="fw-coletivo">Coletor Coletivo: ${coletivos.map((d) => `<strong>${esc(nomeColetor(d))}</strong> firmware ${esc(d.firmware || "—")}`).join(", ")} — firmware 3.x, atualizado à parte (página do próprio aparelho ou Arduino IDE).</div>` : "";
+    const versoes = ind.length || coletivos.length
+      ? `<details class="fw-dobra" data-fw="versoes"${abertoFw("versoes", false)}><summary>Versões em uso <span class="fw-dobra-resumo">${resumoVersoes}</span></summary>${linhasVersoes(ind, fw)}${coletivo}</details>` : "";
+
+    const ajuda = `<details class="fw-dobra fw-ajuda" data-fw="ajuda"${abertoFw("ajuda", false)}><summary>Como atualizar</summary><ul>
+      <li><strong>Placa na mão</strong> (nova, troca, manutenção): Coletores → “+ Novo coletor (USB)” grava esta versão e prepara. Placa de fábrica é apagada; coletor usado mantém ciclos e configuração.</li>
+      <li><strong>Instalados</strong>: “Atualizar em ondas” — 2 de teste e, se voltarem bem por 10 min, de 10 em 10; para sozinha se algum falhar.</li>
+      <li><strong>Segurança</strong>: o coletor confere o SHA-256; se a versão nova não falar com o servidor, volta sozinho para a anterior; com a máquina ligada, espera ela parar. Nenhum ciclo se perde.</li>
+      <li><strong>Versão nova</strong> vem com o aplicativo novo (instalada ao abrir). Só envie um .bin para usar outra versão.</li>
+    </ul></details>`;
+
+    return resumo + `<div class="st-erro" id="fw-erro" role="alert"></div>` + blocoCampanha() + listaAtencao + versoes + ajuda;
+  }
+
+  let ultimoHtmlFw = "";
+  function renderFirmware() {
+    const corpo = $("cfg-firmware-corpo");
+    if (!corpo) return;
+    const html = !estado
+      ? `<div class="cfg-nota">${N.servidorOnline ? "Carregando…" : "Disponível com o aplicativo do painel aberto."}</div>`
+      : htmlFirmware();
+    if (html === ultimoHtmlFw && corpo.innerHTML) return;
+    ultimoHtmlFw = html;
+    corpo.innerHTML = html;
   }
 
   // --- 2.0.0-alfa.10: atualizacao em ondas ------------------------------------
@@ -255,7 +580,7 @@
       const [rot, tipo] = ETAPA[a.etapa] || [a.etapa, "neutro"];
       const d = porDisp[id];
       const onde = d && d.setor ? `${esc(nomeSetor(d.setor))} · Máq. ${d.maquina}` : "reserva";
-      return `<div class="dv-cp-item"><span class="dv-cp-onda">${i === 0 ? "teste" : "onda " + (i + 1)}</span><strong>${esc(etiqueta(id))}</strong>` +
+      return `<div class="dv-cp-item"><span class="dv-cp-onda">${i === 0 ? "teste" : "onda " + (i + 1)}</span><strong>${esc(chamar(id))}</strong>` +
         `<span class="dv-cp-onde">${onde}</span><span class="dv-cp-etapa ${tipo}">${rot}</span>${a.erro ? `<span class="dv-cp-erro">${esc(a.erro)}</span>` : ""}</div>`;
     }).join("")).join("");
     const acoes = podeAlterar() ? (c.estado === "andando" ? botao("campanha-parar", "", "Parar")
@@ -281,7 +606,7 @@
       const dados = await res.json().catch(() => ({}));
       if (!res.ok || !dados.ok) { erro(dados.erro || "Não foi possível."); return; }
       estado = { ...estado, campanha: dados.campanha };
-      erro(""); ultimoHtml = ""; render(true);
+      erro(""); ultimoHtml = ""; ultimoHtmlFw = ""; render(true);
     } catch (e) { erro(e && e.somenteLeitura ? "Sem permissão para alterar." : "Servidor indisponível."); }
   }
 
@@ -297,6 +622,14 @@
   function textoPlaca() {
     if (!usb.tipo) return "";
     if (usb.tipo === "coletivo") return `<div class="dv-usb-placa perigo">Essa placa é o Coletor Coletivo (Enfestadeiras): não é um Coletor Individual e não pode ser gravada por aqui.</div>`;
+    // 2.0.0-alfa.20: muda mesmo depois de reiniciar a porta USB = a placa (nao a porta) esta com problema
+    if (usb.tipo === "desconhecida" && usb.muda && usb.portaReiniciada) return `<div class="dv-usb-placa perigo"><strong>Esta placa provavelmente está com defeito.</strong> ` +
+      `O chip USB dela funciona (o Windows reconhece e reiniciou a porta), mas o ESP32 não responde: nem a mensagem de partida que todo ESP32 escreve ao reiniciar, mesmo sem programa. ` +
+      `Confira: o LED vermelho de energia acende? Há fios ou jumpers nos pinos (EN, GPIO 0, 1, 2, 3, 12, 15)? ` +
+      `Teste: segure BOOT, aperte e solte EN, solte BOOT e clique em Ler placa. Se nada mudar, separe a placa (regulador de 3,3 V ou ESP32 danificado) e use outra.</div>`;
+    if (usb.tipo === "desconhecida" && usb.muda) return `<div class="dv-usb-placa perigo">A placa não mandou nada pela USB, mesmo depois de tentar de novo. ` +
+      `Clique em <strong>↻ Reiniciar porta USB</strong> (ou tire e recoloque o cabo) e espere a leitura automática (resolve quase sempre: a porta trava se for usada enquanto o Windows instala uma placa recém-ligada). ` +
+      `Se continuar: feche o monitor serial do Arduino IDE, desligue fios ligados nos pinos, teste outro cabo ou porta USB; por último, segure BOOT ao gravar.</div>`;
     if (usb.tipo === "desconhecida") return `<div class="dv-usb-placa aviso">Placa sem o firmware do Coletor Individual (nova de fábrica ou com outro programa)` +
       (usb.firmware ? `: o firmware ${esc(usb.firmware.versao)} será gravado — a placa é apagada antes.` : ": envie um firmware antes.") + `</div>`;
     const p = usb.placa || {};
@@ -308,70 +641,91 @@
       `${p.provisionado ? " · já estava preparada (será preparada de novo)" : ""}${usb.cadastro ? ` · já conhecida pelo painel (${esc(usb.cadastro.situacao)})` : ""}</div>`;
   }
 
+  // 2.0.0-alfa.14: formularios em etapas numeradas (mesma estrutura no USB e no Wi-Fi)
+  // 2.0.0-alfa.14: formulario compacto - cada etapa numa linha (titulo a esquerda, campos a direita)
+  function passo(n, titulo, conteudo) {
+    return `<section class="dv-passo"><div class="dv-passo-rot"><span class="dv-passo-n">${n}</span>${titulo}</div><div class="dv-passo-corpo">${conteudo}</div></section>`;
+  }
+  function camposRedeServidor(pre, f, dis) {
+    const opServidor = (f.servidores || []).map((s) => `<option value="${esc(s)}">${esc(s)}</option>`).join("") || `<option value="">(sem rede)</option>`;
+    return `<div class="dv-campos">` +
+      `<label class="config-field c-4">Rede Wi-Fi (SSID)<input class="input" id="${pre}-ssid" maxlength="32" autocomplete="off" value="${esc(f.ssid ?? (f.rede.ssid || (f.conexao && f.conexao.ssid) || ""))}" placeholder="nome da rede"${dis} /></label>` +
+      `<label class="config-field c-4">Senha da rede<input class="input" id="${pre}-senha" type="password" maxlength="63" autocomplete="new-password" placeholder="${f.rede.temSenha ? "guardada neste computador" : "senha do Wi-Fi"}"${dis} /></label>` +
+      `<label class="config-field c-4">Servidor (este computador)<select class="select" id="${pre}-servidor"${dis}>${opServidor}</select></label>` +
+      `<label class="dv-check c-12"><input type="checkbox" id="${pre}-lembrar"${f.lembrar === false ? "" : " checked"}${dis} /> lembrar a rede neste computador</label></div>`;
+  }
+  function camposDestino(pre, f, dis) {
+    const setores = N.setores.filter((s) => s.ativo);
+    const opSetor = `<option value="">— adotar depois (reserva) —</option>` + setores.map((s) =>
+      `<option value="${esc(s.id)}"${s.id === f.setor ? " selected" : ""}>${esc(s.nome)}</option>`).join("");
+    return `<div class="dv-campos"><label class="config-field c-5">Setor<select class="select" id="${pre}-setor"${dis}>${opSetor}</select></label>` +
+      `<label class="config-field c-2">Máquina nº<input class="input" id="${pre}-maquina" type="number" min="1" max="64" value="${f.maquina || (f.setor ? maquinaLivre(f.setor) : 1)}"${dis} /></label>` +
+      `<label class="config-field c-5"><span>Nome do coletor <em>(recomendado)</em></span><input class="input" id="${pre}-apelido" maxlength="40" value="${esc(f.apelido || "")}" placeholder="Ex.: Tear 5"${dis} /></label></div>`;
+  }
+  function cabecalhoForm(titulo, sub, acao) {
+    return `<div class="dv-usb-cab"><div class="dv-usb-titulo">${titulo} <span>${sub}</span></div>${botao(acao, "", "Fechar")}</div>`;
+  }
+
   function formUsb() {
-    if (!usb.portas) return `<div class="dv-usb"><div class="cfg-nota">Procurando as portas USB…</div></div>`;
-    const dis = usb.ocupado ? " disabled" : "";
+    const cab = cabecalhoForm("Novo coletor, troca ou manutenção pela USB", "placa nova ou já usada, ligada neste computador", "usb-abrir");
+    if (!usb.portas) return `<div class="dv-usb">${cab}<div class="dv-usb-status">${SPIN} Procurando as portas USB…</div></div>`;
+    const travado = usb.ocupado || usb.acao;
+    const dis = travado ? " disabled" : "";
     const opcoesPorta = usb.portas.length
       ? usb.portas.map((p) => `<option value="${esc(p.porta)}"${p.porta === usb.porta ? " selected" : ""}>${esc(p.porta)} — ${esc(p.descricao)}${p.provavelEsp ? "" : " (não parece ESP32)"}</option>`).join("")
       : `<option value="">nenhuma placa na USB</option>`;
-    const placa = textoPlaca();
-    const fwUsb = usb.firmware
-      ? `<div class="dv-usb-fw">Firmware para gravar: <strong>${esc(usb.firmware.versao)}</strong>${usb.firmware.usb ? "" : " — <span class=\"dv-semsinal\">incompleto para a USB (só atualiza pelo Wi-Fi): gere o aplicativo de novo</span>"}</div>`
-      : `<div class="dv-usb-fw dv-semsinal">Nenhum firmware neste computador: só dá para preparar placas que já têm o firmware.</div>`;
+    const bProcurar = `<button class="btn small" type="button" data-dv="usb-procurar"${dis}>${usb.acao === "procurar" ? SPIN + "Procurando…" : "Procurar portas"}</button>`;
+    const bLer = `<button class="btn small" type="button" data-dv="usb-ler"${dis || (!usb.porta ? " disabled" : "")}>${usb.acao === "ler" ? SPIN + "Lendo…" : "Ler placa"}</button>`;
+    // 2.0.0-alfa.18: o mesmo que tirar e recolocar o cabo (destacado quando a placa ficou muda)
+    const bReiniciar = `<button class="btn small${usb.muda ? " primary" : ""}" type="button" data-dv="usb-reiniciar"${dis || (!usb.porta ? " disabled" : "")} ` +
+      `title="Desativa e reativa a porta USB da placa (o mesmo que tirar e recolocar o cabo). O Windows pode pedir permissão.">${usb.acao === "reiniciar" ? SPIN + "Reiniciando…" : "↻ Reiniciar porta USB"}</button>`;
+    // linha de situacao da placa (o que esta acontecendo agora, ou o que foi lido)
+    let estadoPlaca;
+    if (usb.acao === "procurar") estadoPlaca = `<div class="dv-usb-status">${SPIN} Procurando as portas USB…</div>`;
+    else if (usb.esperandoPorta) estadoPlaca = `<div class="dv-usb-status">${SPIN} Placa nova na ${esc(usb.porta)}: aguardando o Windows terminar de instalar a porta (alguns segundos)… depois ela é lida sozinha.</div>`;
+    else if (usb.acao === "reiniciar") estadoPlaca = `<div class="dv-usb-status">${SPIN} Reiniciando a porta ${esc(usb.porta)} (se o Windows perguntar, clique em “Sim”)… depois a placa é lida sozinha.</div>`;
+    else if (usb.acao === "ler") estadoPlaca = `<div class="dv-usb-status">${SPIN} Lendo a placa na ${esc(usb.porta)}… (até ~15 s: ela reinicia ao abrir a porta)</div>`;
+    else estadoPlaca = textoPlaca() || (usb.avisoPortas ? `<div class="dv-usb-placa">${esc(usb.avisoPortas)}</div>` : "");
+    // 2.0.0-alfa.19: a versao que sera gravada nao aparece aqui (fica no card "Firmware dos coletores"); so o aviso se faltar
+    const fwUsb = !usb.firmware ? `<span class="fw-chip aviso">sem firmware para gravar</span>`
+      : !usb.firmware.usb ? `<span class="fw-chip aviso" title="Incompleto para a USB: gere o aplicativo de novo">firmware só para Wi-Fi</span>` : "";
     const barra = usb.ocupado && usb.pct ? `<div class="dv-usb-barra"><i style="width:${usb.pct}%"></i></div>` : "";
-    const setores = N.setores.filter((s) => s.ativo);
-    const opSetor = `<option value="">— adotar depois —</option>` + setores.map((s) =>
-      `<option value="${esc(s.id)}"${s.id === usb.setor ? " selected" : ""}>${esc(s.nome)}</option>`).join("");
-    const opServidor = (usb.servidores || []).map((s) => `<option value="${esc(s)}">${esc(s)}</option>`).join("") || `<option value="">(sem rede)</option>`;
-    const msg = usb.msg ? `<div class="${usb.ok ? "dv-usb-ok" : "st-erro"}">${esc(usb.msg)}</div>` : "";
-    const aviso = usb.leituraPeloCabo ? `<div class="st-erro">A leitura do Coletor Coletivo está ligada pelo cabo USB: pause a leitura antes de preparar um coletor.</div>` : "";
-    return `<div class="dv-usb">
-      <div class="dv-usb-titulo">Novo coletor, troca ou manutenção pela USB <span>(placa nova de fábrica ou já usada, ligada neste computador)</span></div>
-      ${aviso}${fwUsb}
-      <div class="dv-usb-grade">
-        <label class="config-field">1. Porta USB<span class="dv-usb-linha"><select class="select" id="dvu-porta"${dis}>${opcoesPorta}</select>${botao("usb-procurar", "", "Procurar")}${botao("usb-ler", "", "Ler placa")}</span></label>
-        <label class="config-field">2. Rede Wi-Fi (SSID)<input class="input" id="dvu-ssid" maxlength="32" value="${esc(usb.ssid ?? (usb.rede.ssid || ""))}" placeholder="nome da rede"${dis} /></label>
-        <label class="config-field">Senha da rede<input class="input" id="dvu-senha" type="password" maxlength="63" placeholder="${usb.rede.temSenha ? "guardada neste computador" : "senha do Wi-Fi"}"${dis} /></label>
-        <label class="config-field dv-usb-check"><input type="checkbox" id="dvu-lembrar" checked${dis} /> lembrar a rede neste computador</label>
-        <label class="config-field">3. Servidor (este computador)<select class="select" id="dvu-servidor"${dis}>${opServidor}</select></label>
-        <label class="config-field">4. Adotar em<select class="select" id="dvu-setor"${dis}>${opSetor}</select></label>
-        <label class="config-field">Máquina nº<input class="input" id="dvu-maquina" type="number" min="1" max="64" value="${usb.maquina || (usb.setor ? maquinaLivre(usb.setor) : 1)}"${dis} /></label>
-        <label class="config-field">Apelido (opcional)<input class="input" id="dvu-apelido" maxlength="40" placeholder="Ex.: Tear 5"${dis} /></label>
+    const msg = usb.msg ? `<div class="dv-msg ${usb.ok ? "dv-usb-ok" : "st-erro"}"><span>${usb.ocupado ? SPIN : ""}${esc(usb.msg)}</span>` +
+      (usb.ocupado ? "" : `<button class="dv-msg-x" type="button" data-dv="usb-limpar" title="Fechar a mensagem">×</button>`) + `</div>` : "";
+    const aviso = usb.leituraPeloCabo ? `<div class="st-erro dv-usb-aviso">A leitura do Coletor Coletivo está ligada pelo cabo USB: pause a leitura antes de preparar um coletor.</div>` : "";
+    const placaHtml = `<div class="dv-placa-linha"><select class="select" id="dvu-porta"${dis}>${opcoesPorta}</select>${bProcurar}${bLer}${bReiniciar}${fwUsb}</div>${estadoPlaca}`;
+    return `<div class="dv-usb">${cab}${aviso}
+      ${passo(1, "Placa", placaHtml)}
+      ${passo(2, "Rede e servidor", camposRedeServidor("dvu", usb, dis))}
+      ${passo(3, "Onde instalar", camposDestino("dvu", usb, dis))}
+      <div class="dv-usb-rodape">${barra}${msg}
+        <div class="dv-form-rodape"><span class="dv-form-dica">Confere a placa, grava o firmware se faltar, grava rede, servidor, chave e hora e adota. Máquina ocupada: o coletor antigo vira reserva.</span>
+        <span class="dv-form-acoes">${botao("usb-preparar", "", usb.ocupado ? SPIN + "Trabalhando… não desconecte" : textoBotaoPreparar(), { primario: true })}</span></div>
       </div>
-      ${placa}${barra}${msg}
-      <div class="dv-form-acoes">${botao("usb-preparar", "", usb.ocupado ? "Trabalhando… não desconecte a placa" : textoBotaoPreparar(), { primario: true })}</div>
-      <div class="cfg-nota">Um clique faz tudo: confere a placa, grava o firmware se ela não tiver (ou estiver desatualizada), grava a rede, o servidor, a chave e a hora e adota na máquina. Se a máquina já tiver um coletor, ele é substituído (vira reserva; o histórico fica).</div>
     </div>`;
   }
 
   function formWifi() {
-    if (!wifi.coletores) return `<div class="dv-usb"><div class="cfg-nota">Procurando as redes dos coletores…</div></div>`;
-    const dis = wifi.ocupado ? " disabled" : "";
-    const lista = wifi.coletores.length
-      ? wifi.coletores.map((c) => `<label class="dv-wifi-item"><input type="radio" name="dvw-alvo" value="${esc(c.ssid)}"${c.ssid === wifi.alvo ? " checked" : ""}${dis} />` +
-        `<strong>${esc(c.etiqueta)}</strong> <span>${esc(c.ssid)} · sinal ${c.sinal}%</span></label>`).join("")
-      : `<div class="cfg-nota">Nenhuma placa sem configuração por perto. A placa precisa estar ligada (fonte ou USB) com a rede de socorro COLETOR-xxxxxx no ar — sem configuração ela liga sozinha; configurada, segure o botão BOOT por 5 s.${wifi.erro ? " (" + esc(wifi.erro) + ")" : ""}</div>`;
-    const setores = N.setores.filter((s) => s.ativo);
-    const opSetor = `<option value="">— adotar depois —</option>` + setores.map((s) => `<option value="${esc(s.id)}"${s.id === wifi.setor ? " selected" : ""}>${esc(s.nome)}</option>`).join("");
-    const opServidor = (wifi.servidores || []).map((s) => `<option value="${esc(s)}">${esc(s)}</option>`).join("") || `<option value="">(sem rede)</option>`;
-    const msg = wifi.msg ? `<div class="${wifi.ok ? "dv-usb-ok" : "st-erro"}">${esc(wifi.msg)}</div>` : "";
-    const rede = wifi.conexao && wifi.conexao.conectado ? `Este computador está em <strong>${esc(wifi.conexao.ssid)}</strong>` : "Este computador não está numa rede Wi-Fi";
-    return `<div class="dv-usb">
-      <div class="dv-usb-titulo">Cadastrar um Coletor Individual pelo Wi-Fi <span>(placa com o firmware 4.0.0-alfa.4 ou mais novo, ligada, sem USB)</span></div>
-      <div class="dv-wifi-lista">${lista}</div>
-      <div class="dv-form-acoes">${botao("wifi-procurar", "", "Procurar de novo")}</div>
-      <div class="dv-usb-grade">
-        <label class="config-field">Rede Wi-Fi da fábrica (SSID)<input class="input" id="dvw-ssid" maxlength="32" value="${esc(wifi.ssid ?? (wifi.rede.ssid || (wifi.conexao && wifi.conexao.ssid) || ""))}"${dis} /></label>
-        <label class="config-field">Senha da rede<input class="input" id="dvw-senha" type="password" maxlength="63" placeholder="${wifi.rede.temSenha ? "guardada neste computador" : "senha do Wi-Fi"}"${dis} /></label>
-        <label class="config-field dv-usb-check"><input type="checkbox" id="dvw-lembrar" checked${dis} /> lembrar a rede neste computador</label>
-        <label class="config-field">Servidor (este computador)<select class="select" id="dvw-servidor"${dis}>${opServidor}</select></label>
-        <label class="config-field">Adotar em<select class="select" id="dvw-setor"${dis}>${opSetor}</select></label>
-        <label class="config-field">Máquina nº<input class="input" id="dvw-maquina" type="number" min="1" max="64" value="${wifi.maquina || (wifi.setor ? maquinaLivre(wifi.setor) : 1)}"${dis} /></label>
-        <label class="config-field">Apelido (opcional)<input class="input" id="dvw-apelido" maxlength="40" placeholder="Ex.: Tear 5"${dis} /></label>
+    const cab = cabecalhoForm("Cadastrar pelo Wi-Fi", "placa ligada na fonte, sem USB (firmware 4.0.0-alfa.4 ou mais novo)", "wifi-abrir");
+    if (!wifi.coletores) return `<div class="dv-usb">${cab}<div class="dv-usb-status">${SPIN} Procurando as redes dos coletores… (até ~10 s)</div></div>`;
+    const dis = wifi.ocupado || wifi.procurando ? " disabled" : "";
+    const lista = wifi.procurando
+      ? `<div class="dv-usb-status">${SPIN} Procurando as redes COLETOR-xxxxxx… (até ~10 s)</div>`
+      : wifi.coletores.length
+        ? `<div class="dv-wifi-lista">` + wifi.coletores.map((c) => `<label class="dv-wifi-item"><input type="radio" name="dvw-alvo" value="${esc(c.ssid)}"${c.ssid === wifi.alvo ? " checked" : ""}${dis} />` +
+          `<strong>${esc(c.etiqueta)}</strong><span>${esc(c.ssid)}</span><span class="dv-wifi-sinal dv-sinal sinal-${nivelPct(c.sinal)}" title="${NOME_NIVEL[nivelPct(c.sinal)]} (${c.sinal}%)">${iconeSinal(nivelPct(c.sinal))}</span></label>`).join("") + `</div>`
+        : `<div class="dv-usb-placa">Nenhuma placa por perto com a rede COLETOR-xxxxxx no ar. Sem configuração ela liga sozinha; configurada, segure BOOT por 5 s.${wifi.erro ? " (" + esc(wifi.erro) + ")" : ""}</div>`;
+    const bProcurar = `<button class="btn small" type="button" data-dv="wifi-procurar"${dis}>${wifi.procurando ? SPIN + "Procurando…" : "Procurar de novo"}</button>`;
+    const msg = wifi.msg ? `<div class="${wifi.ok ? "dv-usb-ok" : "st-erro"}">${wifi.ocupado ? SPIN : ""}${esc(wifi.msg)}</div>` : "";
+    const rede = wifi.conexao && wifi.conexao.conectado ? `Este computador está em ${esc(wifi.conexao.ssid)}.` : "Este computador não está numa rede Wi-Fi.";
+    return `<div class="dv-usb">${cab}
+      ${passo(1, "Placa", `<div class="dv-placa-linha dv-placa-topo">${bProcurar}</div>${lista}`)}
+      ${passo(2, "Rede e servidor", camposRedeServidor("dvw", wifi, dis))}
+      ${passo(3, "Onde instalar", camposDestino("dvw", wifi, dis))}
+      <div class="dv-usb-rodape">${msg}
+        <div class="dv-form-rodape"><span class="dv-form-dica">${rede} O computador entra na rede da placa por ~30 s e volta sozinho (nada se perde).</span>
+        <span class="dv-form-acoes">${botao("wifi-cadastrar", "", wifi.ocupado ? SPIN + "Cadastrando…" : "Cadastrar pelo Wi-Fi", { primario: true })}</span></div>
       </div>
-      <div class="cfg-nota">${rede}. Para cadastrar, ele entra na rede da placa por ~30 s e volta sozinho: nesse intervalo o painel e a VPS ficam sem dados novos (nada se perde).</div>
-      ${msg}
-      <div class="dv-form-acoes">${botao("wifi-cadastrar", "", wifi.ocupado ? "Cadastrando… o computador volta para a rede sozinho" : "Cadastrar pelo Wi-Fi", { primario: true })}</div>
     </div>`;
   }
 
@@ -396,8 +750,11 @@
     }
     const marcado = document.querySelector('input[name="dvw-alvo"]:checked');
     if (marcado) wifi.alvo = marcado.value;
-    if ($("dvw-ssid")) { wifi.ssid = $("dvw-ssid").value.trim(); wifi.setor = $("dvw-setor").value; wifi.maquina = Math.round(Number($("dvw-maquina").value)) || 1; }
-    if (tipo === "wifi-procurar") { wifi.msg = ""; wifi.coletores = null; render(true); await wifiBuscar(); render(true); return; }
+    if ($("dvw-ssid")) {
+      wifi.ssid = $("dvw-ssid").value.trim(); wifi.setor = $("dvw-setor").value; wifi.maquina = Math.round(Number($("dvw-maquina").value)) || 1;
+      wifi.apelido = $("dvw-apelido").value; wifi.lembrar = $("dvw-lembrar").checked;
+    }
+    if (tipo === "wifi-procurar") { wifi.msg = ""; wifi.procurando = true; render(true); await wifiBuscar(); wifi.procurando = false; render(true); return; }
     if (tipo === "wifi-cadastrar") {
       const senha = $("dvw-senha").value;
       const corpo = { acao: "cadastrar", ssidColetor: wifi.alvo, ssid: wifi.ssid, senha, lembrar: $("dvw-lembrar").checked,
@@ -417,7 +774,7 @@
       if (Array.isArray(r.dispositivos)) estado = { ...estado, dispositivos: r.dispositivos };
       const onde = r.dispositivo && r.dispositivo.situacao === "ativo" ? ` e adotado em ${nomeSetor(r.dispositivo.setor)} · Máquina ${r.dispositivo.maquina}` : "";
       Object.assign(wifi, { ocupado: false, ok: !r.aviso, coletores: (wifi.coletores || []).filter((c) => c.ssid !== corpo.ssidColetor),
-        msg: `${etiqueta(r.aparelho.dispositivo)} cadastrado${onde}. Ele reinicia, entra na rede da fábrica e aparece aqui em poucos segundos.${r.aviso ? " " + r.aviso : ""}` });
+        msg: `${corpo.apelido || chamar(r.aparelho.dispositivo)} cadastrado${onde}. Ele reinicia, entra na rede da fábrica e aparece aqui em poucos segundos.${r.aviso ? " " + r.aviso : ""}` });
       if (onde && r.dispositivo.setor === N.setorAtual.id) N.recarregarConfig();
       if (onde && window.PainelSetores) window.PainelSetores.recarregar();
       render(true);
@@ -452,11 +809,15 @@
     usb.ssid = $("dvu-ssid").value.trim();
     usb.setor = $("dvu-setor").value;
     usb.maquina = Math.round(Number($("dvu-maquina").value)) || 1;
+    usb.apelido = $("dvu-apelido").value;
+    usb.lembrar = $("dvu-lembrar").checked;
   }
 
   async function lerPlaca() {
     const r = await usbPost({ acao: "ler", porta: usb.porta });
-    Object.assign(usb, { ocupado: false, tipo: r.ok ? r.tipo : null, placa: r.ok ? r.aparelho : null, cadastro: r.ok ? r.cadastro : null,
+    if (r.ok && r.portaReiniciada && !r.muda) N.avisoFlutuante(`A porta ${usb.porta} estava travada e foi reiniciada automaticamente.`);
+    Object.assign(usb, { ocupado: false, tipo: r.ok ? r.tipo : null, muda: !!(r.ok && r.muda),
+      portaReiniciada: !!(r.ok && (r.portaReiniciada || usb.reiniciouAgora)), reiniciouAgora: false, placa: r.ok ? r.aparelho : null, cadastro: r.ok ? r.cadastro : null,
       firmware: r.ok && r.firmware !== undefined ? r.firmware : usb.firmware, msg: r.ok ? "" : r.erro, ok: r.ok });
     return r.ok;
   }
@@ -476,19 +837,100 @@
     }, 800);
   }
 
+  // 2.0.0-alfa.14: com o formulario aberto, vigia as portas USB. Placa tirada:
+  // limpa o que foi lido; placa nova (outra porta, ou outra placa na mesma
+  // porta - "serie" do adaptador): seleciona e le sozinho
+  let vigiaUsb = null;
+  const assinatura = (p) => `${p.porta}|${p.serie || ""}`;
+  async function lerAutomatico() {
+    if (ocupado || !usb) return;
+    ocupado = true;
+    try { await acaoUsb("usb-ler"); } finally { ocupado = false; }
+  }
+  function vigiarUsb() {
+    if (vigiaUsb) return;
+    vigiaUsb = setInterval(async () => {
+      if (!usb) { clearInterval(vigiaUsb); vigiaUsb = null; return; }
+      if (usb.ocupado || usb.acao || ocupado || !usb.portas) return;
+      let dados;
+      try {
+        const res = await fetch(N.CONTROLE_URL + "/coletores/usb", { cache: "no-store", headers: N.cabecalhosControle() });
+        dados = await res.json();
+        if (!res.ok || !dados.ok) return;
+      } catch (e) { return; }
+      if (!usb || usb.ocupado || usb.acao) return;
+      const agora = dados.portas || [];
+      // 2.0.0-alfa.16: placa recem-ligada - espera o Windows terminar de instalar (aguardarS do servidor)
+      if (usb.esperandoPorta) {
+        const p = agora.find((x) => assinatura(x) === usb.esperandoPorta);
+        if (!p) { Object.assign(usb, { esperandoPorta: null, portas: agora, avisoPortas: "A placa foi desconectada antes de terminar de instalar." }); render(true); return; }
+        if (p.aguardarS > 0) return;
+        usb.esperandoPorta = null; usb.portas = agora; render(true);
+        await lerAutomatico();
+        return;
+      }
+      const antes = new Set(usb.portas.map(assinatura));
+      if (agora.length === antes.size && agora.every((p) => antes.has(assinatura(p)))) return; // nada mudou
+      lerCamposUsb();
+      const escolhida = usb.portas.find((p) => p.porta === usb.porta);
+      const continua = escolhida && agora.some((p) => assinatura(p) === assinatura(escolhida));
+      const nova = agora.find((p) => p.provavelEsp && !antes.has(assinatura(p)));
+      usb.portas = agora;
+      if (!continua) Object.assign(usb, { tipo: null, placa: null, cadastro: null, muda: false, msg: "",
+        avisoPortas: usb.porta ? `Placa desconectada da ${usb.porta}.` : "" });
+      if (nova) {
+        Object.assign(usb, { porta: nova.porta, tipo: null, placa: null, cadastro: null, muda: false, msg: "", avisoPortas: "" });
+        if (nova.aguardarS > 0) { usb.esperandoPorta = assinatura(nova); render(true); return; }
+        render(true);
+        await lerAutomatico();
+        return;
+      }
+      if (!agora.some((p) => p.porta === usb.porta)) usb.porta = (agora.find((p) => p.provavelEsp) || agora[0] || {}).porta || "";
+      render(true);
+    }, 1500);
+  }
+
   async function acaoUsb(tipo) {
     if (tipo === "usb-abrir") {
       usb = usb ? null : { rede: { ssid: "", temSenha: false } };
       render(true);
-      if (usb) { await usbBuscar(); render(true); }
+      if (usb) { await usbBuscar(); render(true); vigiarUsb(); }
       return;
     }
     lerCamposUsb();
-    if (tipo === "usb-procurar") { usb.msg = ""; await usbBuscar(); render(true); return; }
-    if (tipo === "usb-ler") {
-      if (!usb.porta) { Object.assign(usb, { msg: "Nenhuma placa na USB: conecte e clique em Procurar.", ok: false }); render(true); return; }
-      Object.assign(usb, { ocupado: true, msg: "Lendo a placa…", ok: true }); render(true);
+    if (tipo === "usb-procurar") {
+      Object.assign(usb, { msg: "", acao: "procurar", tipo: null, placa: null, cadastro: null, avisoPortas: "" }); render(true);
+      const antes = Date.now();
+      await usbBuscar();
+      await new Promise((ok) => setTimeout(ok, Math.max(0, 500 - (Date.now() - antes)))); // o giro aparece mesmo se for instantaneo
+      const n = (usb.portas || []).length, esp = (usb.portas || []).filter((p) => p.provavelEsp).length;
+      usb.avisoPortas = !n ? "Nenhuma porta USB encontrada: conecte a placa (cabo de dados, não só de carga) e procure de novo."
+        : `${n} porta(s) encontrada(s)${esp ? `, ${esp} parece(m) ESP32` : ", nenhuma parece ESP32"}. Clique em “Ler placa” para conferir.`;
+      usb.acao = null; render(true);
+      return;
+    }
+    if (tipo === "usb-reiniciar") {
+      if (!usb.porta) return;
+      const porta = usb.porta;
+      Object.assign(usb, { acao: "reiniciar", msg: "", tipo: null, placa: null, cadastro: null, muda: false, avisoPortas: "" }); render(true);
+      const r = await usbPost({ acao: "reiniciar", porta });
+      if (!usb) return;
+      if (!r.ok) { Object.assign(usb, { acao: null, msg: r.erro || "Não deu para reiniciar a porta.", ok: false }); render(true); return; }
+      await usbBuscar();
+      if (!usb) return;
+      if (!usb.portas.some((p) => p.porta === porta)) { Object.assign(usb, { acao: null, avisoPortas: `A ${porta} não voltou: tire e recoloque o cabo USB.` }); render(true); return; }
+      usb.porta = porta;
+      usb.reiniciouAgora = true;  // muda de novo depois disso = defeito na placa
+      usb.acao = "ler"; render(true);
       await lerPlaca();
+      if (usb) { usb.acao = null; render(true); }
+      return;
+    }
+    if (tipo === "usb-ler") {
+      if (!usb.porta) { Object.assign(usb, { msg: "Nenhuma placa na USB: conecte e clique em Procurar portas.", ok: false }); render(true); return; }
+      Object.assign(usb, { acao: "ler", msg: "", tipo: null, avisoPortas: "" }); render(true);
+      await lerPlaca();
+      usb.acao = null;
       render(true);
       return;
     }
@@ -512,13 +954,14 @@
         if (!usb.firmware.usb) { Object.assign(usb, { msg: "O firmware deste computador não está completo para gravar pela USB: gere o aplicativo de novo (ou atualize a placa pelo Wi-Fi depois).", ok: false }); render(true); return; }
         corpo.gravar = true;
         corpo.apagar = usb.tipo === "desconhecida";
-        if (corpo.apagar && !confirm(`Gravar o firmware ${usb.firmware.versao} nesta placa?\n\nEla é apagada antes (é uma placa nova ou com outro programa). Leva cerca de 1 minuto: não desconecte.`)) { render(true); return; }
+        if (corpo.apagar && !confirm(`Gravar o firmware ${usb.firmware.versao} nesta placa?\n\nEla é apagada antes (é uma placa nova ou com outro programa). Leva cerca de 1 minuto: não desconecte.` +
+          (usb.muda ? "\n\nATENÇÃO: a placa não respondeu nada pela USB. Segure o botão BOOT enquanto confirma e solte quando a barra começar a andar." : ""))) { render(true); return; }
       }
       if (corpo.setor) {
         const ocupante = (estado.dispositivos || []).find((d) => d.situacao === "ativo" && d.setor === corpo.setor && d.maquina === corpo.maquina &&
           !(usb.placa && d.dispositivo === usb.placa.dispositivo));
         if (ocupante) {
-          if (!confirm(`A máquina ${corpo.maquina} já tem o coletor ${etiqueta(ocupante.dispositivo)}.\n\nSubstituir? O antigo vira reserva e o histórico da máquina fica.`)) { render(true); return; }
+          if (!confirm(`A máquina ${corpo.maquina} já tem o coletor ${nomeColetor(ocupante)}.\n\nSubstituir? O antigo vira reserva e o histórico da máquina fica.`)) { render(true); return; }
           corpo.substituir = true;
         }
       }
@@ -529,7 +972,7 @@
       if (Array.isArray(r.dispositivos)) estado = { ...estado, dispositivos: r.dispositivos };
       const onde = r.dispositivo && r.dispositivo.situacao === "ativo" ? ` e adotado em ${nomeSetor(r.dispositivo.setor)} · Máquina ${r.dispositivo.maquina}` : "";
       Object.assign(usb, { ocupado: false, pct: 0, tipo: "individual", placa: r.aparelho, cadastro: r.dispositivo, ok: !r.aviso,
-        msg: `${r.aparelho.etiqueta} pronto${onde}. Desconecte a placa e instale na máquina: ela aparece aqui sozinha em poucos segundos.${r.aviso ? " " + r.aviso : ""}` });
+        msg: `${corpo.apelido || chamar(r.aparelho.dispositivo)} pronto${onde}. Desconecte a placa e instale na máquina: ela aparece aqui sozinha em poucos segundos.${r.aviso ? " " + r.aviso : ""}` });
       if (onde && r.dispositivo.setor === N.setorAtual.id) N.recarregarConfig();
       if (onde && window.PainelSetores) window.PainelSetores.recarregar();
       render(true);
@@ -546,13 +989,16 @@
       if (!res.ok || !dados.ok) { erro(dados.erro || "Não foi possível enviar o firmware."); return; }
       estado = { ...estado, firmwareColetor: dados.firmwareColetor };
       N.avisoFlutuante(`Firmware ${dados.firmwareColetor.versao} pronto para atualizar pelo Wi-Fi.`);
-      ultimoHtml = ""; render(true);
+      ultimoHtml = ""; ultimoHtmlFw = ""; render(true);
     } catch (e) { erro("Servidor indisponível."); }
   }
 
-  async function atualizar() {
+  let atualizando = false;
+  async function atualizar(manual) {
+    if (manual) { atualizando = true; render(); }
     const dados = await buscar();
-    if (dados && Array.isArray(dados.dispositivos)) estado = dados;
+    if (dados && Array.isArray(dados.dispositivos)) { estado = dados; atualizadoEm = Date.now(); }
+    atualizando = false;
     render();
   }
 
@@ -574,6 +1020,20 @@
     if (tipo.startsWith("usb-")) { await acaoUsb(tipo); return; }
     if (tipo.startsWith("wifi-")) { await acaoWifi(tipo); return; }
     if (tipo.startsWith("campanha-")) { await acaoCampanha(tipo.slice(9)); return; }
+    if (tipo === "recarregar") { await atualizar(true); return; }
+    if (tipo === "usb-limpar") { if (usb) { usb.msg = ""; render(true); } return; }
+    if (tipo === "ver") {
+      buscaLista = chamar(id); filtroLista = "todos"; ultimoHtml = ""; render(true);
+      const l = $("dv-area-filtros"); if (l) l.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+    if (tipo === "filtro") { filtroLista = id || "todos"; ultimoHtml = ""; render(true); return; }
+    if (tipo === "grupos-abrir" || tipo === "grupos-fechar") {
+      document.querySelectorAll("#dv-lista details.dv-grupo").forEach((g) => { g.open = tipo === "grupos-abrir"; gruposAbertos[g.dataset.grupo] = g.open; });
+      ultimoHtml = ""; return;
+    }
+    if (tipo === "detalhes") { if (expandidos.has(id)) expandidos.delete(id); else expandidos.add(id); ultimoHtml = ""; render(true); return; }
+    if (tipo === "fw-ir") { const c = $("cfg-firmware"); if (c) c.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
     const d = (estado?.dispositivos || []).find((x) => x.dispositivo === id);
     if (!d) return;
     if (tipo === "adotar" || tipo === "trocar" || tipo === "renomear") { aberto = { tipo, id }; ultimoHtml = ""; render(true); return; }
@@ -586,33 +1046,37 @@
       if (apelido !== (d.apelido || "") && !(await enviar({ acao: "renomear", dispositivo: id, apelido }))) return;
       r = await enviar({ acao: "adotar", dispositivo: id, setor, maquina });
       if (r) {
-        N.avisoFlutuante(`${etiqueta(id)} adotado: ${nomeSetor(setor)} · Máquina ${maquina}.`);
+        N.avisoFlutuante(`${chamar(id)} adotado: ${nomeSetor(setor)} · Máquina ${maquina}.`);
         if (setor === N.setorAtual.id) N.recarregarConfig(); // a maquina nova aparece na tela
         if (window.PainelSetores) window.PainelSetores.recarregar();
       }
     } else if (tipo === "confirmar-trocar") {
       const novo = $("dv-novo").value;
-      if (!confirm(`O aparelho ${etiqueta(novo)} assume a máquina de ${etiqueta(id)}.\n\nO histórico continua na mesma máquina. Confirmar?`)) return;
+      if (!confirm(`O aparelho ${chamar(novo)} assume a máquina de ${chamar(id)}.\n\nO histórico continua na mesma máquina. Confirmar?`)) return;
       r = await enviar({ acao: "trocar", antigo: id, novo });
-      if (r) N.avisoFlutuante(`${etiqueta(novo)} assumiu a máquina.`);
+      if (r) N.avisoFlutuante(`${chamar(novo)} assumiu a máquina.`);
     } else if (tipo === "confirmar-renomear") {
       r = await enviar({ acao: "renomear", dispositivo: id, apelido: ($("dv-apelido").value || "").trim() });
+    } else if (tipo === "arquivar") {
+      if (!confirm(`Remover ${chamar(id)} da lista?\n\nNada é apagado: se a placa der sinal de novo, ela volta sozinha em “Novos”.`)) return;
+      r = await enviar({ acao: "arquivar", dispositivo: id });
+      if (r) { r.dispositivos = (estado.dispositivos || []).filter((x) => x.dispositivo !== id); estado = { ...estado, dispositivos: r.dispositivos }; N.avisoFlutuante(`${chamar(id)} saiu da lista.`); }
     } else if (tipo === "liberar") {
-      if (!confirm(`Liberar ${etiqueta(id)}? Ele sai da máquina e vira reserva. O histórico da máquina continua.`)) return;
+      if (!confirm(`Liberar ${chamar(id)}? Ele sai da máquina e vira reserva. O histórico da máquina continua.`)) return;
       r = await enviar({ acao: "liberar", dispositivo: id });
     } else if (tipo === "bloquear") {
-      if (!confirm(`Bloquear ${etiqueta(id)}? Os envios dele passam a ser recusados (e ele sai da máquina, se estiver em uma).`)) return;
+      if (!confirm(`Bloquear ${chamar(id)}? Os envios dele passam a ser recusados (e ele sai da máquina, se estiver em uma).`)) return;
       r = await enviar({ acao: "bloquear", dispositivo: id });
     } else if (tipo === "aprovar") {
-      if (!confirm(`Aprovar a chave nova de ${etiqueta(id)}? Confira se a etiqueta na placa é ${etiqueta(id)}.`)) return;
+      if (!confirm(`Aprovar a chave nova de ${chamar(id)}? Confira se a etiqueta impressa na placa é ${etiqueta(id)}.`)) return;
       r = await enviar({ acao: "aprovar", dispositivo: id });
     } else if (tipo === "atualizar") {
       const fw = estado && estado.firmwareColetor;
-      if (!fw || !confirm(`Atualizar ${etiqueta(id)} para o firmware ${fw.versao}?\n\nEle baixa pelo Wi-Fi, confere e reinicia (nenhum ciclo se perde).`)) return;
+      if (!fw || !confirm(`Atualizar ${chamar(id)} para o firmware ${fw.versao}?\n\nEle baixa pelo Wi-Fi, confere e reinicia (nenhum ciclo se perde).`)) return;
       r = await enviar({ acao: "atualizar", dispositivo: id });
       if (r) N.avisoFlutuante("Atualização pedida: começa no próximo contato do aparelho (até ~10 s).");
     } else if (tipo === "desbloquear" || tipo === "identificar" || tipo === "reiniciar") {
-      if (tipo === "reiniciar" && !confirm(`Reiniciar ${etiqueta(id)}? Nenhum ciclo se perde.`)) return;
+      if (tipo === "reiniciar" && !confirm(`Reiniciar ${chamar(id)}? Nenhum ciclo se perde.`)) return;
       r = await enviar({ acao: tipo, dispositivo: id });
       if (r && tipo !== "desbloquear") N.avisoFlutuante(`Pedido enviado: vai no próximo contato do aparelho (até ~10 s).`);
     }
@@ -620,7 +1084,7 @@
   }
 
   document.addEventListener("click", async (ev) => {
-    const b = ev.target.closest("#cfg-dispositivos-corpo [data-dv]");
+    const b = ev.target.closest("#cfg-dispositivos-corpo [data-dv], #cfg-firmware-corpo [data-dv]");
     if (!b || b.disabled || ocupado) return;
     ocupado = true;
     try { await acao(b.dataset.dv, b.dataset.id); } finally { ocupado = false; }
@@ -631,15 +1095,31 @@
       if (!m.contains(ev.target) || ev.target.closest(".dv-menu [data-dv]")) m.open = false;
     });
   }, true);
+  // <details data-fw> do cartao Firmware: lembra se o usuario abriu/fechou
+  document.addEventListener("toggle", (ev) => {
+    const g = ev.target;
+    if (g && g.dataset && g.dataset.grupo && g.closest("#cfg-dispositivos-corpo") && !normalizarBusca(buscaLista) && filtroLista === "todos") gruposAbertos[g.dataset.grupo] = g.open;
+  }, true);
+  document.addEventListener("input", (ev) => {
+    if (ev.target.id === "dv-busca") { buscaLista = ev.target.value; render(true); }
+  });
+  document.addEventListener("toggle", (ev) => {
+    const d = ev.target;
+    if (d && d.dataset && d.dataset.fw && d.closest("#cfg-firmware-corpo")) detalhesFw[d.dataset.fw] = d.open;
+  }, true);
   document.addEventListener("change", (ev) => {
+    if (ev.target.id === "dv-agrupar") { agruparPor = ev.target.value; ultimoHtml = ""; render(true); }
     if (ev.target.id === "dv-setor") { const m = $("dv-maquina"); if (m) m.value = maquinaLivre(ev.target.value); }
     if (ev.target.id === "dvu-setor") { const m = $("dvu-maquina"); if (m && ev.target.value) m.value = maquinaLivre(ev.target.value); }
     if (ev.target.id === "dvw-setor") { const m = $("dvw-maquina"); if (m && ev.target.value) m.value = maquinaLivre(ev.target.value); }
+    if (ev.target.id === "dvu-porta" && usb) { usb.porta = ev.target.value; Object.assign(usb, { tipo: null, placa: null, cadastro: null });
+      const info = document.querySelector("#cfg-dispositivos-corpo .dv-usb-placa"); if (info) { info.className = "dv-usb-placa"; info.innerHTML = "Porta trocada: clique em <strong>Ler placa</strong> (ou vá direto em Preparar)."; } }
     if (ev.target.id === "dv-fw-arquivo") { enviarFirmware(ev.target.files && ev.target.files[0]); ev.target.value = ""; }
   });
 
   // consulta so com o cartao visivel (a aba Sistema das Configuracoes aberta)
-  function visivel() { const c = $("cfg-dispositivos"); return !!(c && c.offsetParent); }
+  function visivelCartao(id) { const c = $(id); return !!(c && c.offsetParent); }
+  function visivel() { return visivelCartao("cfg-dispositivos") || visivelCartao("cfg-firmware"); }
   function vigiar() {
     if (timer) return;
     timer = setInterval(() => { if (visivel()) atualizar(); }, 10000);

@@ -191,29 +191,185 @@ def listar_portas():
     saida = []
     for p in serial.tools.list_ports.comports():
         vid = f"{p.vid:04X}" if p.vid is not None else ""
+        # 2.0.0-alfa.14: "serie" do adaptador USB - outra placa na MESMA porta (COM) tem outra serie
         saida.append({"porta": p.device, "descricao": p.description or "", "chip": VIDS_USB_SERIAL.get(vid, ""),
-                      "provavelEsp": vid in VIDS_USB_SERIAL})
+                      "provavelEsp": vid in VIDS_USB_SERIAL, "serie": p.serial_number or p.hwid or ""})
+    _anotar_vistas(saida)
     return sorted(saida, key=lambda x: (not x["provavelEsp"], x["porta"]))
 
 
-def _abrir(porta):
+# 2.0.0-alfa.16: placa recem-ligada. Na 1a vez que uma placa (numero de serie
+# novo) e ligada, o Windows instala o driver e, no meio disso, remove e reinicia
+# o dispositivo (~1 s). Abrir a porta nesse instante deixa a conexao presa: a
+# placa parece "muda" ate religar o cabo. Por isso a porta so e usada depois
+# de PORTA_ESTAVEL_S desde que apareceu.
+PORTA_ESTAVEL_S = 4.0
+PAUSA_MUDA_S = 3.0  # placa muda: espera e tenta de novo antes de desistir
+_vistas = {}  # "porta|serie" -> time.monotonic() de quando apareceu
+
+
+def _anotar_vistas(portas):
+    agora = time.monotonic()
+    atuais = {f"{p['porta']}|{p.get('serie', '')}" for p in portas}
+    for chave in list(_vistas):
+        if chave not in atuais:
+            del _vistas[chave]
+    for p in portas:
+        chave = f"{p['porta']}|{p.get('serie', '')}"
+        _vistas.setdefault(chave, agora)
+        p["aguardarS"] = round(max(0.0, PORTA_ESTAVEL_S - (agora - _vistas[chave])), 1)
+
+
+def _esperar_porta_estavel(porta):
+    """Espera a porta recem-aparecida estabilizar (driver instalado). Sem
+    efeito se nao der para listar as portas."""
+    try:
+        portas = listar_portas()
+    except Exception:  # noqa: BLE001
+        return
+    p = next((x for x in portas if x["porta"] == porta), None)
+    if p is None:
+        raise ErroProvisionamento(f"a placa não está mais na {porta}: confira o cabo e clique em Procurar portas.")
+    if p.get("aguardarS"):
+        time.sleep(p["aguardarS"])
+
+
+def _abrir_reiniciando(porta, baud, timeout):
+    """2.0.0-alfa.19: abre a porta e REINICIA a placa de proposito (pulso no RTS,
+    que liga no EN; DTR solto = IO0 alto = partida normal, nunca modo de
+    gravacao). Antes, contava-se com o reinicio "de brinde" ao abrir a porta,
+    que nem toda placa faz: sem ele, uma placa com firmware calado (o teste de
+    fabrica) parecia "muda" e o Coletor Coletivo nao se apresentava."""
+    import serial
+    ser = serial.Serial()
+    ser.port, ser.baudrate, ser.timeout = porta, baud, timeout
+    ser.dtr = False
+    ser.rts = False
+    ser.open()
+    try:
+        ser.rts = True   # EN baixo: segura a placa em reset
+        time.sleep(0.12)
+        ser.rts = False  # solta: a placa parte normalmente
+    except Exception:  # noqa: BLE001
+        ser.close()
+        raise
+    return ser
+
+
+def _abrir(porta, recebido=None):
+    """Abre a porta a 115200 e espera a placa reiniciar. recebido (lista):
+    guarda o que chegou nesse intervalo (2.0.0-alfa.14: placa "muda")."""
     import serial
     try:
-        ser = serial.Serial(porta, BAUD, timeout=0.5)
+        ser = _abrir_reiniciando(porta, BAUD, 0.5)
     except serial.SerialException:
         raise ErroProvisionamento(f"não consegui abrir a {porta}: a placa está conectada (cabo de dados)? Feche o monitor "
                                   "serial do Arduino IDE, se estiver aberto.") from None
-    time.sleep(2.0)  # abrir a porta reinicia a maioria das placas
+    time.sleep(2.0)  # a placa reinicia (_abrir_reiniciando) e termina a partida
+    if recebido is not None:
+        recebido.append(ser.read(ser.in_waiting or 0))
     ser.reset_input_buffer()
     return ser
 
 
+# ---------------------------------------------------------------------------
+# 2.0.0-alfa.16: porta USB que cai ou trava
+# No Windows, se a placa e mexida/desconectada (ou o driver do adaptador
+# reinicia a porta) com a porta aberta, a leitura falha com "GetOverlappedResult
+# failed (Acesso negado)" e a porta pode ficar "presa": abre, mas nao passa
+# nenhum dado ate tirar e recolocar o cabo. Por isso: (1) toda falha da Serial
+# vira uma mensagem clara (antes era "Erro interno"); (2) quando a placa parece
+# muda ou a porta falha, o app reinicia o dispositivo USB daquela porta (o
+# mesmo que tirar e recolocar o cabo) e tenta de novo uma vez.
+# ---------------------------------------------------------------------------
+MSG_PORTA_CAIU = ("a comunicação com a placa caiu no meio (cabo mexido, mau contato ou a porta USB travou). "
+                  "Tire e recoloque o cabo USB, espere 3 s e tente de novo.")
+
+
+def _erro_serial(erro):
+    """True para as falhas da Serial (porta sumiu, travou, acesso negado no meio da leitura)."""
+    try:
+        import serial
+        if isinstance(erro, serial.SerialException):
+            return True
+    except ImportError:
+        pass
+    return isinstance(erro, OSError)
+
+
+def _id_usb(porta):
+    """Instancia USB do Windows da porta ("USB\\VID_1A86&PID_55D4\\<serie>") ou None."""
+    try:
+        import serial.tools.list_ports
+        for p in serial.tools.list_ports.comports():
+            if p.device == porta and p.vid is not None and p.pid is not None and p.serial_number:
+                return f"USB\\VID_{p.vid:04X}&PID_{p.pid:04X}\\{p.serial_number}"
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
+def _pnputil_reiniciar(instancia, elevar):
+    """Roda "pnputil /restart-device". Com elevar, pede a permissao de
+    administrador ao Windows (janela do UAC). True se deu certo."""
+    import subprocess
+    sem_janela = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        r = subprocess.run(["pnputil", "/restart-device", instancia], capture_output=True, timeout=20,
+                           creationflags=sem_janela)
+        if r.returncode == 0:
+            return True
+        if not elevar:
+            return False
+        # 2.0.0-alfa.18: o painel nao roda como administrador - o Windows pergunta "Sim/Nao"
+        comando = ("$ErrorActionPreference='Stop'; try { $p = Start-Process -FilePath pnputil -ArgumentList "
+                   f"'/restart-device','\"{instancia}\"' -Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit $p.ExitCode }} "
+                   "catch { exit 1223 }")
+        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", comando],
+                           capture_output=True, timeout=90, creationflags=sem_janela)
+        return r.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def reiniciar_porta(porta, esperar_s=10.0, elevar=False):
+    """Reinicia o dispositivo USB da porta (pnputil /restart-device: o mesmo que
+    tirar e recolocar o cabo) e espera a porta voltar. True se reiniciou e
+    voltou. Sem administrador: com elevar=False devolve False (o automatico
+    nao incomoda); com elevar=True (botao do painel) o Windows pede a permissao."""
+    if os.name != "nt":
+        return False
+    instancia = _id_usb(porta)
+    if not instancia:
+        return False
+    with _trava_usb:
+        if not _pnputil_reiniciar(instancia, elevar):
+            return False
+        _vistas.clear()  # a porta "reaparece": espera estabilizar de novo
+    fim = time.monotonic() + esperar_s
+    time.sleep(1.5)
+    while time.monotonic() < fim:
+        if any(p["porta"] == porta for p in listar_portas()):
+            time.sleep(1.0)  # o driver termina de abrir a porta
+            return True
+        time.sleep(0.5)
+    return False
+
+
 def ler_aparelho(porta):
     """Le o STATUS de um Coletor Individual na USB (sem gravar nada)."""
-    with _trava_usb, _abrir(porta) as ser:
-        aparelho = Aparelho(ser, log=lambda *_: None)
-        aparelho.identificar()
-        return aparelho.status()
+    _esperar_porta_estavel(porta)
+    try:
+        with _trava_usb, _abrir(porta) as ser:
+            aparelho = Aparelho(ser, log=lambda *_: None)
+            aparelho.identificar()
+            return aparelho.status()
+    except ErroProvisionamento:
+        raise
+    except Exception as erro:  # noqa: BLE001
+        if _erro_serial(erro):
+            raise ErroProvisionamento(MSG_PORTA_CAIU) from None
+        raise
 
 
 def preparar_pela_usb(porta, mestra, ssid, senha, servidor, ap_senha="", registro=None, gravar=None, apagar=False):
@@ -221,6 +377,7 @@ def preparar_pela_usb(porta, mestra, ssid, senha, servidor, ap_senha="", registr
     2.0.0-alfa.13: gravar = [(endereco, arquivo)] grava o firmware antes
     (apagar=True apaga a flash inteira antes - placa nova ou com outro
     programa; sem apagar, os ciclos guardados e a configuracao ficam)."""
+    _esperar_porta_estavel(porta)
     with _trava_usb:
         try:
             if gravar:
@@ -230,6 +387,12 @@ def preparar_pela_usb(porta, mestra, ssid, senha, servidor, ap_senha="", registr
                 # depois de gravar, a 1a partida formata a memoria dos ciclos: espera mais
                 st = provisionar(Aparelho(ser, log=lambda *_: None), mestra, ssid, senha, servidor, ap_senha=ap_senha,
                                  tentativas_id=30 if gravar else 10)
+        except ErroProvisionamento:
+            raise
+        except Exception as erro:  # noqa: BLE001 - 2.0.0-alfa.16: a Serial caiu no meio
+            if _erro_serial(erro):
+                raise ErroProvisionamento(MSG_PORTA_CAIU) from None
+            raise
         finally:
             _progresso("", 0)
     if registro:
@@ -258,40 +421,82 @@ def progresso():
     return dict(_estado_usb)
 
 
-def _parece_coletivo(porta, segundos=3.0):
+def _parece_coletivo(porta, segundos=3.0, recebido=None):
     """Escuta (sem enviar nada) a abertura da placa a 9600: o Coletor Coletivo
     se apresenta com "Controle de producao - horimetro". Nunca se manda
     comando a ele por aqui (o "X" dele apaga os ciclos)."""
     import serial
     try:
-        ser = serial.Serial(porta, BAUD_COLETIVO, timeout=0.3)
+        ser = _abrir_reiniciando(porta, BAUD_COLETIVO, 0.3)
     except serial.SerialException:
         raise ErroProvisionamento(f"não consegui abrir a {porta}: a placa está conectada (cabo de dados)? Feche o monitor "
                                   "serial do Arduino IDE, se estiver aberto.") from None
     try:
         fim = time.monotonic() + segundos
         while time.monotonic() < fim:
-            if ASSINATURA_COLETIVO in ser.readline().decode("ascii", errors="replace").lower():
+            linha = ser.readline()
+            if recebido is not None and linha:
+                recebido.append(linha)
+            if ASSINATURA_COLETIVO in linha.decode("ascii", errors="replace").lower():
                 return True
         return False
     finally:
         ser.close()
 
 
-def reconhecer_placa(porta):
+def reconhecer_placa(porta, reiniciar=True):
+    """Ver _reconhecer. 2.0.0-alfa.16: placa muda ou falha da Serial -> reinicia
+    a porta USB e tenta de novo uma vez ("portaReiniciada": True)."""
+    _esperar_porta_estavel(porta)
+    try:
+        r = _reconhecer(porta)
+    except ErroProvisionamento:
+        raise
+    except Exception as erro:  # noqa: BLE001
+        if not _erro_serial(erro):
+            raise
+        r = None
+    if r is None or r.get("muda"):  # pode ser so o momento: espera e tenta de novo
+        time.sleep(PAUSA_MUDA_S)
+        try:
+            r = _reconhecer(porta)
+        except ErroProvisionamento:
+            raise
+        except Exception as erro:  # noqa: BLE001
+            if not _erro_serial(erro):
+                raise
+            r = None
+    if (r is None or r.get("muda")) and reiniciar and reiniciar_porta(porta):
+        try:
+            r2 = _reconhecer(porta)
+            r2["portaReiniciada"] = True
+            return r2
+        except Exception as erro:  # noqa: BLE001
+            if not _erro_serial(erro):
+                raise
+    if r is None:
+        raise ErroProvisionamento(MSG_PORTA_CAIU)
+    return r
+
+
+def _reconhecer(porta):
     """O que esta na USB: {"tipo": "individual", "status": {...}} (Coletor
     Individual respondendo), {"tipo": "coletivo"} (o Coletor Coletivo - nunca
     gravar) ou {"tipo": "desconhecida"} (placa nova, vazia ou com outro
-    programa: precisa gravar o firmware)."""
+    programa: precisa gravar o firmware).
+    2.0.0-alfa.14: "muda": True quando a placa nao mandou nenhum byte (nem a
+    mensagem de partida que toda ESP32 escreve ao reiniciar): a gravacao
+    provavelmente vai falhar (cabo, placa sem energia, BOOT, defeito)."""
+    recebido = []
     with _trava_usb:
-        if _parece_coletivo(porta):
+        if _parece_coletivo(porta, recebido=recebido):
             return {"tipo": "coletivo"}
-        with _abrir(porta) as ser:
+        with _abrir(porta, recebido=recebido) as ser:
             aparelho = Aparelho(ser, log=lambda *_: None)
             try:
                 aparelho.identificar(tentativas=6)
             except ErroProvisionamento:
-                return {"tipo": "desconhecida"}
+                return {"tipo": "desconhecida", "muda": not any(recebido)}
             return {"tipo": "individual", "status": aparelho.status()}
 
 
@@ -319,6 +524,24 @@ class _SaidaEsptool:
         return " ".join("".join(self.texto).split())[-200:]
 
 
+DICA_BOOT = ("segure o botão BOOT da placa enquanto clica em gravar e solte quando a barra começar a andar "
+             "(algumas placas não entram no modo de gravação sozinhas)")
+
+
+def _erro_gravacao(texto):
+    """2.0.0-alfa.14: a mensagem do esptool (ingles) vira o que fazer."""
+    t = str(texto or "")
+    if "No serial data received" in t:
+        return ("a placa não respondeu nada pela USB, nem ao reiniciar. Confira: 1) tire e recoloque o cabo USB; "
+                "2) feche o monitor serial do Arduino IDE; 3) desligue fios ligados nos pinos da placa; 4) " + DICA_BOOT +
+                ". Se continuar, teste outro cabo ou outra porta USB: a placa pode estar com defeito.")
+    if "Wrong boot mode" in t or "Invalid head of packet" in t or "Timed out waiting for packet" in t:
+        return "a placa respondeu, mas não entrou no modo de gravação: " + DICA_BOOT + "."
+    if "could not open port" in t or "PermissionError" in t or "Acesso negado" in t or "Access is denied" in t:
+        return "a porta USB está ocupada por outro programa (monitor serial do Arduino IDE ou outra janela do painel): feche-o e tente de novo."
+    return f"{t}. Se repetir, {DICA_BOOT}."
+
+
 def _rodar_esptool(argumentos, saida):
     import contextlib
     import esptool
@@ -327,10 +550,9 @@ def _rodar_esptool(argumentos, saida):
             esptool.main(argumentos)
         except SystemExit as fim:
             if fim.code not in (0, None):
-                raise ErroProvisionamento("a gravação falhou: " + (saida.ultimas() or str(fim.code))) from None
+                raise ErroProvisionamento("a gravação falhou: " + _erro_gravacao(saida.ultimas() or str(fim.code))) from None
         except Exception as erro:  # noqa: BLE001 - FatalError do esptool, porta caiu...
-            raise ErroProvisionamento(f"a gravação falhou: {erro}. Se repetir, segure o botão BOOT da placa ao "
-                                      "clicar em gravar (algumas placas não entram no modo de gravação sozinhas)") from None
+            raise ErroProvisionamento("a gravação falhou: " + _erro_gravacao(f"{erro} {saida.ultimas()}")) from None
 
 
 def _gravar_firmware(porta, arquivos, apagar=False):
@@ -346,8 +568,18 @@ def _gravar_firmware(porta, arquivos, apagar=False):
         _rodar_esptool(base + ["erase-flash"], _SaidaEsptool(2, 0))
     _progresso("gravando", 10)
     mapa = [x for endereco, caminho in arquivos for x in (endereco, caminho)]
-    _rodar_esptool(base + ["write-flash", "-z", "--flash-mode", "keep", "--flash-freq", "keep", "--flash-size", "keep"] + mapa,
-                   _SaidaEsptool(10, 80, len(arquivos)))
+    gravar = base + ["write-flash", "-z", "--flash-mode", "keep", "--flash-freq", "keep", "--flash-size", "keep"] + mapa
+    try:
+        _rodar_esptool(gravar, _SaidaEsptool(10, 80, len(arquivos)))
+    except ErroProvisionamento as erro:
+        # 2.0.0-alfa.16: porta presa (nenhum dado) - reinicia o USB e tenta mais uma vez
+        if "não respondeu nada" not in str(erro):
+            raise
+        _progresso("reiniciando a porta USB", 10)
+        if not reiniciar_porta(porta):
+            raise
+        _progresso("gravando", 10)
+        _rodar_esptool(gravar, _SaidaEsptool(10, 80, len(arquivos)))
     _progresso("reiniciando a placa", 92)
     time.sleep(1.5)
 
@@ -436,7 +668,7 @@ def main(argv=None):
         import serial
         import serial.tools.list_ports
         try:
-            conexao = serial.Serial(porta, BAUD, timeout=0.5)
+            conexao = _abrir_reiniciando(porta, BAUD, 0.5)
         except serial.SerialException:
             portas = ", ".join(f"{p.device} ({p.description})" for p in serial.tools.list_ports.comports()) or "nenhuma"
             raise ErroProvisionamento(f"não consegui abrir a porta {porta}: o ESP32 está conectado? (cabo de dados, "
@@ -444,7 +676,7 @@ def main(argv=None):
                                       f"do Arduino IDE). Portas encontradas: {portas}") from None
         with conexao as ser:
             print(f"Porta {porta} aberta - aguardando o aparelho...")
-            time.sleep(2.0)  # abrir a porta reinicia a maioria das placas
+            time.sleep(2.0)  # a placa reinicia (_abrir_reiniciando) e termina a partida
             ser.reset_input_buffer()
             st = provisionar(Aparelho(ser), receptor_push.chave_mestra(), ssid, senha, args.servidor,
                              ap_senha=senha_ap(), reiniciar=not args.sem_reiniciar)

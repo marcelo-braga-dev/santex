@@ -1,5 +1,207 @@
 # Histórico de versões
 
+## 2.0.0-alfa.21 — coletor chamado pelo Nome (app 2.0.0-alfa.21 · firmwares sem mudança · programa remoto sem mudança)
+
+- No painel, "Apelido" virou **Nome** (no banco o campo continua `apelido`).
+- O nome é o que identifica o coletor em toda parte:
+  - Setores e máquinas;
+  - a lista de coletores;
+  - os formulários;
+  - as mensagens e confirmações;
+  - o card de firmware e a campanha.
+- A etiqueta (CI-xxxxxx) só aparece quando o coletor ainda não tem nome
+  ("sem nome · CI-…"). Fora isso, fica na dica do mouse e na busca.
+- A conferência da chave nova continua mostrando a etiqueta impressa na placa.
+- Os formulários de cadastro trazem "Nome do coletor (recomendado)".
+- No menu "Mais", a opção virou "Dar um nome" ou "Mudar o nome".
+- Os avisos do servidor (sem sinal, sinal fraco, memória, relógio, reinícios
+  e repetidor) começam pelo nome: "Sinal fraco (…): Reta 12 (Costura ·
+  máquina 6)". Antes, o "sem sinal" mostrava o id bruto (`esp-…`).
+
+## 2.0.0-alfa.20 — placa com defeito identificada (app 2.0.0-alfa.20 · firmwares sem mudança · programa remoto sem mudança)
+
+**Investigação da placa da COM16** (série USB `5CE4040493`), que falha desde
+as 07:11:
+- zero bytes em 115200, 74880 e 9600, com e sem pulso de reinício;
+- continua assim depois de reiniciar o dispositivo USB (`pnputil`);
+- o esptool falha com `default-reset`, `usb-reset` e 115200;
+- no mesmo computador, cabo, porta e driver, as placas das COM18, COM19 e
+  COM20 responderam e foram preparadas.
+
+Conclusão: o chip USB funciona, mas o ESP32 não fala com ele (sem 3,3 V, EN
+preso, GPIO1 interrompido ou ESP32 danificado). É defeito da placa.
+
+O que mudou no app:
+- Se a placa continua muda **depois** de a porta USB ser reiniciada (pelo
+  automático ou pelo botão), o painel diz "Esta placa provavelmente está com
+  defeito".
+- A mensagem explica o que foi descartado e lista o que conferir: LED de
+  energia, fios nos pinos, BOOT+EN.
+- O aviso "a porta estava travada e foi reiniciada" só aparece quando a placa
+  voltou a responder.
+
+## 2.0.0-alfa.19 — placa "muda" que não era muda; sinal só com as barrinhas (app 2.0.0-alfa.19 · firmwares sem mudança · programa remoto sem mudança)
+
+**Placa saudável aparecia como "muda".**
+- Para ler a placa, o app contava com ela reiniciar sozinha ao abrir a porta.
+  Algumas placas não fazem isso.
+- Com o firmware de teste de fábrica, que não escreve nada enquanto roda,
+  nada chegava pela USB.
+- Resultado: "Ler placa" dizia que a placa estava muda e demorava ~36 s,
+  embora o gravador conectasse nela em 1,8 s (testado na COM20).
+- O mesmo risco valia para a checagem do Coletor Coletivo: sem reiniciar, ele
+  não se apresenta.
+
+A correção:
+- `_abrir_reiniciando` reinicia a placa de propósito: pulso no RTS (EN), com
+  DTR solto (IO0 alto = partida normal, nunca modo de gravação).
+- Vale para a leitura do Coletor Individual, a escuta do Coletor Coletivo e o
+  modo terminal.
+- Na mesma placa, a leitura passou a dar "sem o firmware, pode gravar" em
+  18,6 s.
+- Testes: 186.
+
+- O formulário USB não mostra mais "grava 4.0.0-alfa.x" ao lado dos botões. A
+  versão fica no card de firmware; só aparece um aviso se faltar o firmware.
+
+- O sinal dos coletores mostra só o ícone de barrinhas, sem o número
+  (−56 dBm, ou % no cadastro pelo Wi-Fi).
+- O número continua no detalhe, ao passar o mouse.
+
+## 2.0.0-alfa.18 — botão "Reiniciar porta USB" (app 2.0.0-alfa.18 · firmwares sem mudança · programa remoto sem mudança)
+
+- **Botão "↻ Reiniciar porta USB"** no passo 1 do formulário USB:
+  - desativa e reativa o dispositivo USB da placa (`pnputil /restart-device`),
+    o mesmo que tirar e recolocar o cabo;
+  - depois, a placa é lida sozinha;
+  - fica destacado quando a placa está muda.
+- **Pede a permissão do Windows.** O reinício precisa de administrador. Sem
+  isso, o reinício automático da alfa.16 era pulado em silêncio. Agora o botão
+  pede a permissão (janela "Sim/Não" do UAC) e reinicia. O automático continua
+  sem pedir nada.
+- Rota: `POST /coletores/usb {acao: "reiniciar", porta}`. Testes: 185.
+
+## 2.0.0-alfa.17 — barrinhas de sinal nos coletores (app 2.0.0-alfa.17 · firmwares sem mudança · programa remoto sem mudança)
+
+- O sinal Wi-Fi de cada coletor virou um **ícone de barrinhas** com cor:
+  - 4 barras verdes: bom (≥ −60 dBm);
+  - 3 barras verde-claro: razoável (≥ −70);
+  - 2 barras âmbar: fraco (≥ −75);
+  - 1 barra vermelha: ruim.
+- **Sem sinal** tem um ícone próprio: barras apagadas com um corte vermelho.
+- O dBm fica ao lado, menor. Com histórico, a cor segue a média de 10 min, e
+  o detalhe (agora, média, leituras) aparece ao passar o mouse.
+- A coluna da lista virou "Sinal · contato", com o ícone primeiro.
+- A lista de placas do "Cadastrar pelo Wi-Fi" usa o mesmo ícone, a partir do
+  % de sinal.
+
+## 2.0.0-alfa.16 — placa recém-ligada não trava mais a porta USB (app 2.0.0-alfa.16 · firmwares sem mudança · programa remoto sem mudança)
+
+**Causa da placa "muda".** O usuário via o erro sempre que ligava uma placa
+pela primeira vez, e religar o cabo resolvia. Pelo log do Windows
+(`setupapi.dev.log` e evento 430 do Kernel-PnP):
+- cada placa tem um número de série no CH9102, e na primeira vez o Windows
+  instala o driver para ela;
+- no meio dessa instalação (~1 s), o Windows remove e reinicia o dispositivo;
+- se o painel abre a porta nesse instante (o vigia da alfa.15 lia a placa
+  assim que ela aparecia), a conexão fica presa: a porta abre, mas não passa
+  nenhum dado até religar o cabo;
+- no log do app aparecia `GetOverlappedResult failed (Acesso negado)` como
+  "Erro interno".
+
+O que mudou:
+- **A porta só é usada depois de estabilizar.** `listar_portas` anota quando
+  cada porta (porta + série) apareceu, e o campo `aguardarS` diz quanto falta
+  para os 4 s (`PORTA_ESTAVEL_S`). Ler, preparar e gravar esperam esse tempo
+  (`_esperar_porta_estavel`). O formulário USB mostra "Placa nova na COMx:
+  aguardando o Windows terminar de instalar a porta…" e só então lê sozinho.
+- **Placa muda: tenta de novo antes de desistir.** Espera 3 s
+  (`PAUSA_MUDA_S`) e lê outra vez. Se continuar muda, reinicia o dispositivo
+  USB daquela porta (`pnputil /restart-device`, o mesmo que religar o cabo;
+  precisa de administrador, senão é pulado) e lê mais uma vez. O painel avisa
+  quando a porta foi reiniciada.
+- **Gravação:** com "não respondeu nada", reinicia a porta USB e tenta gravar
+  mais uma vez.
+- **Falha da Serial no meio** (cabo mexido, porta caiu) virou mensagem clara
+  em ler, preparar e gravar, em vez de "Erro interno".
+- O aviso de placa muda começa pelo que resolve quase sempre: tirar e
+  recolocar o cabo.
+- Testes: 182.
+
+## 2.0.0-alfa.15 — avisos que se atualizam, formulário USB que acompanha as placas, cartão Firmware resumido (app 2.0.0-alfa.15 · firmwares sem mudança · programa remoto sem mudança)
+
+Pedidos do usuário depois de testar a alfa.14:
+
+- **Avisos e lista sempre atualizados.**
+  - Antes, com o formulário USB ou Wi-Fi aberto, nada mais era redesenhado e
+    os avisos ficavam velhos. Agora o cartão tem áreas separadas: barra,
+    formulário, avisos, filtros e lista. Avisos e lista se atualizam a cada
+    10 s mesmo com o formulário aberto.
+  - Na barra há "atualizado às HH:MM:SS" e um botão "Atualizar agora".
+  - Cada aviso de um coletor tem "Ver na lista" e, no "sem sinal",
+    "Liberar da máquina": placa retirada de vez, o aviso some.
+  - Ação nova **"Remover da lista"** (`arquivar`, no menu "Mais"): para
+    Coletor Individual novo ou reserva que está sem sinal. Nada é apagado, nem
+    o registro nem a numeração dos ciclos. Se a placa der sinal de novo,
+    volta sozinha em "Novos".
+- **Formulário USB acompanha as placas.**
+  - Com o formulário aberto, as portas são conferidas a cada 2,5 s. Placa
+    tirada: a leitura e as mensagens somem. Placa nova (outra porta, ou outra
+    placa na mesma porta, pela série do adaptador, campo `serie` em
+    `listar_portas`): é selecionada e lida sozinha.
+  - "Procurar portas", "Ler placa" e "Procurar de novo" (Wi-Fi) mostram um
+    spinner e o que está acontecendo.
+  - As mensagens têm "×" para fechar.
+  - A senha digitada não se perde quando o formulário é redesenhado.
+- **Mais compacto e com retorno visual.**
+  - Cartão Firmware resumido numa faixa, com listas recolhidas.
+  - Formulários USB e Wi-Fi em 3 linhas.
+  - Spinner em "Procurar portas", "Ler placa" e "Procurar de novo".
+- Testes: 179.
+
+## 2.0.0-alfa.14 — cartão "Firmware dos coletores", lista de coletores organizada e formulários em etapas (app 2.0.0-alfa.14 · firmwares sem mudança: Coletor Individual 4.0.0-alfa.6, Coletor Coletivo 3.2.2 · programa remoto sem mudança)
+
+- **Cartão novo "Firmware dos coletores"** (Configurações → Máquinas), resumido
+  numa faixa, com os mesmos dados do `GET /dispositivos`:
+  - a faixa mostra a versão deste computador (detalhes no balão: data,
+    tamanho, SHA-256), "X de Y em dia" com barra, pílulas de desatualizados,
+    com falha e sem sinal, e os botões "Atualizar N em ondas" e "Enviar .bin";
+  - três listas recolhidas: "Desatualizados e falhas" (com "Atualizar" por
+    coletor e a última tentativa que falhou), "Versões em uso" (o resumo das
+    versões aparece no próprio título) e "Como atualizar";
+  - campo novo `firmwareEmbutido` no `/dispositivos`: avisa quando o
+    aplicativo traz uma versão mais nova;
+  - as ondas e o envio do `.bin` saíram da barra dos Coletores, onde ficou
+    um resumo com "Ver firmware".
+- **Lista de coletores organizada para dezenas de aparelhos:**
+  - busca por etiqueta, apelido, máquina, setor, IP ou versão;
+  - filtros com contagem: Precisam de atenção, Sem sinal, Desatualizados,
+    Novos, Em uso, Reservas e Bloqueados;
+  - agrupar por setor (padrão) ou por situação;
+  - grupos que abrem e fecham, com selos de "sem sinal", "desatualizados" e
+    "tudo certo". Ficam abertos os grupos com até 12 coletores ou com
+    problema; Reservas e Bloqueados começam fechados; "Abrir todos" e
+    "Fechar todos";
+  - linhas em colunas (Coletor, Onde, Firmware, Contato · sinal, ações),
+    ordenadas pela máquina;
+  - os detalhes (IP, ponto de acesso, memória, última atualização, id) abrem
+    na seta da linha; "Identificar" foi para o menu "Mais";
+  - com mais de 3 avisos, o resto fica em "mais N aviso(s)".
+- **Formulários reorganizados.**
+  - "Novo coletor, troca ou manutenção pela USB" e "Cadastrar pelo Wi-Fi"
+    ficaram compactos: 3 linhas (Placa, Rede e servidor, Onde instalar), com
+    o título à esquerda e os campos à direita, numa grade de 12 colunas. A
+    máquina é estreita e centralizada; o botão principal fica à direita, no
+    rodapé.
+  - Adotar, trocar e apelido ganharam título, dica e botões alinhados.
+- **Gravação pela USB mais clara quando a placa não responde.**
+  - "Ler placa" avisa quando a placa não mandou **nenhum** byte, nem a
+    mensagem de partida que toda ESP32 escreve ao reiniciar (`muda` no
+    `POST /coletores/usb` "ler").
+  - Os erros do esptool viraram passos em português: "No serial data
+    received", modo de gravação errado e porta ocupada.
+- Testes: 179.
+
 ## 2.0.0-alfa.13 — firmware no próprio app, gravação pela USB, revisão das ondas e "Coletor Coletivo" (app 2.0.0-alfa.13 · firmware do Coletor Individual 4.0.0-alfa.6 · firmware do Coletor Coletivo 3.2.2 · programa remoto sem mudança)
 
 Este pacote reúne quatro coisas:

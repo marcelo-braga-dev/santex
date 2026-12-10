@@ -117,10 +117,13 @@
     const coletivo = ativos.find((d) => d.perfil === "multi");
     const d = individual || coletivo;
     if (!d) return { texto: "Nenhum coletor nesta máquina", curto: "sem coletor", estado: "vazio" };
-    const nome = individual ? `Coletor Individual ${etiquetaColetor(d.dispositivo)}${d.apelido ? " · " + d.apelido : ""}`
-      : `Coletor Coletivo ${etiquetaColetor(d.dispositivo)} · entrada ${numero}`;
-    const curto = individual ? etiquetaColetor(d.dispositivo) : `${etiquetaColetor(d.dispositivo)} · ent. ${numero}`;
-    return { texto: nome + (d.semSinal ? " · sem sinal" : ""), curto, estado: d.semSinal ? "semsinal" : "ok" };
+    // 2.0.0-alfa.21: o coletor e chamado pelo Nome; a etiqueta fica na dica e na busca
+    const etq = etiquetaColetor(d.dispositivo);
+    const chamado = d.apelido || etq;
+    const nome = individual ? `Coletor ${chamado}${d.apelido ? ` · etiqueta da placa ${etq}` : " (sem nome: dê um nome em Máquinas → Coletores)"}`
+      : `Coletor Coletivo ${chamado} · entrada ${numero}`;
+    const curto = individual ? (d.apelido || `sem nome · ${etq}`) : `${chamado} · ent. ${numero}`;
+    return { texto: nome + (d.semSinal ? " · sem sinal" : ""), curto, etiqueta: etq, temNome: !!d.apelido, estado: d.semSinal ? "semsinal" : "ok" };
   }
 
   function numerosDasMaquinas(s) {
@@ -154,7 +157,7 @@
         : `<span class="stm-txt mono">${mh ? `${mh} m/h` : "—"}</span>`;
       const remover = pode && s.tipoColeta !== "multi"
         ? `<button class="stm-remover" type="button" data-st="remover-maquina" data-slug="${esc(s.setor)}" data-numero="${n}" title="Tirar a máquina ${n} do setor (o histórico fica guardado)" aria-label="Remover máquina ${n}">${ICO_LIXO}</button>` : "";
-      return `<div class="stm-linha" data-busca="${esc((n + " " + nome + " " + (m.grupo || "") + " " + c.curto).toLowerCase())}">` +
+      return `<div class="stm-linha" data-busca="${esc((n + " " + nome + " " + (m.grupo || "") + " " + c.curto + " " + (c.etiqueta || "")).toLowerCase())}">` +
         `<span class="stm-num">${String(n).padStart(2, "0")}</span>${campoNome}${campoGrupo}${campoTaxa}` +
         `<span class="stm-col ${c.estado}" title="${esc(c.texto)}"><i></i>${esc(c.curto)}</span><span class="stm-fim">${remover}</span></div>`;
     }).join("");
@@ -173,7 +176,7 @@
       (semSinal ? `<span class="stm-chip semsinal"><i></i><strong>${semSinal}</strong> sem sinal</span>` : "") +
       `<span class="stm-resumo-dir">${meta}</span></div>`;
     const busca = nums.length > 6
-      ? `<label class="stm-busca">${ICO_BUSCA}<input class="input" id="stm-busca" type="search" placeholder="Buscar máquina (nome, nº ou coletor)" autocomplete="off" /></label>` : "<span></span>";
+      ? `<label class="stm-busca">${ICO_BUSCA}<input class="input" id="stm-busca" type="search" placeholder="Buscar máquina (nome, nº ou nome do coletor)" autocomplete="off" /></label>` : "<span></span>";
     const mais = pode && s.setor !== N.SETOR_LEGADO ? botao("maquina-ed", s.setor, "+ Máquina") : "";
     const ferramentas = nums.length > 6 || mais ? `<div class="stm-ferr">${busca}${mais}</div>` : "";
     const tabela = nums.length

@@ -150,8 +150,9 @@ class TesteGravacao(unittest.TestCase):
 class PortaFalsa:
     """Placa simulada: devolve linhas prontas (e responde ao ID/STATUS se for um Coletor Individual)."""
 
-    def __init__(self, linhas_9600=(), individual=False):
+    def __init__(self, linhas_9600=(), individual=False, partida=b""):
         self.linhas = [l.encode() + b"\n" for l in linhas_9600]
+        self.partida = partida  # o que a placa escreve ao reiniciar (abrir a porta a 115200)
         self.individual = individual
         self.enviado = []
 
@@ -168,6 +169,14 @@ class PortaFalsa:
     def reset_input_buffer(self):
         pass
 
+    def open(self):
+        pass
+
+    def __setattr__(self, nome, valor):
+        if nome == "rts":  # 2.0.0-alfa.19: guarda o pulso de reinicio (RTS -> EN)
+            self.__dict__.setdefault("pulsos_rts", []).append(valor)
+        object.__setattr__(self, nome, valor)
+
     def close(self):
         pass
 
@@ -179,13 +188,36 @@ class PortaFalsa:
 
 
 class TesteReconhecer(unittest.TestCase):
+    def test_abrir_reinicia_a_placa(self):
+        """2.0.0-alfa.19: placa que nao reinicia ao abrir a porta (firmware calado) nao pode parecer muda."""
+        porta = PortaFalsa()
+        serial_falso = types.ModuleType("serial")
+        serial_falso.SerialException = OSError
+        serial_falso.Serial = lambda *a, **k: porta
+        antigo = sys.modules.get("serial")
+        sys.modules["serial"] = serial_falso
+        try:
+            pc._abrir_reiniciando("COM7", 115200, 0.5)
+        finally:
+            if antigo is None:
+                sys.modules.pop("serial", None)
+            else:
+                sys.modules["serial"] = antigo
+        self.assertFalse(porta.dtr)  # IO0 alto: partida normal, nunca modo de gravacao
+        self.assertEqual(porta.pulsos_rts, [False, True, False])
+
     def rodar(self, porta_9600, porta_115200):
         serial_falso = types.ModuleType("serial")
         serial_falso.SerialException = OSError
         serial_falso.Serial = lambda *a, **k: porta_9600
         antigos = (sys.modules.get("serial"), pc._abrir, pc.time.monotonic)
         sys.modules["serial"] = serial_falso
-        pc._abrir = lambda porta: porta_115200
+        def abrir(porta, recebido=None):
+            if recebido is not None:
+                recebido.append(porta_115200.partida)
+            return porta_115200
+        pc._abrir = abrir
+        pausa, pc.PAUSA_MUDA_S = pc.PAUSA_MUDA_S, 0
         relogio = [0.0]
 
         def monotonic():
@@ -200,6 +232,7 @@ class TesteReconhecer(unittest.TestCase):
             else:
                 sys.modules["serial"] = antigos[0]
             pc._abrir, pc.time.monotonic = antigos[1], antigos[2]
+            pc.PAUSA_MUDA_S = pausa
 
     def test_coletor_coletivo_so_e_escutado(self):
         p9600 = PortaFalsa(["Controle de producao - horimetro (controlador, 4 maquinas, RTC + flash + Wi-Fi)"])
@@ -212,7 +245,108 @@ class TesteReconhecer(unittest.TestCase):
         self.assertEqual((r["tipo"], r["status"]["firmware"]), ("individual", "4.0.0-alfa.5"))
 
     def test_placa_vazia(self):
-        self.assertEqual(self.rodar(PortaFalsa(), PortaFalsa()), {"tipo": "desconhecida"})
+        # placa de fabrica: escreve a mensagem de partida da ESP32 ao reiniciar
+        partida = b"rst:0x1 (POWERON_RESET),boot:0x13 (SPI_FAST_FLASH_BOOT)\r\n"
+        self.assertEqual(self.rodar(PortaFalsa(), PortaFalsa(partida=partida)), {"tipo": "desconhecida", "muda": False})
+
+    def test_placa_muda(self):
+        """2.0.0-alfa.14: nenhum byte (nem ao reiniciar): avisa antes de gravar."""
+        self.assertEqual(self.rodar(PortaFalsa(), PortaFalsa()), {"tipo": "desconhecida", "muda": True})
+
+
+class TestePortaRecemLigada(unittest.TestCase):
+    """2.0.0-alfa.16: placa recem-ligada so e usada depois que o Windows termina de instalar a porta."""
+
+    def setUp(self):
+        self.antigos = (pc.time.monotonic, pc.time.sleep, pc.listar_portas)
+        self.relogio = [100.0]
+        self.dormiu = []
+        pc.time.monotonic = lambda: self.relogio[0]
+        pc.time.sleep = lambda s: self.dormiu.append(s)
+        pc._vistas.clear()
+
+    def tearDown(self):
+        pc.time.monotonic, pc.time.sleep, pc.listar_portas = self.antigos
+        pc._vistas.clear()
+
+    def test_aguardar_conta_desde_que_apareceu(self):
+        portas = [{"porta": "COM19", "serie": "5CE4041234"}]
+        pc._anotar_vistas(portas)
+        self.assertEqual(portas[0]["aguardarS"], pc.PORTA_ESTAVEL_S)
+        self.relogio[0] += 3
+        pc._anotar_vistas(portas)
+        self.assertEqual(portas[0]["aguardarS"], 1.0)
+        self.relogio[0] += 5
+        pc._anotar_vistas(portas)
+        self.assertEqual(portas[0]["aguardarS"], 0)
+
+    def test_outra_placa_na_mesma_porta_recomeca(self):
+        pc._anotar_vistas([{"porta": "COM19", "serie": "A"}])
+        self.relogio[0] += 10
+        portas = [{"porta": "COM19", "serie": "B"}]
+        pc._anotar_vistas(portas)
+        self.assertEqual(portas[0]["aguardarS"], pc.PORTA_ESTAVEL_S)
+
+    def test_esperar_porta_estavel(self):
+        pc.listar_portas = lambda: [{"porta": "COM19", "aguardarS": 2.5}]
+        pc._esperar_porta_estavel("COM19")
+        self.assertEqual(self.dormiu, [2.5])
+        with self.assertRaises(pc.ErroProvisionamento):
+            pc._esperar_porta_estavel("COM20")  # tirada
+
+
+class TesteReiniciarPorta(unittest.TestCase):
+    """2.0.0-alfa.18: botao "Reiniciar porta USB" (pnputil; sem administrador o Windows pede permissao)."""
+
+    def setUp(self):
+        import subprocess
+        self.subprocess = subprocess
+        self.antigo = subprocess.run
+        self.chamadas = []
+
+    def tearDown(self):
+        self.subprocess.run = self.antigo
+
+    def _falso(self, codigos):
+        def run(args, **kw):
+            self.chamadas.append(args[0])
+            return self.subprocess.CompletedProcess(args, codigos[args[0]], b"", b"")
+        self.subprocess.run = run
+
+    def test_automatico_nao_pede_permissao(self):
+        self._falso({"pnputil": 5, "powershell": 0})
+        self.assertFalse(pc._pnputil_reiniciar("USB\VID_1A86&PID_55D4\X", elevar=False))
+        self.assertEqual(self.chamadas, ["pnputil"])
+
+    def test_botao_pede_permissao(self):
+        self._falso({"pnputil": 5, "powershell": 0})
+        self.assertTrue(pc._pnputil_reiniciar("USB\VID_1A86&PID_55D4\X", elevar=True))
+        self.assertEqual(self.chamadas, ["pnputil", "powershell"])
+
+    def test_permissao_negada(self):
+        self._falso({"pnputil": 5, "powershell": 1223})
+        self.assertFalse(pc._pnputil_reiniciar("USB\VID_1A86&PID_55D4\X", elevar=True))
+
+
+class TesteErroDaGravacao(unittest.TestCase):
+    """2.0.0-alfa.14: a mensagem do esptool vira o que fazer, em portugues."""
+
+    def test_sem_dados_na_serial(self):
+        t = pc._erro_gravacao("Failed to connect to ESP32: No serial data received.")
+        self.assertIn("não respondeu nada pela USB", t)
+        self.assertIn("BOOT", t)
+        self.assertNotIn("No serial data", t)
+
+    def test_modo_de_gravacao(self):
+        self.assertIn("não entrou no modo de gravação", pc._erro_gravacao("Wrong boot mode detected (0x13)!"))
+
+    def test_porta_ocupada(self):
+        self.assertIn("ocupada", pc._erro_gravacao("could not open port 'COM16': PermissionError(13, 'Acesso negado.')"))
+
+    def test_outro_erro_mantem_o_texto(self):
+        t = pc._erro_gravacao("Hash of data does not match")
+        self.assertIn("Hash of data does not match", t)
+        self.assertIn("BOOT", t)
 
 
 if __name__ == "__main__":

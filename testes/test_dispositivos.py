@@ -145,6 +145,24 @@ class TesteAdocao(unittest.TestCase):
         for d in (A, B, C):
             dispositivos.registrar_contato(self.b, d, "unitario")
 
+    def test_remover_da_lista_e_voltar(self):
+        """2.0.0-alfa.14: "Remover da lista" so sem sinal; some do painel e volta como novo ao dar sinal."""
+        b = self.b
+        with self.assertRaises(ErroDispositivo):  # acabou de dar sinal: nao some
+            dispositivos.arquivar(b, A)
+        d = b.obter_dispositivo(A)
+        d["ultimo_contato"] = "2026-01-01T00:00:00"
+        b.salvar_dispositivo(d)
+        self.assertEqual(dispositivos.executar(b, "arquivar", {"dispositivo": A})["situacao"], "arquivado")
+        self.assertNotIn(A, [x["dispositivo"] for x in dispositivos.lista_para_painel(b)])
+        self.assertIsNotNone(b.obter_dispositivo(A))  # nada apagado
+        dispositivos.registrar_contato(b, A, "unitario")  # deu sinal de novo
+        self.assertEqual(b.obter_dispositivo(A)["situacao"], "novo")
+        self.assertIn(A, [x["dispositivo"] for x in dispositivos.lista_para_painel(b)])
+        dispositivos.adotar(b, A, "costura", 3)
+        with self.assertRaises(ErroDispositivo):  # adotado: libere antes
+            dispositivos.arquivar(b, A)
+
     def test_adotar_trocar_liberar(self):
         b = self.b
         d = dispositivos.adotar(b, A, "costura", 7, "notebook")

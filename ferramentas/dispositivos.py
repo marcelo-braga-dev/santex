@@ -60,6 +60,14 @@ def _agora():
     return datetime.now().isoformat(timespec="seconds")
 
 
+def etiqueta(dispositivo):
+    """Etiqueta curta da placa (como no painel): CI-<6 ultimos do MAC> ou CC-<6 ultimos da serie>."""
+    texto = str(dispositivo or "")
+    if _RE_UNITARIO.match(texto):
+        return "CI-" + texto[-6:]
+    return "CC-" + texto.split("-")[-1][-6:]
+
+
 def normalizar_id(dispositivo):
     """Id em maiusculas (o prefixo "esp-" fica minusculo); None se invalido."""
     texto = str(dispositivo or "").strip()
@@ -157,6 +165,12 @@ def registrar_contato(banco, dispositivo, perfil, firmware=None, ip=None, saude=
     else:  # 2.0.0-alfa.8: so o contato - nunca desfaz uma adocao feita no mesmo instante
         banco.atualizar_contato(d["dispositivo"], d["perfil"], d["ultimo_contato"], d["firmware"], d["ip"],
                                 d["rssi"], d["bssid"], d["saude"])
+    if d.get("situacao") == ARQUIVADO:  # 2.0.0-alfa.14: tirado da lista, mas deu sinal: volta como "novo"
+        with _trava_cadastro:
+            atual = banco.obter_dispositivo(d["dispositivo"])
+            if atual and atual["situacao"] == ARQUIVADO:
+                atual["situacao"] = "novo"
+                banco.salvar_dispositivo(atual)
     return banco.obter_dispositivo(d["dispositivo"])
 
 
@@ -237,6 +251,25 @@ def liberar(banco, dispositivo, autor=""):
         raise ErroDispositivo("Só um aparelho adotado (unitário) pode ser liberado.")
     banco.fechar_atribuicao(d["dispositivo"], _agora())
     d.update(situacao="reserva", setor=None, maquina=None)
+    banco.salvar_dispositivo(d)
+    return banco.obter_dispositivo(d["dispositivo"])
+
+
+ARQUIVADO = "arquivado"
+
+
+@_em_fila
+def arquivar(banco, dispositivo, autor=""):
+    """2.0.0-alfa.14: "Remover da lista" - placa de bancada ou que saiu da
+    fabrica: some do painel. Nada e apagado (o registro e a numeracao dos
+    ciclos ficam); se ela der sinal de novo, volta sozinha como "novo".
+    So novo ou reserva, e sem sinal (quem esta enviando nao some)."""
+    d = _exigir(banco, dispositivo)
+    if d["perfil"] != "unitario" or d["situacao"] not in ("novo", "reserva"):
+        raise ErroDispositivo("Só um Coletor Individual novo ou reserva sai da lista (adotado: libere da máquina antes).")
+    if not sem_sinal(d, datetime.now()):
+        raise ErroDispositivo("Esse coletor está enviando agora: desligue-o antes de tirar da lista.")
+    d.update(situacao=ARQUIVADO, setor=None, maquina=None)
     banco.salvar_dispositivo(d)
     return banco.obter_dispositivo(d["dispositivo"])
 
@@ -326,7 +359,8 @@ def comando_pendente(dispositivo):
     return item[0] if item and item[1] >= time.monotonic() else None
 
 
-ACOES = {"adotar", "liberar", "trocar", "bloquear", "desbloquear", "renomear", "identificar", "reiniciar", "atualizar", "aprovar"}
+ACOES = {"adotar", "liberar", "trocar", "bloquear", "desbloquear", "renomear", "identificar", "reiniciar", "atualizar", "aprovar",
+         "arquivar"}
 
 
 def executar(banco, acao, dados, autor=""):
@@ -345,6 +379,8 @@ def executar(banco, acao, dados, autor=""):
         return {"liberar": liberar, "bloquear": bloquear, "desbloquear": desbloquear}[acao](banco, dados.get("dispositivo"), autor)
     if acao == "renomear":
         return renomear(banco, dados.get("dispositivo"), dados.get("apelido"), autor)
+    if acao == "arquivar":
+        return arquivar(banco, dados.get("dispositivo"), autor)
     raise ErroDispositivo("Ação inválida.")
 
 
@@ -353,6 +389,8 @@ def lista_para_painel(banco):
     agora = datetime.now()
     saida = []
     for d in banco.listar_dispositivos():
+        if d["situacao"] == ARQUIVADO:
+            continue  # 2.0.0-alfa.14: tirado da lista; volta como "novo" se der sinal
         media, amostras = rssi_medio(d["dispositivo"])
         saida.append({**d, "semSinal": sem_sinal(d, agora), "comandoPendente": comando_pendente(d["dispositivo"]),
                       "aguardandoAprovacao": aguardando_aprovacao(banco, d["dispositivo"]),
@@ -401,12 +439,16 @@ def alertas(banco, agora=None):
             nomes[slug] = (s or {}).get("nome") or slug
         return nomes[slug]
 
-    def onde(d):
+    def lugar(d):
         if not d["setor"]:
             return "sem setor"
         if d["perfil"] == "unitario" and d["maquina"]:
             return f"{nome_setor(d['setor'])} · máquina {d['maquina']}"
         return nome_setor(d["setor"])
+
+    def onde(d):
+        """2.0.0-alfa.21: o coletor e chamado pelo Nome; a etiqueta (CI-xxxxxx) so sem nome."""
+        return f"{d.get('apelido') or etiqueta(d['dispositivo'])} ({lugar(d)})"
 
     por_ap = {}
     for d in ativos:
@@ -438,7 +480,7 @@ def alertas(banco, agora=None):
         s = d.get("saude") or {}
         if sem_sinal(d, agora) and not rede_fora and d.get("bssid") not in aps_fora:
             saida.append({"tipo": "sem_sinal", "nivel": NIVEL["sem_sinal"], **base,
-                          "texto": f"Sem sinal: {d['apelido'] or d['dispositivo']} ({onde(d)})"})
+                          "texto": f"Sem sinal: {onde(d)}"})
         media, amostras = rssi_medio(d["dispositivo"])
         rssi_ref, texto_ref = (media, "média de 10 min") if amostras >= 3 else (d.get("rssi"), "último")
         if not sem_sinal(d, agora) and isinstance(rssi_ref, int) and rssi_ref < RSSI_FRACO:

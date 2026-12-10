@@ -48,7 +48,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from caminhos import dir_backup, dir_base_bundle, dir_dados_usuario
 
-APP_VERSAO = "2.0.0-alfa.13"
+APP_VERSAO = "2.0.0-alfa.21"
 MODO_NUVEM = os.environ.get("PAINEL_MODO", "").strip().lower() == "nuvem"
 # porta padrao da web: http://painel.local (sem ":porta"); na VPS fica atras do Caddy
 PORTA_SERVIDOR = int(os.environ.get("PAINEL_PORTA") or (8080 if MODO_NUVEM else 80))
@@ -236,6 +236,21 @@ def _firmware_coletor():
         return None
     return {**meta, "origem": meta.get("origem", "enviado"),
             "usb": firmware_coletor.arquivos_usb(_pasta_firmware()) is not None}
+
+
+_firmware_embutido_cache = []
+
+
+def _firmware_embutido():
+    """2.0.0-alfa.14: {versao, usb} do firmware que veio com o aplicativo (ou
+    None). Lido uma vez: o .exe nao muda enquanto roda."""
+    if not _firmware_embutido_cache:
+        try:
+            meta = firmware_coletor.ler_pasta(firmware_coletor.pasta_embutida())
+        except Exception:  # noqa: BLE001
+            meta = None
+        _firmware_embutido_cache.append({k: meta[k] for k in ("versao", "usb")} if meta else None)
+    return _firmware_embutido_cache[0]
 
 
 def instalar_firmware_embutido():
@@ -903,6 +918,7 @@ class Handler(BaseHTTPRequestHandler):
                                   "alertas": dispositivos.alertas(banco),
                                   "semSinalS": dispositivos.SEM_SINAL_S, "podeAlterar": not MODO_NUVEM,
                                   "firmwareColetor": None if MODO_NUVEM else _firmware_coletor(),
+                                  "firmwareEmbutido": None if MODO_NUVEM else _firmware_embutido(),
                                   "campanha": None if MODO_NUVEM else campanha_ota.situacao(banco, banco.listar_dispositivos()),
                                   "esteComputador": _eh_este_computador(self.client_address[0])})
         elif url.path == "/ao-vivo":
@@ -1618,6 +1634,14 @@ class Handler(BaseHTTPRequestHandler):
         if not porta or porta not in [p["porta"] for p in provisionar_coletor.listar_portas()]:
             self._responder_json({"ok": False, "erro": "Escolha a porta USB da placa (clique em Procurar)."}, status=400)
             return
+        if corpo.get("acao") == "reiniciar":
+            # 2.0.0-alfa.18: botao "Reiniciar porta USB" (o mesmo que tirar e recolocar o cabo)
+            if provisionar_coletor.reiniciar_porta(porta, elevar=True):
+                self._responder_json({"ok": True})
+            else:
+                self._responder_json({"ok": False, "erro": f"Não deu para reiniciar a {porta} (a permissão do Windows foi negada "
+                                      "ou a porta não voltou). Tire e recoloque o cabo USB."}, status=400)
+            return
         try:
             if corpo.get("acao") == "ler":
                 # 2.0.0-alfa.13: Coletor Individual, Coletor Coletivo (nunca gravar) ou placa sem o firmware
@@ -1626,7 +1650,7 @@ class Handler(BaseHTTPRequestHandler):
                 if st:
                     st.pop("saude", None)
                 existente = banco.obter_dispositivo(st.get("dispositivo", "")) if st else None
-                self._responder_json({"ok": True, "tipo": placa["tipo"], "aparelho": st, "cadastro": existente,
+                self._responder_json({"ok": True, "tipo": placa["tipo"], "muda": bool(placa.get("muda")), "portaReiniciada": bool(placa.get("portaReiniciada")), "aparelho": st, "cadastro": existente,
                                       "firmware": _firmware_coletor()})
                 return
             if corpo.get("acao") != "preparar":
