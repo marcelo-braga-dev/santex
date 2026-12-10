@@ -60,12 +60,16 @@ def _agora():
     return datetime.now().isoformat(timespec="seconds")
 
 
-def etiqueta(dispositivo):
-    """Etiqueta curta da placa (como no painel): CI-<6 ultimos do MAC> ou CC-<6 ultimos da serie>."""
-    texto = str(dispositivo or "")
-    if _RE_UNITARIO.match(texto):
-        return "CI-" + texto[-6:]
-    return "CC-" + texto.split("-")[-1][-6:]
+def etiqueta(dispositivo, outros=()):
+    """Codigo do coletor COMO O PAINEL MOSTRA (2.0.0-alfa.22): CI-XXX / CC-XXX (3
+    ultimos digitos); 6 se outro coletor de outros terminar igual. Internamente
+    (firmware, banco, registro, rede de socorro) a etiqueta continua com 6."""
+    def partes(d):
+        t = str(d or "")
+        return ("CI-", t[4:].upper()) if _RE_UNITARIO.match(t) else ("CC-", t.split("-")[-1].upper())
+    prefixo, cauda = partes(dispositivo)
+    repetida = any(o != dispositivo and partes(o)[0] == prefixo and partes(o)[1][-3:] == cauda[-3:] for o in outros)
+    return prefixo + (cauda[-6:] if repetida else cauda[-3:])
 
 
 def normalizar_id(dispositivo):
@@ -331,26 +335,93 @@ _comandos = {}
 _trava_comandos = threading.Lock()
 
 
-def pedir_comando(banco, dispositivo, comando):
+def pedir_comando(banco, dispositivo, comando, dados=None):
     d = _exigir(banco, dispositivo)
-    if comando not in COMANDOS:
+    if comando not in COMANDOS and comando != "rede":
         raise ErroDispositivo("Comando inválido.")
     if d["perfil"] != "unitario":
         raise ErroDispositivo("Só o Coletor Individual (firmware 4.0) aceita comandos.")
     if d["situacao"] == "bloqueado":
         raise ErroDispositivo("Aparelho bloqueado.")
     with _trava_comandos:
-        _comandos[d["dispositivo"]] = (comando, time.monotonic() + VALIDADE_COMANDO_S)
+        _comandos[d["dispositivo"]] = (comando, time.monotonic() + VALIDADE_COMANDO_S, dados)
     return {**d, "comandoPendente": comando}
 
 
-def retirar_comando(dispositivo):
-    """O comando pendente do aparelho (e tira da fila), ou None."""
+def retirar_comando(dispositivo, com_dados=False):
+    """O comando pendente do aparelho (e tira da fila), ou None. com_dados:
+    (comando, dados) - a troca de rede leva rede e senha (so na memoria)."""
     with _trava_comandos:
         item = _comandos.pop(dispositivo, None)
     if item and item[1] >= time.monotonic():
-        return item[0]
-    return None
+        if dispositivo in _trocas_rede and item[0] == "rede":
+            _trocas_rede[dispositivo].update(estado="testando", entregueEm=time.time())
+        return (item[0], item[2]) if com_dados else item[0]
+    return (None, None) if com_dados else None
+
+
+# -- 2.0.0-alfa.24: troca da rede Wi-Fi pelo painel (firmware 4.0.0-alfa.7) ----
+# O painel manda rede e senha; a senha fica SO na memoria ate ir (cifrada e
+# assinada com a chave do aparelho) na resposta do proximo envio. O aparelho
+# testa a rede nova por ~3 min e so a grava se conseguir falar com o servidor
+# por ela; senao volta para a antiga. O resultado vem na "saude" dele.
+FIRMWARE_TROCA_REDE = "4.0.0-alfa.7"
+TESTE_REDE_S = 180               # o firmware testa por 3 min
+VALIDADE_TROCA_S = 30 * 60       # o resultado fica na tela por 30 min
+_trocas_rede = {}                # dispositivo -> {ssid, estado, pedidoEm, motivo}
+
+
+def pedir_troca_rede(banco, dispositivo, ssid, senha, autor=""):
+    from firmware_coletor import chave_versao  # noqa: PLC0415 - evita import circular no carregamento
+    d = _exigir(banco, dispositivo)
+    ssid = str(ssid or "").strip()
+    senha = str(senha or "")
+    if not ssid or len(ssid.encode("utf-8")) > 32:
+        raise ErroDispositivo("Informe o nome da rede Wi-Fi (até 32 caracteres).")
+    if senha and not 8 <= len(senha.encode("utf-8")) <= 63:
+        raise ErroDispositivo("A senha do Wi-Fi tem de 8 a 63 caracteres (ou vazia, para rede aberta).")
+    if d["perfil"] != "unitario":
+        raise ErroDispositivo("Só o Coletor Individual troca de rede pelo painel.")
+    if chave_versao(d.get("firmware")) < chave_versao(FIRMWARE_TROCA_REDE):
+        raise ErroDispositivo(f"Este coletor está com o firmware {d.get('firmware') or '?'}: atualize para "
+                              f"{FIRMWARE_TROCA_REDE} ou mais nova antes de trocar a rede pelo painel.")
+    atual = _trocas_rede.get(d["dispositivo"])
+    if atual and atual["estado"] == "testando" and time.time() - atual.get("entregueEm", 0) < TESTE_REDE_S + 60:
+        raise ErroDispositivo("Este coletor ainda está testando uma rede nova: espere o resultado (até 3 min).")
+    r = pedir_comando(banco, d["dispositivo"], "rede", {"ssid": ssid, "senha": senha})
+    _trocas_rede[d["dispositivo"]] = {"ssid": ssid, "estado": "enviando", "pedidoEm": time.time(), "autor": autor}
+    return r
+
+
+def atualizar_troca_rede(dispositivo, saude):
+    """Chamado a cada envio do aparelho: le o resultado da troca na saude dele."""
+    t = _trocas_rede.get(dispositivo)
+    if not t or not isinstance(saude, dict):
+        return
+    resultado = str(saude.get("rede_troca") or "")
+    if t["estado"] == "testando" and resultado.startswith("ok") and saude.get("rede") == t["ssid"]:
+        t.update(estado="ok", motivo="")
+    elif t["estado"] == "testando" and resultado.startswith("falhou") and saude.get("rede_troca_ssid") == t["ssid"]:
+        motivo = resultado.split(":", 1)[1] if ":" in resultado else ""
+        t.update(estado="falhou", motivo={"rede": "não conectou na rede (senha errada ou fora de alcance)",
+                                          "servidor": "conectou na rede, mas não alcançou este computador",
+                                          "assinatura": "o coletor recusou o pedido (chave diferente)",
+                                          "dados": "rede ou senha inválida"}.get(motivo, motivo or "não conseguiu"))
+    elif t["estado"] == "testando" and time.time() - t.get("entregueEm", 0) > TESTE_REDE_S + 120 and saude.get("rede") != t["ssid"]:
+        t.update(estado="falhou", motivo="o coletor voltou para a rede antiga (reiniciou durante o teste?)")
+
+
+def troca_rede(dispositivo):
+    """Situacao da troca para o painel (sem a senha), ou None."""
+    t = _trocas_rede.get(dispositivo)
+    if not t:
+        return None
+    if time.time() - t["pedidoEm"] > VALIDADE_TROCA_S:
+        _trocas_rede.pop(dispositivo, None)
+        return None
+    if t["estado"] == "enviando" and comando_pendente(dispositivo) != "rede":
+        t.update(estado="falhou", motivo="o coletor não deu sinal em 2 min: o pedido expirou")
+    return {k: t.get(k) for k in ("ssid", "estado", "motivo", "pedidoEm")}
 
 
 def comando_pendente(dispositivo):
@@ -360,7 +431,7 @@ def comando_pendente(dispositivo):
 
 
 ACOES = {"adotar", "liberar", "trocar", "bloquear", "desbloquear", "renomear", "identificar", "reiniciar", "atualizar", "aprovar",
-         "arquivar"}
+         "arquivar", "rede"}
 
 
 def executar(banco, acao, dados, autor=""):
@@ -381,6 +452,8 @@ def executar(banco, acao, dados, autor=""):
         return renomear(banco, dados.get("dispositivo"), dados.get("apelido"), autor)
     if acao == "arquivar":
         return arquivar(banco, dados.get("dispositivo"), autor)
+    if acao == "rede":  # 2.0.0-alfa.24: trocar a rede Wi-Fi do coletor
+        return pedir_troca_rede(banco, dados.get("dispositivo"), dados.get("ssid"), dados.get("senha"), autor)
     raise ErroDispositivo("Ação inválida.")
 
 
@@ -394,7 +467,7 @@ def lista_para_painel(banco):
         media, amostras = rssi_medio(d["dispositivo"])
         saida.append({**d, "semSinal": sem_sinal(d, agora), "comandoPendente": comando_pendente(d["dispositivo"]),
                       "aguardandoAprovacao": aguardando_aprovacao(banco, d["dispositivo"]),
-                      "rssiMedio": media, "rssiAmostras": amostras})
+                      "rssiMedio": media, "rssiAmostras": amostras, "trocaRede": troca_rede(d["dispositivo"])})
     return saida
 
 
@@ -426,6 +499,7 @@ def alertas(banco, agora=None):
     agora = agora or datetime.now()
     lista = banco.listar_dispositivos()
     ativos = [d for d in lista if d["situacao"] == "ativo"]
+    ids = [d["dispositivo"] for d in lista]
     saida = []
 
     nomes = {}
@@ -448,7 +522,7 @@ def alertas(banco, agora=None):
 
     def onde(d):
         """2.0.0-alfa.21: o coletor e chamado pelo Nome; a etiqueta (CI-xxxxxx) so sem nome."""
-        return f"{d.get('apelido') or etiqueta(d['dispositivo'])} ({lugar(d)})"
+        return f"{d.get('apelido') or etiqueta(d['dispositivo'], ids)} ({lugar(d)})"
 
     por_ap = {}
     for d in ativos:

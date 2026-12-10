@@ -24,11 +24,12 @@ memória de cada placa, no preparo. Por isso:
 
 | Tarefa | Como |
 |---|---|
-| **Placa nova na malha** | Máquinas → Coletores → **+ Novo coletor (USB)** → ligue a placa na USB → escolha setor e máquina → **Preparar coletor**. O painel confere a placa, grava o firmware (placa de fábrica: é apagada antes, ~30 s), grava a rede, o servidor, a chave e a hora e adota na máquina. Cole a etiqueta (CI-xxxxxx) na placa e instale. |
+| **Placa nova na malha** | Máquinas → Gravar e cadastrar coletores → **+ Gravar coletor pela USB** → ligue a placa na USB → escolha setor e máquina → **Preparar coletor**. O painel confere a placa, grava o firmware (placa de fábrica: é apagada antes, ~30 s), grava a rede, o servidor, a chave e a hora e adota na máquina. Cole a etiqueta (CI-xxxxxx) na placa e instale. |
 | **Trocar um coletor com defeito** | O mesmo de cima, com a placa reserva (ou nova) e a máquina do coletor com defeito: o painel pergunta "Substituir?". O antigo vira **reserva** e o histórico da máquina fica. (Sem placa na USB: "Mais → Trocar de aparelho" no coletor.) |
 | **Manutenção na bancada** (placa travada, firmware antigo, rede errada) | Ligue a placa na USB e clique em **Preparar coletor**. Se o firmware estiver desatualizado, ele é gravado **sem apagar**: os ciclos guardados na placa e a configuração ficam. |
 | **Atualizar todos** | Quando chega um `.exe` novo com firmware novo, a barra mostra "N desatualizados" e o botão **Atualizar todos em ondas (N)**: primeiro 2 coletores (os de reserva e os novos antes); se eles voltarem bem em 10 min, ondas de 10. A campanha para sozinha se algum falhar. Nenhum ciclo se perde. |
 | **Atualizar um só** | O botão **Atualizar → versão** no coletor (pelo Wi-Fi). |
+| **Trocar a rede Wi-Fi de um coletor** (firmware 4.0.0-alfa.7 ou mais nova) | No coletor: Mais → **Trocar a rede Wi-Fi** → rede e senha novas → **Enviar a rede nova**. Só no notebook da fábrica. O coletor testa a rede nova por até 3 min e só fica nela se conseguir falar com este computador por ela. Senão, volta sozinho para a antiga e a linha dele mostra o motivo (senha errada ou fora de alcance; ou conectou mas não alcançou este computador). A senha vai cifrada e assinada com a chave do coletor e nunca é guardada no painel. Troque **um** primeiro e confira. |
 | **Achar a placa na máquina** | **Identificar**: o LED pisca por 30 s. |
 | **Placa perdida ou estranha** | Mais → **Bloquear** (o servidor recusa tudo dela). |
 

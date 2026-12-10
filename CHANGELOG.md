@@ -1,5 +1,81 @@
 # Histórico de versões
 
+## 2.0.0-alfa.24 — trocar a rede Wi-Fi do coletor pelo painel (app 2.0.0-alfa.24 · Coletor Individual 4.0.0-alfa.7 · programa remoto sem mudança)
+
+**Pelo painel do notebook, um coletor por vez:** Mais → **Trocar a rede
+Wi-Fi** → rede e senha novas → **Enviar a rede nova**.
+- Só no computador da fábrica. Na VPS e em outros computadores a rota
+  devolve 403.
+- A senha fica só na memória do servidor até o próximo envio do coletor.
+- Ela vai **cifrada** (XOR com HMAC-SHA256 da chave do coletor) e **assinada**
+  (`receptor_push.montar_troca_rede`), com a chave que assinou o envio
+  (`chave_que_assinou`). Sem essa chave, nada é enviado.
+- A senha nunca vai para o banco, para a lista do painel nem para a VPS.
+
+**Firmware 4.0.0-alfa.7:**
+- confere a assinatura e decifra a senha;
+- testa a rede nova por **3 min sem gravá-la**;
+- só grava depois de um envio aceito pelo servidor por ela;
+- se não conseguir, **volta sozinho para a rede antiga**, informando
+  `falhou:rede` (não conectou) ou `falhou:servidor` (conectou, mas não
+  alcançou este computador);
+- um reinício no meio do teste também volta para a antiga, porque nada foi
+  gravado;
+- a saúde do coletor passa a informar a rede em uso (`rede`) e o resultado
+  (`rede_troca`).
+
+**No painel:** a linha do coletor mostra "Enviando…", "Testando a rede X
+(até 3 min)…", "✓ Rede trocada" ou "✗ Não trocou: motivo". O detalhe mostra
+a rede em uso. Coletor com firmware anterior: a opção aparece desabilitada,
+pedindo a atualização.
+
+**Rede de socorro em 3 min:** o coletor abre a rede de socorro
+(`COLETOR-…`) depois de **3 min** sem a rede, em vez de 10. Durante o teste
+de uma rede nova ela não abre; voltando para a antiga, a antiga ganha os 3 min
+dela antes.
+
+Testes: 193.
+
+## 2.0.0-alfa.23 — tabela de setores em tempo real, coluna Código e card de gravação separado (app 2.0.0-alfa.23 · firmwares sem mudança · programa remoto sem mudança)
+
+**"Setores e máquinas" acompanha os coletores.**
+- Antes, a coluna "Coletor" só mudava ao reabrir o setor: ao adotar, trocar,
+  renomear ou perder o sinal, a mesma tela mostrava informações diferentes.
+- Agora a lista do card Coletores (atualizada a cada 10 s e a cada ação)
+  chega à tabela na hora, por `PainelSetores.atualizarColetores`.
+- Se há algo digitado e ainda não salvo, só a coluna do coletor é trocada; os
+  campos ficam intactos.
+- Um coletor adotado numa máquina que não estava na tabela faz as máquinas do
+  setor serem recarregadas.
+- A atualização automática também roda quando só o card de setores está
+  visível.
+
+**Tabela de coletores:** nova coluna **Código** (CI-XXX). A coluna "Coletor"
+mostra só o nome ("sem nome" quando falta).
+
+**Cards separados:**
+- Novo card **"Gravar e cadastrar coletores"**, acima da lista, com
+  "+ Gravar coletor pela USB" (antes "+ Novo coletor (USB)"), "Cadastrar pelo
+  Wi-Fi (sem USB)" e os formulários.
+- O card **"Coletores registrados"** fica com a lista, os avisos, a
+  atualização e o diagnóstico do Coletor Coletivo.
+- Na VPS, o card de gravação não aparece: a placa vai na USB do computador
+  da fábrica.
+
+## 2.0.0-alfa.22 — código do coletor com 3 dígitos no painel (app 2.0.0-alfa.22 · firmwares sem mudança · programa remoto sem mudança)
+
+- No painel e nos avisos, o código do coletor tem **3 dígitos**: CI-XXX
+  (Coletor Individual) e CC-XXX (Coletor Coletivo).
+- **Internamente nada muda:** o firmware, o banco, o registro
+  `coletores_provisionados.csv` e a rede de socorro (`COLETOR-XXXXXX`)
+  continuam com 6 dígitos.
+- **Coletores que coincidem:** com 3 dígitos, dois coletores podem acabar
+  iguais (há 4.096 combinações; entre 50 coletores a chance é de ~26%).
+  Quando isso acontece, esses dois aparecem com os 6 dígitos.
+- O código da placa lida pela USB e da lista do cadastro pelo Wi-Fi também
+  aparece com 3 dígitos.
+- Testes: 188.
+
 ## 2.0.0-alfa.21 — coletor chamado pelo Nome (app 2.0.0-alfa.21 · firmwares sem mudança · programa remoto sem mudança)
 
 - No painel, "Apelido" virou **Nome** (no banco o campo continua `apelido`).

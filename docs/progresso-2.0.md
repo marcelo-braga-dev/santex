@@ -4,8 +4,8 @@
 > cada sessão: o que ficou pronto, o que falta e onde parou.
 > Última atualização: **10/12/2026** (alfa.10 a alfa.13 no commit
 > `cc080b7`; alfa.14 a alfa.21 sem commit: cartão Firmware, lista de
-> coletores agrupada, formulários compactos, avisos que se atualizam; versão na `main` = `2.0.0-alfa.21`, firmware do Coletor
-> Individual `4.0.0-alfa.6`, do Coletor Coletivo `3.2.2` — ver "Registro das
+> coletores agrupada, formulários compactos, avisos que se atualizam; versão na `main` = `2.0.0-alfa.24`, firmware do Coletor
+> Individual `4.0.0-alfa.7`, do Coletor Coletivo `3.2.2` — ver "Registro das
 > sessões" no fim). **"Coletor Central" agora se chama "Coletor Coletivo"**
 > (pasta `firmware/coletor_coletivo/`).
 
@@ -53,7 +53,7 @@ antigos; a leitura volta quando o aparelho for religado.
   - uma correção urgente na 1.7.x sai da tag:
     `git checkout -b correcao-1.7 v1.7.5` → corrige → tag `v1.7.6` → deploy
     a partir dessa tag. Depois, leve a correção para a `main`.
-- O `APP_VERSAO` da `main` é **`"2.0.0-alfa.21"`** (o que cada alfa trouxe
+- O `APP_VERSAO` da `main` é **`"2.0.0-alfa.24"`** (o que cada alfa trouxe
   está no `CHANGELOG.md`). Deploy de teste feito em 03/12/2026 (alfa.9, VPS e notebook). Novos deploys: só com o OK do usuário, VPS primeiro
   (`vps/CLAUDE_VPS.md`). Cada entrega nova sobe o número da alfa.
 - As regras do `CLAUDE.md` continuam valendo: banco de produção nunca
@@ -66,7 +66,7 @@ antigos; a leitura volta quando o aparelho for religado.
 | 0. Rede e hardware | Decisões tomadas (plano §2 e §5); instalação e prova de alcance **pendentes** (com o usuário) |
 | **1. Fundação multi-setor** | **Pronta** e em teste: deploy de teste da alfa.9 feito em 03/12 (VPS e notebook) |
 | 2. Protocolo e servidor (push dos ESP32) | **Quase pronta**: 2.1, 2.2, 2.3, 2.5 (simulador: 50 aparelhos sem perda) e 2.6 (alertas, com média de RSSI de 10 min e "rede fora" desde a alfa.12) feitas; 2.4 (fila) adiada com base nas medições; falta a rodada de 24 h do simulador |
-| 3. Firmware 4.0 | **Em andamento**: Coletor Individual `4.0.0-alfa.6` (entrada no GPIO 4; preparado pelo painel; OTA pelo Wi-Fi com volta automática para a versão anterior e adiamento com a máquina ligada; atualização em ondas no servidor). Falta bancada longa (5 ESP32 por 7 dias, inclusive uma OTA de verdade que falhe e volte) e o perfil `multi` |
+| 3. Firmware 4.0 | **Em andamento**: Coletor Individual `4.0.0-alfa.7` (entrada no GPIO 4; troca de rede pelo painel com volta automática; preparado pelo painel; OTA pelo Wi-Fi com volta automática para a versão anterior e adiamento com a máquina ligada; atualização em ondas no servidor). Falta bancada longa (5 ESP32 por 7 dias, inclusive uma OTA de verdade que falhe e volte) e o perfil `multi` |
 | 4. Painel 50 máquinas | **Quase pronta** (alfa.11/12): situação clara nos cartões, filtros, ordem pelo pior rendimento, grupos por linha/célula, visão Fábrica, TV paginado, relatório "Histórico rápido". Falta: Desempenho e os relatórios por turno ainda calculam no navegador a partir dos ciclos (períodos longos de 50 máquinas pesam) — levar o cálculo por turno para o servidor |
 | 5. Piloto | Não iniciada |
 | 6. Implantação | Não iniciada |
@@ -589,4 +589,7 @@ Ficou anotado para depois (não feito nesta sessão):
 | 10/12/2026 | **alfa.18 (sem commit)**: botão "↻ Reiniciar porta USB" no formulário USB (`acao: reiniciar`): `pnputil /restart-device`; sem administrador, pede o UAC via `Start-Process -Verb RunAs` (o reinício automático da alfa.16 era pulado em silêncio porque o painel não roda como admin). Testado na COM20 (normal e elevado). 185 testes |
 | 10/12/2026 | **alfa.19 (sem commit, .exe não gerado a pedido)**: sinal só com as barrinhas (sem o dBm/%; o número fica no title). **Placa "muda" falsa**: o app contava com o reinício ao abrir a porta, e a placa da COM20 (firmware de teste de fábrica, calado) não reinicia: "Ler placa" dizia muda em ~36 s, embora o esptool conectasse em 1,8 s. Agora `_abrir_reiniciando` dá pulso no RTS (DTR solto). Na COM20: "desconhecida, muda False" em 18,6 s. 186 testes |
 | 10/12/2026 | **alfa.20 (sem commit)**: a COM20 foi preparada com a alfa.19 (CI-E6E680). A placa da COM16 (`5CE4040493`) é **defeituosa**: zero bytes em todas as velocidades, mesmo após reiniciar o USB; esptool falha em todos os modos. O painel agora diz "placa provavelmente com defeito" quando continua muda depois de reiniciar a porta |
-| 10/12/2026 | **alfa.21 (sem commit, .exe não gerado)**: coletor chamado pelo **Nome** (campo `apelido`); etiqueta CI só sem nome, na dica e na busca. Os avisos do servidor (`onde(d)` em `ferramentas/dispositivos.py`) também começam pelo nome |
+| 10/12/2026 | **alfa.21 (sem commit, .exe não gerado)**: coletor chamado pelo **Nome** (campo `apelido`); etiqueta CI só sem nome, na dica e na busca. Os avisos do servidor (`onde(d)` em `ferramentas/dispositivos.py`) também começam pelo nome. Commit `51ecfe4` (alfa.14 a alfa.21) |
+| 10/12/2026 | **alfa.22 (sem commit)**: código do coletor com 3 dígitos só no painel (CI-XXX; 6 se dois coincidirem); firmware, banco, CSV e rede de socorro continuam com 6 |
+| 10/12/2026 | **alfa.23 (sem commit)**: "Setores e máquinas" acompanha os coletores (`PainelSetores.atualizarColetores`, chamado no `render` de `dispositivos.js`; com edição não salva troca só a coluna); coluna **Código** na tabela de coletores; card novo **"Gravar e cadastrar coletores"** (`#cfg-coletor-novo`, oculto na VPS) separado de **"Coletores registrados"** |
+| 10/12/2026 | **alfa.24 + firmware 4.0.0-alfa.7 (sem commit)**: troca da rede Wi-Fi pelo painel, um coletor por vez (Mais → Trocar a rede Wi-Fi; só no notebook). Senha só na memória, cifrada e assinada com a chave do coletor (`montar_troca_rede`/`chave_que_assinou`). O firmware testa 3 min sem gravar, grava só depois de um envio aceito pela rede nova, senão volta. Rede de socorro em 3 min (era 10), não abre durante o teste. **Falta testar na placa de verdade** (atualizar 1 coletor para a alfa.7 e trocar para a rede do repetidor; depois uma troca com senha errada para ver a volta) |

@@ -40,6 +40,14 @@
 // envio aceito pelo servidor - travou, reiniciou ou ficou 10 min sem enviar,
 // o bootloader volta para a anterior (saude: "ota_pendente", "ota_voltou").
 // Com a maquina ligada, espera ela parar (no maximo 1 h).
+// 4.0.0-alfa.7 (troca de rede pelo painel): a resposta do servidor pode trazer
+// "comando":"rede" com a rede nova (rede_ssid em hex), a senha cifrada
+// (rede_senha: XOR com HMAC-SHA256(chave, ts."senha|<bloco>")) e a assinatura
+// (rede_assinatura = HMAC(chave, ts."rede|<ssid>|<senha>")). Conferida, o
+// aparelho testa a rede nova por REDE_TESTE_MS SEM grava-la: so grava depois
+// de um envio aceito pelo servidor por ela. Nao conseguiu (ou reiniciou no
+// meio): volta para a rede antiga. O resultado vai na saude ("rede_troca").
+//
 // 4.0.0-alfa.6: depois de gravar a imagem nova, ignora outro "ota" ate
 // reiniciar (a campanha repete o pedido a cada envio); a espera da maquina
 // parar recomeca se os pedidos pararam por mais de 5 min.
@@ -78,7 +86,7 @@
 #include <Update.h>
 #include "esp_ota_ops.h"
 
-const char *FIRMWARE_VERSAO = "4.0.0-alfa.6";
+const char *FIRMWARE_VERSAO = "4.0.0-alfa.7";
 
 // ---- pinos ----
 const uint8_t PINO_ENTRADA = 4;  // GPIO 4 (D4) - 01/12/2026: era 16 (ver o cabecalho)
@@ -100,7 +108,7 @@ const uint32_t MAX_CICLOS_POR_ENVIO = 50;
 const unsigned long ESPERA_MIN_MS = 2000UL;
 const unsigned long ESPERA_MAX_MS = 60000UL;
 const unsigned long TENTAR_WIFI_MS = 15000UL;
-const unsigned long AP_SEM_REDE_MS = 10UL * 60UL * 1000UL;  // 10 min sem a rede dedicada -> rede de socorro
+const unsigned long AP_SEM_REDE_MS = 3UL * 60UL * 1000UL;   // 3 min sem a rede dedicada -> rede de socorro (4.0.0-alfa.7; era 10)
 const unsigned long AP_DURACAO_MS = 15UL * 60UL * 1000UL;   // a rede de socorro desliga sozinha (sem ninguem nela)
 const unsigned long BOTAO_AP_MS = 5000UL;
 const int RSSI_TROCAR_AP = -75;
@@ -669,6 +677,14 @@ const char *codigoReset(esp_reset_reason_t r) {
 // =====================================================================
 unsigned long semRedeDesde = 0;
 unsigned long ultimaTentativaWifi = 0;
+// 4.0.0-alfa.7: troca de rede pelo painel (ver o cabecalho)
+const unsigned long REDE_TESTE_MS = 3UL * 60UL * 1000UL;
+String redeAntigaSsid, redeAntigaSenha;
+unsigned long redeTesteDesde = 0;  // 0 = sem teste
+bool redeTesteConectou = false;
+long ultimoTsRede = 0;
+char resultadoRede[24] = "";       // "testando" | "ok" | "falhou:<motivo>"
+String resultadoRedeSsid;
 unsigned long apLigadoEm = 0;
 unsigned long fracoDesde = 0;
 uint8_t falhasSeguidas = 0;
@@ -726,6 +742,7 @@ void gerenciarWifi() {
     wifiOk = conectado;
     if (conectado) {
       semRedeDesde = 0;
+      if (redeTesteDesde && WiFi.SSID() == cfgSsid) redeTesteConectou = true;
       MDNS.end();
       MDNS.begin(etiqueta.c_str());  // necessario para resolver "painel.local"
       hostServidorLocal = "";
@@ -748,7 +765,8 @@ void gerenciarWifi() {
       ultimaTentativaWifi = millis();
       conectarMelhorAp();
     }
-    if (!apAtivo && (!cfgSsid.length() || millis() - semRedeDesde >= AP_SEM_REDE_MS)) {
+    // 4.0.0-alfa.7: testando uma rede nova, a de socorro espera o resultado
+    if (!apAtivo && !redeTesteDesde && (!cfgSsid.length() || millis() - semRedeDesde >= AP_SEM_REDE_MS)) {
       ligarAp(cfgSsid.length() ? "sem a rede dedicada" : "sem configuracao");
     }
   } else {
@@ -820,6 +838,115 @@ String hmacHex(const String &chave, const String &ts, const String &corpo) {
   for (uint8_t i = 0; i < 32; i++) sprintf(hex + i * 2, "%02x", saida[i]);
   hex[64] = '\0';
   return String(hex);
+}
+
+void hmacBytes(const String &chave, const String &ts, const String &corpo, uint8_t *saida) {
+  mbedtls_md_context_t ctx;
+  mbedtls_md_init(&ctx);
+  mbedtls_md_setup(&ctx, mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), 1);
+  mbedtls_md_hmac_starts(&ctx, (const unsigned char *)chave.c_str(), chave.length());
+  mbedtls_md_hmac_update(&ctx, (const unsigned char *)ts.c_str(), ts.length());
+  mbedtls_md_hmac_update(&ctx, (const unsigned char *)".", 1);
+  mbedtls_md_hmac_update(&ctx, (const unsigned char *)corpo.c_str(), corpo.length());
+  mbedtls_md_hmac_finish(&ctx, saida);
+  mbedtls_md_free(&ctx);
+}
+
+bool deHex(const String &h, String &saida) {
+  saida = "";
+  if (h.length() % 2) return false;
+  for (size_t i = 0; i < h.length(); i += 2) {
+    char par[3] = {h[i], h[i + 1], 0};
+    char *fim = nullptr;
+    long v = strtol(par, &fim, 16);
+    if (!fim || *fim) return false;
+    saida += (char)v;
+  }
+  return true;
+}
+
+bool iguaisSemPressa(const String &a, const String &b) {  // comparacao em tempo constante
+  if (a.length() != b.length()) return false;
+  uint8_t d = 0;
+  for (size_t i = 0; i < a.length(); i++) d |= (uint8_t)(a[i] ^ b[i]);
+  return d == 0;
+}
+
+void anotarRede(const char *resultado, const String &ssid) {
+  strncpy(resultadoRede, resultado, sizeof(resultadoRede) - 1);
+  resultadoRede[sizeof(resultadoRede) - 1] = '\0';
+  resultadoRedeSsid = ssid;
+}
+
+// 4.0.0-alfa.7: pedido de troca de rede na resposta do servidor
+void receberRede(const String &resposta) {
+  if (redeTesteDesde) return;  // ja testando uma
+  String ts = jsonTexto(resposta, "rede_ts"), ssidHex = jsonTexto(resposta, "rede_ssid");
+  String cifHex = jsonTexto(resposta, "rede_senha"), recebida = jsonTexto(resposta, "rede_assinatura");
+  if (!ts.length() || !ssidHex.length() || !recebida.length()) return;
+  if (!iguaisSemPressa(hmacHex(cfgChave, ts, String("rede|") + ssidHex + "|" + cifHex), recebida)) {
+    Serial.println(F("# Troca de rede recusada: assinatura errada"));
+    anotarRede("falhou:assinatura", "");
+    return;
+  }
+  long tsNum = ts.toInt();
+  if (tsNum <= ultimoTsRede) return;  // repetido
+  ultimoTsRede = tsNum;
+  String ssid, cifrada;
+  if (!deHex(ssidHex, ssid) || !deHex(cifHex, cifrada) || !ssid.length() || ssid.length() > 32 || cifrada.length() > 63) {
+    anotarRede("falhou:dados", ssid);
+    return;
+  }
+  String senha;
+  uint8_t fluxo[32];
+  for (size_t i = 0; i < cifrada.length(); i++) {
+    if (i % 32 == 0) hmacBytes(cfgChave, ts, String("senha|") + String((unsigned)(i / 32)), fluxo);
+    senha += (char)((uint8_t)cifrada[i] ^ fluxo[i % 32]);
+  }
+  if (ssid == cfgSsid && senha == cfgSenha) {
+    anotarRede("ok", ssid);  // ja era essa
+    return;
+  }
+  redeAntigaSsid = cfgSsid;
+  redeAntigaSenha = cfgSenha;
+  cfgSsid = ssid;  // so na memoria: um reinicio no meio do teste volta para a antiga
+  cfgSenha = senha;
+  redeTesteDesde = millis() | 1;
+  redeTesteConectou = false;
+  anotarRede("testando", ssid);
+  Serial.print(F("# Troca de rede pedida pelo painel: testando \""));
+  Serial.print(ssid);
+  Serial.println(F("\" por ate 3 min"));
+  WiFi.disconnect(false, false);
+  ultimaTentativaWifi = millis() - TENTAR_WIFI_MS;  // tenta ja
+}
+
+// Envio aceito pela rede nova: grava.
+void confirmarRede(Preferences &p) {
+  if (!redeTesteDesde || !wifiOk || WiFi.SSID() != cfgSsid) return;
+  p.putString("ssid", cfgSsid);
+  p.putString("senha", cfgSenha);
+  redeTesteDesde = 0;
+  redeAntigaSenha = "";
+  anotarRede("ok", cfgSsid);
+  Serial.println(F("# Rede nova confirmada (o servidor respondeu por ela) - gravada"));
+}
+
+// Tempo esgotado: volta para a rede antiga.
+void verificarTesteRede() {
+  if (!redeTesteDesde || millis() - redeTesteDesde < REDE_TESTE_MS) return;
+  String nova = cfgSsid;
+  cfgSsid = redeAntigaSsid;
+  cfgSenha = redeAntigaSenha;
+  redeAntigaSenha = "";
+  redeTesteDesde = 0;
+  anotarRede(redeTesteConectou ? "falhou:servidor" : "falhou:rede", nova);
+  semRedeDesde = millis();  // a rede antiga ganha os 3 min dela antes da de socorro
+  Serial.print(F("# A rede nova nao funcionou ("));
+  Serial.print(redeTesteConectou ? F("conectou, mas o servidor nao respondeu") : F("nao conectou"));
+  Serial.println(F(") - voltando para a rede antiga"));
+  WiFi.disconnect(false, false);
+  ultimaTentativaWifi = millis() - TENTAR_WIFI_MS;
 }
 
 // Leitura simples de campos de primeiro nivel da resposta do servidor (o
@@ -908,6 +1035,16 @@ String saudeJson() {
     j += '"';
   }
   if (otaPendente) j += F(",\"ota_pendente\":true");
+  j += F(",\"rede\":\"");  // 4.0.0-alfa.7: a rede em uso (sem a senha)
+  j += escaparJson(cfgSsid);
+  j += '"';
+  if (resultadoRede[0]) {
+    j += F(",\"rede_troca\":\"");
+    j += resultadoRede;
+    j += F("\",\"rede_troca_ssid\":\"");
+    j += escaparJson(resultadoRedeSsid);
+    j += '"';
+  }
   if (otaVoltou) j += F(",\"ota_voltou\":true");
   j += '}';
   return j;
@@ -1156,6 +1293,7 @@ int enviarLote(Preferences &p, WiFiClient &cliente, HTTPClient &http) {
   long hora = 0;
   if (codigo == 200) {
     long ack = 0;
+    confirmarRede(p);  // 4.0.0-alfa.7: envio aceito pela rede em teste
     bool ehAdotado = jsonVerdadeiro(resposta, "adotado");
     adotado = ehAdotado ? 1 : 0;
     if (jsonNumero(resposta, "hora", hora) && hora > 1700000000L) {
@@ -1182,6 +1320,8 @@ int enviarLote(Preferences &p, WiFiClient &cliente, HTTPClient &http) {
     String comando = jsonTexto(resposta, "comando");
     if (comando == "ota") {
       atualizarPeloWifi(jsonTexto(resposta, "ota_url"), jsonTexto(resposta, "ota_sha256"), jsonTexto(resposta, "ota_versao"));
+    } else if (comando == "rede") {
+      receberRede(resposta);
     } else if (comando.length()) {
       aplicarComando(comando);
     }
@@ -1283,6 +1423,7 @@ void tarefaRede(void *) {
   http.setTimeout(8000);
   unsigned long recuo = ESPERA_MIN_MS;
   for (;;) {
+    verificarTesteRede();  // 4.0.0-alfa.7
     gerenciarWifi();
     if (!wifiOk || !redeConfigurada()) {
       ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));

@@ -1616,7 +1616,13 @@
   .dv-gsel.ruim { color: var(--critical); background: var(--critical-wash); }
   .dv-gsel.aviso { color: var(--ink-900); background: var(--warning-wash); }
   .dv-gsel.ok { color: var(--good); background: var(--good-wash); }
-  .dv-grupo-cols, .dv-topo { display: grid; grid-template-columns: 22px minmax(150px, 1.3fr) minmax(110px, 1fr) minmax(150px, 190px) minmax(140px, 190px) minmax(170px, auto); gap: 10px; align-items: center; }
+  .dv-grupo-cols, .dv-topo { display: grid; grid-template-columns: 22px minmax(140px, 1.3fr) minmax(64px, 80px) minmax(110px, 1fr) minmax(150px, 190px) minmax(120px, 170px) minmax(170px, auto); gap: 10px; align-items: center; }
+  #dvn-barra:has(+ #dv-area-form:empty) .dv-barra { border-bottom: 0; padding-bottom: 0; margin-bottom: 0; }
+  /* 2.0.0-alfa.24: troca da rede Wi-Fi */
+  .dv-rede-troca { display: flex; align-items: center; gap: 6px; margin: 2px 0 6px 32px; padding: 6px 10px; border-radius: 8px; font-size: 12px; background: var(--surface-2, #f4f5f8); color: var(--ink-600); }
+  .dv-rede-troca.ok { background: var(--good-wash); color: var(--good); }
+  .dv-rede-troca.ruim { background: var(--critical-wash); color: var(--critical); }
+  .dv-codigo { font-family: var(--font-mono); font-size: 12px; font-weight: 600; color: var(--ink-600); white-space: nowrap; }
   .dv-grupo-cols { padding: 6px 12px; font-size: 10px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--ink-400); border-bottom: 1px solid var(--border); }
   .dv-linha { display: flex; flex-direction: column; gap: 6px; padding: 7px 12px; border-top: 1px solid var(--border); font-size: 12.5px; }
   .dv-grupo-cols + .dv-linha { border-top: 0; }
@@ -1666,7 +1672,7 @@
   @media (max-width: 1100px) {
     .dv-grupo-cols { display: none; }
     .dv-topo { grid-template-columns: 22px 1fr auto; row-gap: 4px; }
-    .dv-topo .dv-onde, .dv-topo .dv-fwcol, .dv-topo .dv-contato { grid-column: 2 / -1; }
+    .dv-topo .dv-codigo, .dv-topo .dv-onde, .dv-topo .dv-fwcol, .dv-topo .dv-contato { grid-column: 2 / -1; }
   }
   .dv-filtros { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; padding: 12px; border-radius: 11px; background: var(--surface-raised); border: 1px solid var(--border); }
   .dv-filtros-linha { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
@@ -3078,8 +3084,12 @@
         <div class="cfg-card-corpo"><div class="cfg-botoes"><button class="cfg-acao" type="button" data-cfg-ir="identidade"><strong>Identidade visual</strong><small>Logo, ícone do navegador e paleta de cores</small></button><button class="cfg-acao" type="button" data-abrir-popup="modo-tv"><strong>Modo TV</strong><small>Tela cheia para o chão de fábrica (endereço com #tv abre direto)</small></button><button class="cfg-acao" type="button" id="cfg-tema"><strong>Tema escuro</strong><small id="cfg-tema-estado">—</small></button></div></div>
         
       </section>
+      <section class="cfg-card cfg-largo cfg-total" data-cfg="coletor-novo" data-aba="maquinas" id="cfg-coletor-novo">
+        <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="7" y="3" width="10" height="13" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M10 16v2.5a2 2 0 002 2h0a2 2 0 002-2V16M10 7h4M10 10.5h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><div><h3>Gravar e cadastrar coletores</h3><p>Placa nova, troca ou manutenção: grava o firmware, a rede e a chave pela USB deste computador (ou cadastra pelo Wi-Fi) e já adota na máquina</p></div></header>
+        <div class="cfg-card-corpo" id="cfg-coletor-novo-corpo"><div class="cfg-nota">Carregando…</div></div>
+      </section>
       <section class="cfg-card cfg-largo cfg-total" data-cfg="dispositivos" data-aba="maquinas" id="cfg-dispositivos">
-        <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="4" y="9" width="7" height="11" rx="1.6" stroke="currentColor" stroke-width="1.8"/><rect x="13" y="9" width="7" height="11" rx="1.6" stroke="currentColor" stroke-width="1.8"/><path d="M7.5 9V6.5a4.5 4.5 0 019 0V9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M7.5 13v3M16.5 13v3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><div><h3>Coletores</h3><p>Coletor Coletivo (várias máquinas num ESP32) e Coletores Individuais (um ESP32 por máquina): adoção, troca, sinal e alertas</p></div></header>
+        <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="4" y="9" width="7" height="11" rx="1.6" stroke="currentColor" stroke-width="1.8"/><rect x="13" y="9" width="7" height="11" rx="1.6" stroke="currentColor" stroke-width="1.8"/><path d="M7.5 9V6.5a4.5 4.5 0 019 0V9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M7.5 13v3M16.5 13v3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><div><h3>Coletores registrados</h3><p>Coletor Coletivo (várias máquinas num ESP32) e Coletores Individuais (um ESP32 por máquina): adoção, troca, sinal e alertas</p></div></header>
         <div class="cfg-card-corpo" id="cfg-dispositivos-corpo"><div class="cfg-nota">Carregando…</div></div>
       </section>
       <section class="cfg-card cfg-largo cfg-total" data-cfg="firmware" data-aba="maquinas" id="cfg-firmware">

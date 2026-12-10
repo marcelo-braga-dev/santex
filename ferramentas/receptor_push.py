@@ -82,6 +82,37 @@ def assinar(chave, ts, corpo):
     return hmac.new(chave.encode("utf-8"), str(ts).encode("utf-8") + b"." + corpo, hashlib.sha256).hexdigest()
 
 
+def chave_que_assinou(cabecalhos, corpo, mestra, dispositivo, chave_guardada=None):
+    """2.0.0-alfa.24: a chave com que o aparelho assinou este pedido (a propria
+    aprovada ou a derivada da mestra) - a troca de rede e cifrada com ela."""
+    ts = str(cabecalhos.get("X-Ts") or "")
+    recebida = str(cabecalhos.get("X-Assinatura") or "").strip().lower()
+    candidatas = [chave_guardada(dispositivo)] if chave_guardada else []
+    candidatas.append(chave_do_aparelho(mestra, dispositivo))
+    for c in candidatas:
+        if c and hmac.compare_digest(assinar(c, ts, corpo), recebida):
+            return c
+    return None
+
+
+def montar_troca_rede(chave, ssid, senha, ts=None):
+    """2.0.0-alfa.24: campos da troca de rede na resposta ao aparelho. A senha
+    vai cifrada (XOR com HMAC-SHA256(chave, ts."senha|<bloco>")) e tudo
+    assinado (HMAC(chave, ts."rede|<ssid hex>|<senha cifrada hex>")): a
+    resposta vai em HTTP na rede local. O firmware 4.0.0-alfa.7 confere."""
+    ts = str(int(time.time()) if ts is None else ts)
+    senha_b = senha.encode("utf-8")
+    fluxo = b""
+    bloco = 0
+    while len(fluxo) < len(senha_b):
+        fluxo += hmac.new(chave.encode("utf-8"), ts.encode() + b"." + f"senha|{bloco}".encode(), hashlib.sha256).digest()
+        bloco += 1
+    cifrada = bytes(a ^ b for a, b in zip(senha_b, fluxo)).hex()
+    ssid_hex = ssid.encode("utf-8").hex()
+    return {"rede_ts": ts, "rede_ssid": ssid_hex, "rede_senha": cifrada,
+            "rede_assinatura": assinar(chave, ts, f"rede|{ssid_hex}|{cifrada}".encode())}
+
+
 def autenticar(cabecalhos, corpo, mestra, agora=None, chave_guardada=None):
     """(dados, id do aparelho) de um pedido valido; ErroColetor senao.
     cabecalhos: algo com .get(nome) (os cabecalhos HTTP). chave_guardada(id)
@@ -161,8 +192,9 @@ def _texto_hora(valor):
         return None
 
 
-def processar(banco, dados, dispositivo, ip=""):
-    """Aplica um pedido ja autenticado. Devolve (status HTTP, resposta)."""
+def processar(banco, dados, dispositivo, ip="", chave=None):
+    """Aplica um pedido ja autenticado. Devolve (status HTTP, resposta).
+    chave (2.0.0-alfa.24): a que assinou o pedido - cifra a troca de rede."""
     perfil = dados.get("perfil") if dados.get("perfil") in dispositivos.PERFIS else (
         "unitario" if dispositivo.startswith("esp-") else "multi")
     saude = dict(dados["saude"]) if isinstance(dados.get("saude"), dict) else {}
@@ -175,8 +207,15 @@ def processar(banco, dados, dispositivo, ip=""):
         return 403, {"ok": False, "erro": "bloqueado"}
     # comando pedido pelo painel (identificar/reiniciar) - vale ate para aparelho
     # ainda nao adotado (identificar ajuda a acha-lo na maquina)
+    dispositivos.atualizar_troca_rede(d["dispositivo"], saude)
+    comando, extra = dispositivos.retirar_comando(d["dispositivo"], com_dados=True)
     resposta_base = {"ok": True, "hora": int(time.time()), "config": {"rev": d["config_rev"], **CONFIG_PADRAO},
-                     "comando": dispositivos.retirar_comando(d["dispositivo"])}
+                     "comando": comando}
+    if comando == "rede":
+        if chave and extra:
+            resposta_base.update(montar_troca_rede(chave, extra["ssid"], extra["senha"]))
+        else:
+            resposta_base["comando"] = None
     if d["situacao"] != "ativo" or not d["setor"] or (d["perfil"] == "unitario" and not d["maquina"]):
         return 200, {**resposta_base, "adotado": False, "ack_ate": 0}
 

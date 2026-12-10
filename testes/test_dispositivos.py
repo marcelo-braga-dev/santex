@@ -332,5 +332,92 @@ class TesteRotasDispositivos(unittest.TestCase):
         self.assertIn("adotado", r["erro"])
 
 
+
+class TesteEtiquetaDoPainel(unittest.TestCase):
+    """2.0.0-alfa.22: no painel o codigo tem 3 digitos; 6 se outro coletor terminar igual."""
+
+    def test_tres_digitos(self):
+        self.assertEqual(dispositivos.etiqueta("esp-20500DE6E680"), "CI-680")
+        self.assertEqual(dispositivos.etiqueta("ABCDEF123456-00A1B2"), "CC-1B2")
+
+    def test_repetida_mostra_seis(self):
+        self.assertEqual(dispositivos.etiqueta("esp-20500DE6E680", ["esp-20500DE6E680", "esp-AAAAAAAAA680"]), "CI-E6E680")
+        self.assertEqual(dispositivos.etiqueta("esp-20500DE6E680", ["esp-AAAAAAAAA681"]), "CI-680")
+
+
+
+class TesteTrocaDeRede(unittest.TestCase):
+    """2.0.0-alfa.24: trocar a rede Wi-Fi do coletor pelo painel (firmware 4.0.0-alfa.7)."""
+
+    def setUp(self):
+        import receptor_push
+        self.rp = receptor_push
+        self.b = banco_com_setor()
+        dispositivos.registrar_contato(self.b, A, "unitario", "4.0.0-alfa.7")
+        dispositivos.registrar_contato(self.b, B, "unitario", "4.0.0-alfa.6")
+        dispositivos._trocas_rede.clear()
+        dispositivos._comandos.clear()
+
+    def decifrar_como_o_firmware(self, chave, campos):
+        """O mesmo que receberRede() do firmware: confere a assinatura e decifra."""
+        import hashlib
+        import hmac as h
+        ts, ssid_hex, cif = campos["rede_ts"], campos["rede_ssid"], campos["rede_senha"]
+        self.assertEqual(self.rp.assinar(chave, ts, f"rede|{ssid_hex}|{cif}".encode()), campos["rede_assinatura"])
+        cifrada = bytes.fromhex(cif)
+        fluxo = b"".join(h.new(chave.encode(), ts.encode() + b"." + f"senha|{i}".encode(), hashlib.sha256).digest()
+                         for i in range(len(cifrada) // 32 + 1))
+        return bytes.fromhex(ssid_hex).decode(), bytes(a ^ b for a, b in zip(cifrada, fluxo)).decode()
+
+    def test_cifra_e_assinatura(self):
+        chave = "ab" * 32
+        senha = "senha-com-ção-e-\"aspas\"-" + "x" * 30  # mais de 32 bytes: dois blocos
+        campos = self.rp.montar_troca_rede(chave, "Repetidor Fábrica", senha, ts=1765400000)
+        self.assertNotIn(senha.encode().hex(), campos["rede_senha"])  # a senha nao vai em claro
+        self.assertEqual(self.decifrar_como_o_firmware(chave, campos), ("Repetidor Fábrica", senha))
+
+    def test_pedido_validado(self):
+        with self.assertRaises(dispositivos.ErroDispositivo):  # firmware antigo nao entende
+            dispositivos.executar(self.b, "rede", {"dispositivo": B, "ssid": "R", "senha": "12345678"})
+        with self.assertRaises(dispositivos.ErroDispositivo):  # senha curta
+            dispositivos.executar(self.b, "rede", {"dispositivo": A, "ssid": "R", "senha": "123"})
+        with self.assertRaises(dispositivos.ErroDispositivo):  # sem rede
+            dispositivos.executar(self.b, "rede", {"dispositivo": A, "ssid": " ", "senha": "12345678"})
+        d = dispositivos.executar(self.b, "rede", {"dispositivo": A, "ssid": "Repetidor", "senha": "12345678"})
+        self.assertEqual(d["comandoPendente"], "rede")
+        painel = {x["dispositivo"]: x for x in dispositivos.lista_para_painel(self.b)}
+        self.assertEqual(painel[A]["trocaRede"]["estado"], "enviando")
+        self.assertNotIn("12345678", json.dumps(painel))  # a senha nunca vai para o painel
+
+    def test_entrega_e_resultado(self):
+        dispositivos.executar(self.b, "rede", {"dispositivo": A, "ssid": "Repetidor", "senha": "12345678"})
+        chave = "cd" * 32
+        _, resp = self.rp.processar(self.b, {"saude": {"rede": "Antiga"}}, A, chave=chave)
+        self.assertEqual(resp["comando"], "rede")
+        self.assertEqual(self.decifrar_como_o_firmware(chave, resp), ("Repetidor", "12345678"))
+        self.assertEqual(dispositivos.troca_rede(A)["estado"], "testando")
+        # proximo envio ainda testando: sem comando de novo
+        _, resp = self.rp.processar(self.b, {"saude": {"rede": "Antiga", "rede_troca": "testando"}}, A, chave=chave)
+        self.assertIsNone(resp["comando"])
+        # o aparelho confirmou pela rede nova
+        self.rp.processar(self.b, {"saude": {"rede": "Repetidor", "rede_troca": "ok", "rede_troca_ssid": "Repetidor"}}, A, chave=chave)
+        self.assertEqual(dispositivos.troca_rede(A)["estado"], "ok")
+
+    def test_falhou_e_voltou(self):
+        dispositivos.executar(self.b, "rede", {"dispositivo": A, "ssid": "Repetidor", "senha": "12345678"})
+        self.rp.processar(self.b, {"saude": {"rede": "Antiga"}}, A, chave="ef" * 32)
+        self.rp.processar(self.b, {"saude": {"rede": "Antiga", "rede_troca": "falhou:rede", "rede_troca_ssid": "Repetidor"}}, A,
+                          chave="ef" * 32)
+        t = dispositivos.troca_rede(A)
+        self.assertEqual(t["estado"], "falhou")
+        self.assertIn("senha errada", t["motivo"])
+
+    def test_sem_chave_nao_manda(self):
+        dispositivos.executar(self.b, "rede", {"dispositivo": A, "ssid": "Repetidor", "senha": "12345678"})
+        _, resp = self.rp.processar(self.b, {"saude": {}}, A)  # sem saber a chave: nunca manda a senha
+        self.assertIsNone(resp["comando"])
+        self.assertNotIn("rede_senha", resp)
+
+
 if __name__ == "__main__":
     unittest.main()

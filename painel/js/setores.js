@@ -106,8 +106,13 @@
 
   // --- maquinas do setor aberto ---------------------------------------------
 
+  // 2.0.0-alfa.22: CI-XXX (3 digitos) no painel; 6 se outro coletor terminar igual
+  const caudaId = (id) => (/^esp-[0-9A-F]{12}$/.test(id) ? id.slice(4) : String(id).split("-").pop()).toUpperCase();
+  const prefixoId = (id) => (/^esp-[0-9A-F]{12}$/.test(id) ? "CI-" : "CC-");
   function etiquetaColetor(id) {
-    return /^esp-[0-9A-F]{12}$/.test(id) ? "CI-" + id.slice(-6) : "CC-" + String(id).split("-").pop().slice(-6);
+    const cauda = caudaId(id), curta = cauda.slice(-3);
+    const repetida = coletores.some((x) => x.dispositivo !== id && prefixoId(x.dispositivo) === prefixoId(id) && caudaId(x.dispositivo).slice(-3) === curta);
+    return prefixoId(id) + (repetida ? cauda.slice(-6) : curta);
   }
 
   // Coletor ligado a maquina: {texto (dica completa), curto (etiqueta), estado: ok|semsinal|vazio}
@@ -159,7 +164,7 @@
         ? `<button class="stm-remover" type="button" data-st="remover-maquina" data-slug="${esc(s.setor)}" data-numero="${n}" title="Tirar a máquina ${n} do setor (o histórico fica guardado)" aria-label="Remover máquina ${n}">${ICO_LIXO}</button>` : "";
       return `<div class="stm-linha" data-busca="${esc((n + " " + nome + " " + (m.grupo || "") + " " + c.curto + " " + (c.etiqueta || "")).toLowerCase())}">` +
         `<span class="stm-num">${String(n).padStart(2, "0")}</span>${campoNome}${campoGrupo}${campoTaxa}` +
-        `<span class="stm-col ${c.estado}" title="${esc(c.texto)}"><i></i>${esc(c.curto)}</span><span class="stm-fim">${remover}</span></div>`;
+        `<span class="stm-col ${c.estado}" data-n="${n}" title="${esc(c.texto)}"><i></i>${esc(c.curto)}</span><span class="stm-fim">${remover}</span></div>`;
     }).join("");
     const vazio = nums.length ? "" : `<div class="stm-vazio">Nenhuma máquina cadastrada neste setor${s.tipoColeta === "unitario" ? " — ao adotar um Coletor Individual numa máquina, ela é cadastrada sozinha" : ""}.</div>`;
     const metaSalva = Number(configAberta && configAberta.metaPctDia);
@@ -508,8 +513,31 @@
   const seletor = $("sector-select");
   if (seletor) seletor.addEventListener("change", (ev) => { lembrar(ev.target.value); renderCartao(); });
 
+  // 2.0.0-alfa.23: a lista de coletores (cartao Coletores, a cada 10 s) chega aqui: a coluna
+  // "Coletor" da tabela acompanha na hora (antes so mudava ao reabrir o setor)
+  function atualizarColetores(lista) {
+    const antes = JSON.stringify(coletores.map((d) => [d.dispositivo, d.situacao, d.setor, d.maquina, d.apelido, d.semSinal]));
+    const depois = JSON.stringify((lista || []).map((d) => [d.dispositivo, d.situacao, d.setor, d.maquina, d.apelido, d.semSinal]));
+    coletores = lista || [];
+    if (antes === depois || !aberto || aberto === NOVO || !maquinasAbertas || !estado) return;
+    const s = estado.setores.find((x) => x.setor === aberto);
+    if (!s) return;
+    // maquina nova (coletor adotado numa maquina que nao estava na tabela): recarrega as maquinas
+    const faltando = coletores.some((d) => d.situacao === "ativo" && d.perfil === "unitario" && d.setor === aberto && d.maquina && !maquinasAbertas[d.maquina]);
+    if (faltando && !editorSujo) { carregarMaquinasAbertas(); return; }
+    if (!editorSujo) { renderCartao(); return; }
+    // algo digitado e nao salvo: troca so a coluna do coletor, sem redesenhar os campos
+    document.querySelectorAll("#cfg-setores-corpo .stm-col[data-n]").forEach((el) => {
+      const c = coletorDa(s, Number(el.dataset.n));
+      el.className = `stm-col ${c.estado}`;
+      el.title = c.texto;
+      el.innerHTML = `<i></i>${esc(c.curto)}`;
+    });
+  }
+
   window.PainelSetores = {
     renderCartao,
+    atualizarColetores,
     async recarregar() { const d = await buscarSetores(); if (d) aplicarEstado(d); else renderCartao(); },
   };
   iniciar();

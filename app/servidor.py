@@ -48,7 +48,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from caminhos import dir_backup, dir_base_bundle, dir_dados_usuario
 
-APP_VERSAO = "2.0.0-alfa.21"
+APP_VERSAO = "2.0.0-alfa.24"
 MODO_NUVEM = os.environ.get("PAINEL_MODO", "").strip().lower() == "nuvem"
 # porta padrao da web: http://painel.local (sem ":porta"); na VPS fica atras do Caddy
 PORTA_SERVIDOR = int(os.environ.get("PAINEL_PORTA") or (8080 if MODO_NUVEM else 80))
@@ -1335,7 +1335,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             dados, dispositivo = receptor_push.autenticar(self.headers, corpo, receptor_push.chave_mestra(),
                                                           chave_guardada=_chave_guardada)
-            status, resposta = receptor_push.processar(banco, dados, dispositivo, ip)
+            chave = receptor_push.chave_que_assinou(self.headers, corpo, receptor_push.chave_mestra(), dispositivo,
+                                                    chave_guardada=_chave_guardada)
+            status, resposta = receptor_push.processar(banco, dados, dispositivo, ip, chave=chave)
         except receptor_push.ErroColetor as erro:
             if erro.erro == "assinatura":
                 limite_coletor.falhou(ip)
@@ -1588,6 +1590,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         origem, autor = self._origem_autor()
         acao = str(corpo.get("acao", ""))
+        if acao == "rede" and not _eh_este_computador(self.client_address[0]):
+            # 2.0.0-alfa.24: a senha do Wi-Fi so e digitada no computador da fabrica
+            self._responder_json({"ok": False, "erro": "Trocar a rede só no computador da fábrica."}, status=403)
+            return
         if acao in ("atualizar", "atualizar_todos"):  # firmware pelo Wi-Fi
             meta = _firmware_coletor()
             if not meta:

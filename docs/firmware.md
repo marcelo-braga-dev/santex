@@ -275,13 +275,13 @@ Código: **`firmware/coletor_individual/coletor_individual.ino`**
 | Flash | 20 mil ciclos circulares (formato do 3.x); apaga só até o `ack_ate` |
 | Envio | tarefa própria no núcleo 0: batimento a cada `intervalo_s` (10 s) e na hora em que o estado muda (atraso aleatório até 2 s); falha → espera 2 s → 60 s |
 | Wi-Fi | entra no AP de **melhor sinal** da rede dedicada; troca com sinal < −75 dBm por 2 min ou 3 envios falhos |
-| Rede de socorro | `COLETOR-xxxxxx` em `192.168.4.1`: botão BOOT por 5 s, 10 min sem a rede ou sem configuração; desliga em 15 min sem ninguém. Página com a situação e, só por ela, a configuração da rede e do servidor |
+| Rede de socorro | `COLETOR-xxxxxx` em `192.168.4.1`: botão BOOT por 5 s, 3 min sem a rede (10 min até o 4.0.0-alfa.6) ou sem configuração; desliga em 15 min sem ninguém. Página com a situação e, só por ela, a configuração da rede e do servidor |
 | LED (GPIO 2) | aceso = máquina ligada; piscando rápido = comando "identificar" (30 s) |
 | Serial 115200 | `ID`, `STATUS`, `SSID`, `SENHA`, `SERVIDOR`, `CHAVE`, `APSENHA`, `HORA`, `REINICIAR`, `AP`, `SIM 1/0/-` (bancada) — usados pelo `ferramentas/provisionar_coletor.py` |
 
 Passo a passo de um coletor novo: gravar o firmware (USB, uma vez, pelo
 Arduino IDE) → com a placa ainda na USB do computador da fábrica, no painel:
-Configurações → Máquinas → Coletores → **"+ Novo coletor (USB)"** (rede,
+Configurações → Máquinas → Gravar e cadastrar coletores → **"+ Gravar coletor pela USB"** (rede,
 servidor e máquina; já sai adotado) → desconectar e instalar na máquina. O
 terminal (`python ferramentas/provisionar_coletor.py`) continua valendo.
 
