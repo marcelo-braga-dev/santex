@@ -1,5 +1,38 @@
 # Histórico de versões
 
+## 2.0.0 — vários setores e um coletor por máquina (11/12/2026 · app 2.0.0 · Coletor Individual 4.0.0 · Coletor Coletivo 3.3.0 · programa remoto 1.2.1)
+
+**Versão de produção.** Junta as pré-versões 2.0.0-alfa.1 a alfa.30
+(detalhadas abaixo) e substitui a 1.7.5. Notas de lançamento, roteiro de
+implantação (VPS → notebook → coletores em ondas, com canário) e limitações
+conhecidas: **`docs/lancamento-2.0.0.md`**. Regras de versão e tags:
+**`docs/versionamento.md`**.
+
+- **Vários setores**:
+  - cadastro pelo painel, seletor de setor e configuração, histórico,
+    relatórios e sincronização com a VPS por setor;
+  - Visão geral para muitas máquinas, visão Fábrica e modo TV.
+- **Coletor Individual (firmware 4.0.0)**, um ESP32 por máquina:
+  - push assinado com chave por aparelho e adoção pelo painel;
+  - gravação, preparo e cadastro pela USB no próprio painel;
+  - atualização pelo Wi-Fi em ondas, com volta automática;
+  - acha o painel sozinho se o IP mudar;
+  - troca de rede pelo painel e rede de socorro;
+  - **caminho duplo**: envia ao notebook e direto à VPS.
+- **Coletor Coletivo (firmware 3.3.0)**:
+  - volta sozinho quando o repetidor religa ou o IP muda;
+  - tem as mesmas informações e ações dos individuais, e o firmware vem
+    dentro do app.
+- **Página Coletores**: tudo dos coletores num lugar só, com alertas de
+  comunicação.
+- **Banco**: só tabelas, colunas e índices novos; a 1.7.5 abre o banco da
+  2.0.0.
+- **Mudanças desde a alfa.30**: só os números de versão (app `2.0.0`,
+  firmware `4.0.0`) e os documentos de lançamento. O código é o mesmo da
+  alfa.30.
+
+Testes: 242. Tags: `v2.0.0`, `fw-individual-v4.0.0`, `fw-coletivo-v3.3.0`.
+
 ## 2.0.0-alfa.30 — caminho duplo: os Coletores Individuais enviam ao notebook e direto à VPS (app 2.0.0-alfa.30 · firmware Individual 4.0.0-alfa.10)
 
 Antes, se o computador da fábrica desligasse, a VPS e quem acessa de fora

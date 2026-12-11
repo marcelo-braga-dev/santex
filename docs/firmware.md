@@ -261,6 +261,9 @@ Gravação: Arduino IDE, placa **ESP32 Dev Module**, esquema de partição padr�
 
 ## Firmware 4.0 — Coletor Individual (versão 2.0 do sistema — alfa)
 
+> **4.0.0 (produção, 11/12/2026, tag `fw-individual-v4.0.0`)** = o código
+> da 4.0.0-alfa.10, com o número final.
+>
 > **4.0.0-alfa.10 — caminho duplo** (`docs/plano-comunicacao-redundante.md`):
 > - o coletor envia o mesmo pedido assinado ao servidor local **e** direto à
 >   VPS (`<NUVEM_URL>/api/v2/coletor`). A VPS é conferida pelo certificado

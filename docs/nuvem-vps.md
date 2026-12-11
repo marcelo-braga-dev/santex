@@ -277,12 +277,13 @@ Ou peça ao Claude Code, na pasta do clone: *"faça o deploy"* — o `CLAUDE.md`
 da raiz manda seguir `vps/CLAUDE_VPS.md`, seção "Deploy de uma
 atualização (git pull)", que inclui as verificações.
 
-### 2.0 (em desenvolvimento)
+### 2.0.0 (produção desde 11/12/2026)
 
-A `main` tem a 2.0 (vários setores). Produção continua na tag `v1.7.5`:
-**não instale a `main`** até a 2.0 ser liberada. O primeiro deploy de teste
-será o de uma versão alfa (`2.0.0-alfa.N`, a da `main`), com o passo a passo em `vps/CLAUDE_VPS.md`. Em
-resumo:
+A VPS de produção roda a tag `v2.0.0`. O passo a passo está em
+`vps/CLAUDE_VPS.md` (bloco 2.0.0) e o roteiro completo em
+`docs/lancamento-2.0.0.md`. Desde a 2.0.0 a VPS também recebe os Coletores
+Individuais direto (`POST /api/v2/coletor`), só os que o notebook cadastrou
+(`POST /api/nuvem/coletores`). Em resumo:
 
 - **VPS primeiro**, depois o `.exe` do notebook. A VPS 2.0 aceita o notebook
   1.7.5 e o ESP32 3.2 como hoje; o notebook 2.0 com a VPS 1.7.5 também

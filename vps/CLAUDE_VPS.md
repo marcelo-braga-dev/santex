@@ -2,7 +2,7 @@
 
 Você está numa **VPS de produção** que pode hospedar outros sites. Sua tarefa
 é instalar e manter o servidor do **acesso remoto do Painel de Produção**
-(app 1.2.0) em **https://santex.rexar.com.br**. Responda sempre em
+(app **2.0.0** em produção) em **https://santex.rexar.com.br**. Responda sempre em
 **português do Brasil**, com comandos e resultados claros.
 
 O código chega à VPS de dois jeitos: **clone do repositório**
@@ -11,14 +11,16 @@ o caminho usado hoje; este arquivo é `vps/CLAUDE_VPS.md`, e o `CLAUDE.md`
 da raiz aponta para cá) ou o pacote `painel-nuvem-<versão>.tar.gz` (este
 arquivo vira o `CLAUDE.md` dele). Guia humano equivalente: `docs/nuvem-vps.md`.
 
-> **⚠ 2.0 em desenvolvimento na `main` (desde 26/11/2026).** Produção =
-> tag **`v1.7.5`**. **Não instale a `main`** (`vps/instalar.sh`) até a 2.0
-> ser liberada. Única exceção: o **deploy de teste da 2.0 alfa** (a versão
-> que estiver no `APP_VERSAO` da `main`)
-> (bloco abaixo), **só quando o usuário pedir com essas palavras**. Para um
-> deploy de correção da 1.7.x, use a tag dela (`git checkout v1.7.x` e
-> depois `sudo bash vps/instalar.sh`). Detalhes em `docs/progresso-2.0.md`.
-> Na dúvida, pergunte antes ao usuário.
+> **Produção = 2.0.0** (tag **`v2.0.0`**, 11/12/2026). A VPS instala
+> **só versões com tag** (`docs/versionamento.md`):
+> - se a `main` estiver na tag da versão pedida (`git describe --tags
+>   --exact-match` responde `v<versão>`), o deploy comum com `git pull` serve;
+> - se a `main` já tiver trabalho novo depois da tag, use
+>   `git fetch --tags && git checkout v<versão>`;
+> - para voltar a acompanhar a `main`: `git checkout main && git pull --ff-only`.
+>
+> Pré-versões (`-alfa.N`, `-rc.N`) só com o pedido explícito do usuário com
+> essas palavras. Na dúvida, pergunte antes ao usuário.
 
 **Pedido mais comum: "faça o deploy" depois de um `git pull`** → vá direto
 para a seção **"Deploy de uma atualização (git pull)"**, logo abaixo das regras.
@@ -27,6 +29,10 @@ para a seção **"Deploy de uma atualização (git pull)"**, logo abaixo das reg
 
 - Na fábrica, um **ESP32 (firmware 3.0)** lê 4 máquinas e **envia** ciclos e
   estado por HTTPS para `POST https://santex.rexar.com.br/api/nuvem/enviar`.
+  (Na 2.0.0: o **Coletor Coletivo 3.3.0** faz isso, e os **Coletores
+  Individuais 4.0.0**, um por máquina, enviam para `POST /api/v2/coletor`,
+  assinados com a chave de cada aparelho. A VPS só aceita os aparelhos que o
+  notebook cadastrou em `POST /api/nuvem/coletores`.)
 - O **notebook da fábrica** (app 1.2.0) é a fonte principal e o **mestre**:
   a cada 15 s troca a configuração com a VPS nas duas mãos
   (`POST /api/nuvem/config`, `"versao": 2` — manda o que mudou lá, recebe o
@@ -111,12 +117,14 @@ um arquivo em `/www/wwwroot/santex/painel/.well-known/acme-challenge/` precisa
 abrir por `http://` (200). Recarregar: `/usr/local/lsws/bin/lswsctrl restart`
 (suave, não derruba os outros sites).
 
-**2.0 alfa (`2.0.0-alfa.N`, o `APP_VERSAO` da `main`) — deploy de TESTE,
-só com o pedido explícito do usuário** (seguinte à 1.7.5; fase 1 da 2.0
-fechada e a fase 2 em andamento; hoje `2.0.0-alfa.30`):
-- **Ordem: VPS primeiro**, depois o `.exe` do notebook. A VPS 2.0 funciona
-  com o notebook 1.7.5 (testado: `TesteCompatibilidadeNotebook175`) e com o
-  ESP32 3.2 enviando direto, como hoje.
+**2.0.0** (produção, tag `v2.0.0` — seguinte à 1.7.5; a VPS já esteve na
+`2.0.0-alfa.9` em teste desde 03/12/2026). Roteiro completo:
+`docs/lancamento-2.0.0.md`.
+- **Ordem: VPS primeiro**, depois o `.exe` do notebook, depois os coletores
+  em ondas. A VPS 2.0.0 funciona com o notebook 1.7.5 ou alfa
+  (testado: `TesteCompatibilidadeNotebook175`).
+- Código: `git fetch --tags && git checkout v2.0.0` (ou `git pull --ff-only`
+  se a `main` estiver nessa tag), depois `sudo bash vps/instalar.sh`.
 - O banco ganha **sozinho, ao iniciar**, só coisas novas: tabelas
   `setores` (com "Enfestadeiras", dona de todo o histórico) e `resumo_dia`
   (calculado dos ciclos existentes na primeira partida — com ~10 mil ciclos,
@@ -125,16 +133,19 @@ fechada e a fase 2 em andamento; hoje `2.0.0-alfa.30`):
   `idx_ciclos_setor_gravado` e `idx_atribuicoes_disp`, e (alfa.3) a coluna
   `maquinas.ativa` (máquina removida do setor fica com 0). Nada é apagado nem
   reescrito. **Antes do deploy, faça uma cópia do banco** (o backup diário
-  já existe, mas esta é a primeira subida de versão grande):
+  já existe, mas esta é a subida de versão grande):
   `sudo -u painel sqlite3 /var/lib/painel-nuvem/painel.db ".backup /var/lib/painel-nuvem/backup-antes-2.0.db"`
   (sem o `sqlite3`: `sudo -u painel python3 -c "import sqlite3; s=sqlite3.connect('/var/lib/painel-nuvem/painel.db'); d=sqlite3.connect('/var/lib/painel-nuvem/backup-antes-2.0.db'); s.backup(d)"`).
-- Arquivos novos: `ferramentas/setores.py`, `ferramentas/dispositivos.py`,
-  `ferramentas/receptor_push.py` (a rota `/api/v2/coletor` responde 404 na
-  VPS: os coletores só falam com o servidor local) e `painel/js/setores.js` (o
-  `vps/instalar.sh` copia as pastas inteiras).
+- Arquivos novos desde a 1.7.5: `ferramentas/setores.py`,
+  `ferramentas/dispositivos.py`, `ferramentas/receptor_push.py`,
+  `ferramentas/coletores_nuvem.py` e `painel/js/` (o `vps/instalar.sh` copia
+  as pastas inteiras).
+- **Novo na 2.0.0: a VPS recebe os Coletores Individuais** em
+  `POST /api/v2/coletor` (caminho duplo). Ela só aceita os aparelhos do
+  cadastro que o notebook manda; o resto recebe `"desconhecido"` e nada é
+  gravado. Não dá comandos, não adota, não atualiza firmware.
 - No passo 3, o `ping` responde
-  `{"ok": true, "versao": "2.0.0", "versaoCompleta": "2.0.0-alfa.30"}` (o
-  "versao" só com números, porque o notebook 1.7.x lê assim). Conferir também:
+  `{"ok": true, "versao": "2.0.0", "versaoCompleta": "2.0.0"}`. Conferir também:
   ```bash
   sudo python3 -c "import sqlite3; c=sqlite3.connect('file:/var/lib/painel-nuvem/painel.db?mode=ro', uri=True); print('setores:', c.execute('select setor, nome, ativo from setores').fetchall()); print('resumo_dia:', c.execute('select count(*), coalesce(sum(ciclos),0) from resumo_dia').fetchone(), 'ciclos:', c.execute('select count(*) from ciclos').fetchone()[0])"
   curl -s -o /dev/null -w '%{http_code}\n' https://santex.rexar.com.br/setores        # 401 (atrás do login)
@@ -142,6 +153,12 @@ fechada e a fase 2 em andamento; hoje `2.0.0-alfa.30`):
   ```
   A soma de `ciclos` do `resumo_dia` fica um pouco abaixo do total de
   ciclos: ficam fora os simulados e os que o ESP32 mandou sem hora.
+  Depois que o notebook estiver no 2.0.0 (em até 1 min), o cadastro dos
+  coletores chega:
+  ```bash
+  sudo python3 -c "import sqlite3; c=sqlite3.connect('file:/var/lib/painel-nuvem/painel.db?mode=ro', uri=True); print('coletores:', c.execute('select perfil, situacao, count(*) from dispositivos group by 1,2').fetchall())"
+  curl -s -o /dev/null -w '%{http_code}\n' -X POST https://santex.rexar.com.br/api/v2/coletor -d '{}'   # 400 (rota existe; 404 = versão antiga)
+  ```
 - **Voltar para a 1.7.5** (se algo der errado): `git checkout v1.7.5` e
   `sudo bash vps/instalar.sh`. A 1.7.5 abre o banco com as tabelas novas sem
   problema (ela só as ignora); setores criados na 2.0 ficam guardados.

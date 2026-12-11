@@ -1,5 +1,5 @@
 // =====================================================================
-// COLETOR INDIVIDUAL - firmware 4.0 (sistema 2.0)
+// COLETOR INDIVIDUAL - firmware 4.0.0 (sistema 2.0.0) - versao de producao desde 11/12/2026
 // Um ESP32 por maquina: le 1 contato de rele, guarda cada ciclo na flash
 // (com data/hora do RTC) e ENVIA ao servidor local (mini-PC) pela rede
 // Wi-Fi dedicada - POST /api/v2/coletor, assinado com a chave propria do
@@ -7,7 +7,7 @@
 // aparelho e "adotado" pelo painel); o firmware e o mesmo para todos.
 //
 // O "Coletor Coletivo" (4 maquinas num ESP32, Enfestadeiras) continua com o
-// firmware 3.2 em firmware/coletor_coletivo/ - nada muda nele.
+// firmware 3.3.0 em firmware/coletor_coletivo/ (sketch separado).
 //
 // Contrato com o servidor: docs/firmware.md, secao "Firmware 4.0", e
 // docs/plano-2.0.md secoes 7 e 8. Resumo:
@@ -121,7 +121,7 @@
 #include "esp_ota_ops.h"
 #include <NetworkClientSecure.h>  // 4.0.0-alfa.10: envio direto a VPS
 
-const char *FIRMWARE_VERSAO = "4.0.0-alfa.10";
+const char *FIRMWARE_VERSAO = "4.0.0";
 
 // ---- pinos ----
 const uint8_t PINO_ENTRADA = 4;  // GPIO 4 (D4) - 01/12/2026: era 16 (ver o cabecalho)

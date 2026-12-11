@@ -2,12 +2,13 @@
 
 > Diário de execução do [plano da 2.0](plano-2.0.md). Atualize ao fim de
 > cada sessão: o que ficou pronto, o que falta e onde parou.
-> Última atualização: **10/12/2026** (alfa.10 a alfa.13 no commit
-> `cc080b7`; alfa.14 a alfa.21 sem commit: cartão Firmware, lista de
-> coletores agrupada, formulários compactos, avisos que se atualizam; versão na `main` = `2.0.0-alfa.30`, firmware do Coletor
-> Individual `4.0.0-alfa.9`, do Coletor Coletivo `3.3.0` — ver "Registro das
-> sessões" no fim). **"Coletor Central" agora se chama "Coletor Coletivo"**
-> (pasta `firmware/coletor_coletivo/`).
+> **A 2.0 foi lançada: versão de produção 2.0.0 em 11/12/2026** (tags
+> `v2.0.0`, `fw-individual-v4.0.0`, `fw-coletivo-v3.3.0`). Este diário fica
+> como histórico da construção. O que mudou e o roteiro de implantação estão
+> em `docs/lancamento-2.0.0.md` (§5 = o que ficou para acompanhar em
+> produção e para a 2.1); as regras de versão, em `docs/versionamento.md`.
+> As seções abaixo descrevem a época do desenvolvimento: avisos como "não
+> instale a `main`" ou "produção = 1.7.5" não valem mais.
 
 ## Deploy de teste da `2.0.0-alfa.2` (pedido pelo usuário em 30/11/2026)
 
@@ -599,3 +600,4 @@ Ficou anotado para depois (não feito nesta sessão):
 | 11/12/2026 | **alfa.28 (sem commit)**: no 1º uso da alfa.27 só COLETOR 4 e 5 foram reapontados (varredura com 0,8 s; os outros 6 tinham IP novo `.9`–`.18` e respondem em mais tempo) — agora 2,5 s, sem bloqueio de 10 min para quem não foi achado, varredura a cada 3 min. Pedidos do usuário: Coletor Coletivo com as mesmas informações e ações dos individuais (versão real, selo, rede, IP, memória, tempo ligado, reinício, autocorreções; Atualizar com um clique com o firmware 3.3.0 embutido no `.exe`; Reconectar Wi-Fi, Reiniciar, Abrir a página, Diagnóstico) e coluna Sinal · contato só com o ícone. Conferido no Chrome headless com banco temporário (sem erros de JS). 221 testes. `.exe` alfa.28 gerado (36,6 MB; leva os firmwares 4.0.0-alfa.9 e Coletivo 3.3.0). **Falta**: abrir no notebook, conferir os 8 coletores e atualizar o Coletivo pelo botão |
 | 11/12/2026 | **alfa.29 (sem commit)**: pedido do usuário — o painel estava montado em volta do Coletor Coletivo; plano em `docs/plano-painel-coletores.md` (etapas 1 e 2 feitas). Página **Coletores** (`view-coletores`, menu ⚙ → Coletores): resumo da fábrica que filtra a lista, saúde por setor, abas Coletores / Coletor Coletivo (a antiga `view-esp`, mapeada) / Gravar / Firmware / Redes Wi-Fi (`renderAbasCol`, `abrirColetores` no `PainelNucleo`). Saíram os 4 cartões de Máquinas, o cartão Coletores do Sistema e a leitura do Coletivo da Sincronização (virou "Envio para a VPS"). Rodapé: classe `body.setor-individual` (`marcarTipoSetor`), chip `#coleta-setor` e destaque "N coletores sem sinal" (`PainelDispositivos.semSinalNoSetor/verSetor/renderRodape`); `dispositivos.js` consulta a cada 60 s fora da página. Conferido no Chrome headless (claro, escuro, 420 px; sem erros de JS). 227 testes. **Próximo**: etapa 3 (Notificações com eventos de todos os coletores) e etapa 4 (polimento: modo TV, VPS, textos "controlador" restantes) |
 | 11/12/2026 | **alfa.30 (sem commit)**: pedido do usuário — comunicação redundante ("nunca os painéis e a VPS sem dados dos coletores"). Análise: o Coletor Coletivo já tinha caminho duplo; os Coletores Individuais dependiam só do notebook. Feito: `coletores_nuvem.py` (cadastro notebook→VPS com chaves por aparelho, nunca a mestra), VPS aceita `/api/v2/coletor` (`receptor_push.processar(nuvem=True)`, limite por aparelho, "desconhecido"), `banco.substituir_atribuicoes`, enviador no `EnviadorConfig`; firmware **4.0.0-alfa.10** (tarefa `tarefaNuvem`, cursor NVS `nuvem`, HTTPS com `certificados.h`, 92%). 239 testes. **Falta**: deploy da 2.0 na VPS (regra), campanha OTA para alfa.10, avisos de "caminho único" (alfa.32 do plano) |
+| 11/12/2026 | **Lançamento 2.0.0** (pedido do usuário: "crie os versionamentos de produção completo e profissional"). App `2.0.0`, Coletor Individual `4.0.0` (= alfa.10), Coletor Coletivo `3.3.0`. Novos `docs/versionamento.md` (SemVer, tags anotadas, lista de conferência, correção urgente por ramo a partir da tag, volta) e `docs/lancamento-2.0.0.md` (notas, roteiro VPS → notebook → canário 24 h → ondas, limitações). `CLAUDE.md`, `vps/CLAUDE_VPS.md` (bloco 2.0.0; VPS instala só versões com tag), README e docs sem os avisos de "em desenvolvimento". Testes de coerência das versões. **Pendente com o usuário**: push das tags, deploy na VPS, `.exe` no notebook e canário do 4.0.0 |

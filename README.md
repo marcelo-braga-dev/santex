@@ -7,17 +7,17 @@ data/hora do RTC) e o **aplicativo desktop** busca tudo pelo Wi-Fi, grava
 num banco SQLite e mostra o **painel de produção** — no próprio notebook e
 em qualquer computador/celular da rede (`http://painel.local`).
 
-**Em produção: versão 1.7.5** (tag `v1.7.5`) — um setor, **Enfestadeiras**,
-com um ESP32 lendo 4 máquinas (firmware 3.2).
+**Em produção: versão 2.0.0** (tag `v2.0.0`, 11/12/2026):
+- **vários setores**, cadastrados pelo painel;
+- **Coletor Coletivo** (firmware 3.3.0): um ESP32 lendo as 4 Enfestadeiras;
+- **Coletores Individuais** (firmware 4.0.0): um ESP32 por máquina, que
+  envia ao servidor local e direto à VPS.
 
-**Em desenvolvimento na `main`: versão 2.0** (hoje `2.0.0-alfa.30`, ainda
-não instalada) — **vários setores**, cadastrados pelo painel, e um setor
-novo com **~50 coletores ESP32, um por máquina**, que enviam os dados ao
-servidor local por uma rede Wi-Fi dedicada. Plano em
-[`docs/plano-2.0.md`](docs/plano-2.0.md), andamento (onde parou, próximos
-passos, cuidados) em [`docs/progresso-2.0.md`](docs/progresso-2.0.md).
-**Não instale a `main` na VPS nem gere o `.exe` da fábrica a partir dela**
-até a 2.0 ser liberada.
+O que mudou e o roteiro de implantação estão em
+[`docs/lancamento-2.0.0.md`](docs/lancamento-2.0.0.md); a numeração, as tags
+e a lista de conferência de cada lançamento, em
+[`docs/versionamento.md`](docs/versionamento.md). Versão anterior: 1.7.5
+(tag `v1.7.5`).
 
 ## Estrutura do projeto
 
@@ -27,7 +27,7 @@ controle_producao_horimetro/
 ├── .env.exemplo                     # Modelo das senhas/chave (copiar para .env - fora do git)
 │
 ├── firmware/                        # ESP32 (Arduino IDE)
-│   ├── coletor_coletivo/            #   Coletor Coletivo (3.2): .ino + certificados.h (raiz da VPS, público)
+│   ├── coletor_coletivo/            #   Coletor Coletivo (3.3.0): .ino + certificados.h (raiz da VPS, público)
 │   └── coletor_individual/          #   Coletor Individual (4.0): um ESP32 por máquina
 ├── app/                             # Aplicativo da FÁBRICA (código): janela, servidor embutido
 ├── ferramentas/                     # Banco, sincronização com a VPS, leitura Wi-Fi/USB, setores,

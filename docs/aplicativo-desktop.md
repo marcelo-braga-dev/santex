@@ -336,13 +336,13 @@ conferindo de hora em hora (`ferramentas/backup_banco.py`):
 
 O `.exe` carrega uma cópia própria do painel: mudar `painel/` não altera o
 app instalado até gerar o `.exe` de novo. A versão em uso aparece no rodapé
-do painel ("· v1.7.5" — `APP_VERSAO` em `app/servidor.py`) e no nome do
+do painel ("· v2.0.0" — `APP_VERSAO` em `app/servidor.py`) e no nome do
 arquivo (`PainelProducaoSantex-<versão>.exe`, aceita sufixo como
 `2.0.0-alfa.2`).
 
-> **2.0 em desenvolvimento**: a `main` tem a 2.0. O `.exe` da fábrica em
-> produção continua sendo gerado da tag `v1.7.5` (ou de uma correção dela)
-> até a 2.0 ser liberada — ver `docs/progresso-2.0.md`.
+> **Produção = 2.0.0**: o `.exe` da fábrica sai do commit da tag da versão
+> (`git checkout v2.0.0`, repositório sem mudanças). A lista completa de um
+> lançamento está em `docs/versionamento.md`.
 
 1. Suba o número em `APP_VERSAO` (`app/servidor.py`).
 2. Rode os testes: `python -m unittest discover -s testes -v`.
