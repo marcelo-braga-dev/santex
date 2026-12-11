@@ -163,7 +163,8 @@ def _aplicar_campos(banco, corpo, setor):
         except (TypeError, ValueError):
             taxa = 0
         grupo = normalizar_grupo(item["grupo"]) if "grupo" in item else None  # painel antigo: mantem
-        banco.salvar_maquina(setor, numero, nome, max(0.0, min(taxa, 100000.0)), grupo=grupo)
+        rotulo = normalizar_numero(item["numero"]) if "numero" in item else None  # 2.2.1
+        banco.salvar_maquina(setor, numero, nome, max(0.0, min(taxa, 100000.0)), grupo=grupo, numero=rotulo)
     # 2.0.0-alfa.3: maquinas removidas do setor (validadas antes, em
     # setores.validar_remocao_maquinas)
     for n in corpo.get("removerMaquinas") or []:
@@ -295,6 +296,8 @@ def itens_atuais(banco, setor=None):
             valor = {"nome": m["nome"], "metrosPorMin": m["metrosPorMin"]}
             if m.get("grupo"):
                 valor["grupo"] = m["grupo"]  # 2.0.0-alfa.11
+            if m.get("numero"):
+                valor["numero"] = m["numero"]  # 2.2.1
             if m.get("ativa") is False:
                 valor["ativa"] = False  # 2.0.0-alfa.3: a remocao tambem sincroniza
             itens[chave_do_setor(slug, f"maquina:{n}")] = valor
@@ -327,6 +330,12 @@ def ler_item(banco, setor, chave):
     return itens_atuais(banco, setor).get(chave)
 
 
+def normalizar_numero(valor):
+    """2.2.1: numero da maquina na linha de producao - texto curto, so visual
+    ("38", "38A"; "" = nenhum: o painel mostra o id)."""
+    return " ".join(str(valor or "").split())[:8]
+
+
 def normalizar_grupo(valor):
     """2.0.0-alfa.11: linha / celula da maquina - texto curto ("" = nenhuma)."""
     return " ".join(str(valor or "").split())[:30]
@@ -347,7 +356,8 @@ def gravar_item(banco, setor, chave, valor):
             taxa = 0.0
         banco.salvar_maquina(setor, n, str(valor.get("nome", "")).strip()[:40] or f"Máquina {n}", taxa,
                              ativa=valor.get("ativa", True) is not False,
-                             grupo=normalizar_grupo(valor.get("grupo", "")))  # o item e a maquina inteira
+                             grupo=normalizar_grupo(valor.get("grupo", "")),  # o item e a maquina inteira
+                             numero=normalizar_numero(valor.get("numero", "")))
     elif chave == "meta_pct":
         meta = float(valor)
         if 0 < meta <= 100:
@@ -380,7 +390,7 @@ def resumo_item(chave, valor):
             if valor.get("ativa") is False:
                 return f"{valor['nome']} · removida do setor"
             return f"{valor['nome']} · {round(float(valor['metrosPorMin']) * 60, 1):g} m/h" + (
-                f" · {valor['grupo']}" if valor.get("grupo") else "")
+                f" · {valor['grupo']}" if valor.get("grupo") else "") + (f" · nº {valor['numero']}" if valor.get("numero") else "")
         if chave == "meta_pct":
             return f"{float(valor):g}%"
         if chave == "turnos":

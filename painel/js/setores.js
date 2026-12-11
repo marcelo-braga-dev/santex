@@ -162,8 +162,13 @@
         : `<span class="stm-txt mono">${mh ? `${mh} m/h` : "—"}</span>`;
       const remover = pode && s.tipoColeta !== "multi"
         ? `<button class="stm-remover" type="button" data-st="remover-maquina" data-slug="${esc(s.setor)}" data-numero="${n}" title="Tirar a máquina ${n} do setor (o histórico fica guardado)" aria-label="Remover máquina ${n}">${ICO_LIXO}</button>` : "";
-      return `<div class="stm-linha" data-busca="${esc((n + " " + nome + " " + (m.grupo || "") + " " + c.curto + " " + (c.etiqueta || "")).toLowerCase())}">` +
-        `<span class="stm-num">${String(n).padStart(2, "0")}</span>${campoNome}${campoGrupo}${campoTaxa}` +
+      // 2.2.1: numero da maquina na linha de producao - so visual (o id n nunca muda)
+      const idTxt = String(n).padStart(2, "0");
+      const campoNumero = pode
+        ? `<input class="input stm-num-in" id="stm-numero-${n}" maxlength="8" value="${esc(m.numero || "")}" placeholder="${idTxt}" title="Número da máquina na linha de produção (só para mostrar e organizar). Vazio = ${idTxt}. O cadastro interno continua sendo a máquina ${n}." aria-label="Número na linha da máquina ${n}" />`
+        : `<span class="stm-num" title="Cadastro interno: máquina ${n}">${esc(m.numero || idTxt)}</span>`;
+      return `<div class="stm-linha" data-busca="${esc((n + " " + (m.numero || "") + " " + nome + " " + (m.grupo || "") + " " + c.curto + " " + (c.etiqueta || "")).toLowerCase())}">` +
+        `${campoNumero}${campoNome}${campoGrupo}${campoTaxa}` +
         `<span class="stm-col ${c.estado}" data-n="${n}" title="${esc(c.texto)}"><i></i>${esc(c.curto)}</span><span class="stm-fim">${remover}</span></div>`;
     }).join("");
     const vazio = nums.length ? "" : `<div class="stm-vazio">Nenhuma máquina cadastrada neste setor${s.tipoColeta === "unitario" ? " — ao adotar um Coletor Individual numa máquina, ela é cadastrada sozinha" : ""}.</div>`;
@@ -185,7 +190,7 @@
     const mais = pode && s.setor !== N.SETOR_LEGADO ? botao("maquina-ed", s.setor, "+ Máquina") : "";
     const ferramentas = nums.length > 6 || mais ? `<div class="stm-ferr">${busca}${mais}</div>` : "";
     const tabela = nums.length
-      ? `<div class="stm-tabela" role="table"><div class="stm-linha stm-cab"><span>Nº</span><span>Nome</span><span title="Agrupa os cartões na Visão geral (ex.: Linha 1, Célula A)">Linha / célula</span><span>Produção</span><span>Coletor</span><span></span></div>${linhas}` +
+      ? `<div class="stm-tabela" role="table"><div class="stm-linha stm-cab"><span title="Número da máquina na linha de produção (só visual; editável)">Nº na linha</span><span>Nome</span><span title="Agrupa os cartões na Visão geral (ex.: Linha 1, Célula A)">Linha / célula</span><span>Produção</span><span>Coletor</span><span></span></div>${linhas}` +
         `<datalist id="stm-grupos">${[...new Set(Object.values(maquinasAbertas).map((m) => m && m.grupo).filter(Boolean))].sort().map((g) => `<option value="${esc(g)}"></option>`).join("")}</datalist>` +
         `<div class="stm-nada" hidden>Nenhuma máquina encontrada.</div></div>` : "";
     const salvar = pode
@@ -217,10 +222,11 @@
   async function salvarMaquinas(s) {
     const mudadas = {};
     for (const n of numerosDasMaquinas(s)) {
-      const campoNome = $(`stm-nome-${n}`), campoTaxa = $(`stm-taxa-${n}`), campoGrupo = $(`stm-grupo-${n}`);
+      const campoNome = $(`stm-nome-${n}`), campoTaxa = $(`stm-taxa-${n}`), campoGrupo = $(`stm-grupo-${n}`), campoNumero = $(`stm-numero-${n}`);
       if (!campoNome || !campoTaxa) continue;
       const nome = campoNome.value.trim();
       const grupo = campoGrupo ? campoGrupo.value.replace(/\s+/g, " ").trim().slice(0, 30) : undefined;
+      const numero = campoNumero ? campoNumero.value.replace(/\s+/g, " ").trim().slice(0, 8) : undefined;
       const textoTaxa = String(campoTaxa.value).replace(",", ".").trim();
       const mh = textoTaxa === "" ? 0 : Number(textoTaxa);
       if (!nome) { erro(`Informe o nome da máquina ${n}.`); campoNome.focus(); return; }
@@ -228,8 +234,9 @@
       const antes = maquinasAbertas[n] || {};
       const mpm = Math.round((mh / 60) * 10000) / 10000;
       const grupoMudou = grupo !== undefined && grupo !== (antes.grupo || "");
-      if (nome !== (antes.nome || `Máquina ${n}`) || Math.abs(mpm - (Number(antes.metrosPorMin) || 0)) > 1e-6 || !maquinasAbertas[n] || grupoMudou) {
-        mudadas[n] = { nome, metrosPorMin: mpm, ...(grupo !== undefined ? { grupo } : {}) };
+      const numeroMudou = numero !== undefined && numero !== (antes.numero || "");
+      if (nome !== (antes.nome || `Máquina ${n}`) || Math.abs(mpm - (Number(antes.metrosPorMin) || 0)) > 1e-6 || !maquinasAbertas[n] || grupoMudou || numeroMudou) {
+        mudadas[n] = { nome, metrosPorMin: mpm, ...(grupo !== undefined ? { grupo } : {}), ...(numero !== undefined ? { numero } : {}) };
       }
     }
     const corpo = { setor: s.setor, maquinas: mudadas };
@@ -503,7 +510,7 @@
   document.addEventListener("keydown", (ev) => {
     if (ev.key !== "Enter") return;
     if (ev.target.id === "st-renomear") document.querySelector('#cfg-setores-corpo [data-st="salvar-nome"]')?.click();
-    else if (/^stm-(nome|taxa|grupo)-\d+$/.test(ev.target.id) || ev.target.id === "stm-meta") document.querySelector('#cfg-setores-corpo [data-st="salvar-maquinas"]')?.click();
+    else if (/^stm-(nome|taxa|grupo|numero)-\d+$/.test(ev.target.id) || ev.target.id === "stm-meta") document.querySelector('#cfg-setores-corpo [data-st="salvar-maquinas"]')?.click();
     else if (ev.target.id === "st-nome") document.querySelector('#cfg-setores-corpo [data-st="criar"]')?.click();
   });
   document.addEventListener("input", (ev) => {

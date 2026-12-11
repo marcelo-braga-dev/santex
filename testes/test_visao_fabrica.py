@@ -89,6 +89,10 @@ class TesteResumoFabrica(unittest.TestCase):
         self.assertLessEqual(costura["usoTurnosPct"], 100)
         legado = next(s for s in r["setores"] if s["setor"] == servidor.SETOR_PADRAO)
         self.assertFalse(legado["aoVivo"])  # leitura do Coletor Central parada: nada de "sem sinal" falso
+        # 2.2.1: a situacao de cada maquina (quadradinhos dos cartoes de setor)
+        self.assertEqual(len(costura["estados"]), 3)
+        self.assertEqual(sorted(m["e"] for m in costura["estados"]).count("parada"), 1)
+        self.assertTrue(all(m["e"] is None for m in legado["estados"]))
 
 
 if __name__ == "__main__":

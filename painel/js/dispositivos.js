@@ -222,6 +222,31 @@
       `<div class="dv-form-rodape"><span class="dv-form-dica">O coletor testa a rede nova por até 3 min e só fica nela se conseguir falar com este computador por ela. Senão, volta sozinho para a rede de hoje. Nenhum ciclo se perde.</span>` +
       `<span class="dv-form-acoes">${botao("cancelar", d.dispositivo, "Cancelar")}${botao("confirmar-rede", d.dispositivo, "Enviar a rede nova", { primario: true })}</span></div></div>`;
   }
+  // 2.2.1: so a rede reserva - a principal fica como esta (o firmware 4.1.0 recebe a
+  // mesma principal e grava so a reserva, sem testar nem trocar nada)
+  const principalDe = (d) => { const s = d.saude || {}; return s.rede_principal || s.rede || ""; };
+  function aptoReserva(d, reserva) {
+    // motivo para NAO por a reserva (ou "" se pode)
+    if (d.perfil !== "unitario" || d.situacao === "bloqueado" || d.situacao === "arquivado") return "tipo";
+    if (compararVersao(d.firmware, FIRMWARE_RESERVA) < 0) return "firmware";
+    if (d.semSinal) return "sinal";
+    const p = principalDe(d);
+    if (!p) return "sinal";
+    if (p === reserva) return "principal";
+    if (!redePorSsid(p)) return "cadastro";
+    if ((d.saude || {}).rede_reserva === reserva) return "ja";
+    return "";
+  }
+  function formReserva(d) {
+    const s = d.saude || {}, p = principalDe(d);
+    const semCadastro = p && !redePorSsid(p);
+    return `<div class="dv-form"><div class="dv-form-titulo">Rede reserva de ${esc(nomeColetor(d))} <small>(principal: ${esc(p || "?")}, não muda)</small></div>` +
+      `<div class="dv-campos">${seletorReserva("dv-res-sel", s.rede_reserva || "", semCadastro ? " disabled" : "", p) || `<div class="cfg-nota">Cadastre as redes em Redes Wi-Fi para escolher aqui.</div>`}</div>` +
+      (semCadastro ? `<div class="dv-form-dica st-erro">Cadastre antes a rede principal “${esc(p)}” (com a senha) em Redes Wi-Fi: o painel precisa dela para mudar só a reserva.</div>` : "") +
+      `<div class="dv-form-rodape"><span class="dv-form-dica">A principal continua a mesma. A reserva só é usada se a principal cair, e o coletor volta sozinho quando ela voltar.</span>` +
+      `<span class="dv-form-acoes">${botao("cancelar", d.dispositivo, "Cancelar")}${botao("confirmar-reserva", d.dispositivo, "Gravar a reserva", { primario: true, desabilitado: !!semCadastro })}</span></div></div>`;
+  }
+
   // 2.0.0-alfa.25: escolhe no cadastro de redes (ou digita outra)
   let trocaOutra = false;
   function camposTrocaRede(atual) {
@@ -434,6 +459,10 @@
         mais += botao("rede", d.dispositivo, "Trocar a rede Wi-Fi", podeRede
           ? { titulo: "Manda outra rede e senha: o coletor testa por até 3 min e volta para a antiga se não funcionar" }
           : { titulo: `Precisa do firmware ${FIRMWARE_TROCA_REDE} ou mais nova (atualize o coletor antes)`, desabilitado: true });
+        const podeRes = compararVersao(d.firmware, FIRMWARE_RESERVA) >= 0;
+        mais += botao("reserva", d.dispositivo, "Rede reserva", podeRes
+          ? { titulo: "Escolhe a rede reserva sem mudar a principal (usada só se a principal cair)" }
+          : { titulo: `Precisa do firmware ${FIRMWARE_RESERVA} ou mais nova (atualize o coletor antes)`, desabilitado: true });
       }
       if (individual && d.situacao !== "bloqueado" && d.ip && !d.semSinal) {
         // a pagina interna pelo IP na rede da fabrica (sem precisar da rede propria)
@@ -470,7 +499,7 @@
     const aberta = expandidos.has(d.dispositivo);
     const seta = `<button class="dv-expandir${aberta ? " aberto" : ""}" type="button" data-dv="detalhes" data-id="${esc(d.dispositivo)}" title="${aberta ? "Esconder" : "Ver"} detalhes (IP, rede, memória, última atualização)" aria-expanded="${aberta}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 6l6 6-6 6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
     const form = aberto && aberto.id === d.dispositivo
-      ? (aberto.tipo === "adotar" ? formAdotar(d) : aberto.tipo === "trocar" ? formTrocar(d) : aberto.tipo === "rede" ? formRede(d) : formRenomear(d)) : "";
+      ? (aberto.tipo === "adotar" ? formAdotar(d) : aberto.tipo === "trocar" ? formTrocar(d) : aberto.tipo === "rede" ? formRede(d) : aberto.tipo === "reserva" ? formReserva(d) : formRenomear(d)) : "";
     const st = d.situacao === "bloqueado" ? "bloqueado" : d.semSinal ? "semsinal" : d.situacao === "ativo" ? "ok" : "espera";
     return `<div class="dv-linha dv-st-${st}${d.semSinal && d.situacao === "ativo" ? " dv-alerta" : ""}${aberta ? " dv-aberta" : ""}">` +
       `<div class="dv-topo">${seta}` +
@@ -665,7 +694,8 @@
         `<div class="rw-linha"><span class="rw-nome">${esc(r.ssid)}</span>` +
         `<span class="rw-senha">${r.temSenha ? "•••••••• guardada" : "rede aberta (sem senha)"}</span>` +
         `<span class="rw-uso">${r.emUso ? `<strong>${r.emUso}</strong> coletor${r.emUso === 1 ? "" : "es"} usando` : "nenhum coletor usando"}</span>` +
-        `<span class="rw-acoes">${botao("rw-editar", r.id, "Editar")}${botao("rw-remover", r.id, "Remover")}</span></div>`).join("");
+        `<span class="rw-acoes">${botao("rw-reserva-todos", r.id, "Usar como reserva", { titulo: "Põe esta rede como reserva em todos os Coletores Individuais (firmware 4.1.0), sem mudar a rede principal deles" })}` +
+        `${botao("rw-editar", r.id, "Editar")}${botao("rw-remover", r.id, "Remover")}</span></div>`).join("");
       const vazio = redesWifi.length ? "" : `<div class="cfg-nota">Nenhuma rede cadastrada. Cadastre a rede do repetidor (a mesma do Coletor Coletivo) para escolhê-la ao gravar ou trocar a rede de um coletor.</div>`;
       const msg = msgRedes ? `<div class="dv-msg ${msgRedes.ok ? "dv-usb-ok" : "st-erro"}"><span>${esc(msgRedes.texto)}</span><button class="dv-msg-x" type="button" data-dv="rw-limpar" title="Fechar">×</button></div>` : "";
       html = `<div class="dv-barra dv-barra-novo"><div class="dv-barra-acoes">${redeEditando === "nova" ? "" : botao("rw-nova", "", "+ Cadastrar rede", { primario: true })}</div>` +
@@ -689,6 +719,33 @@
     if (tipo === "rw-editar") { redeEditando = id; msgRedes = null; ultimoHtmlRedes = ""; renderRedes(); return; }
     if (tipo === "rw-cancelar") { redeEditando = null; ultimoHtmlRedes = ""; document.activeElement && document.activeElement.blur(); renderRedes(); return; }
     if (tipo === "rw-limpar") { msgRedes = null; ultimoHtmlRedes = ""; renderRedes(); return; }
+    if (tipo === "rw-reserva-todos") {  // 2.2.1: a mesma reserva em todos, sem mudar a principal
+      const r = (redesWifi || []).find((x) => x.id === id);
+      if (!r) return;
+      const todos = (estado.dispositivos || []).filter((d) => d.perfil === "unitario" && !["bloqueado", "arquivado"].includes(d.situacao));
+      const motivos = {};
+      todos.forEach((d) => { const m = aptoReserva(d, r.ssid); motivos[m] = (motivos[m] || []).concat(d); });
+      const aptos = motivos[""] || [];
+      const fora = [["firmware", "com firmware anterior ao 4.1.0 (atualize antes)"], ["sinal", "sem sinal agora"],
+        ["principal", `que já têm ${r.ssid} como principal`], ["cadastro", "com a rede principal fora do cadastro de redes"],
+        ["ja", "que já têm esta reserva"]].filter(([k]) => motivos[k]).map(([k, t]) => `${motivos[k].length} ${t}: ${motivos[k].map(nomeColetor).join(", ")}`);
+      if (!aptos.length) { await Dialogo.aviso(`Nenhum coletor para receber a reserva ${r.ssid}.\n\n${fora.join("\n")}`, { titulo: "Rede reserva" }); return; }
+      if (!await Dialogo.confirmar(`Usar ${r.ssid} como rede reserva em ${aptos.length} coletor(es)?\n\n${aptos.map(nomeColetor).join(", ")}\n\n` +
+        `A rede principal de cada um continua a mesma. ${r.ssid} só é usada se a principal cair, e o coletor volta sozinho quando ela voltar.` +
+        (fora.length ? `\n\nFicam de fora:\n${fora.join("\n")}` : ""), { ok: "Usar como reserva", titulo: "Rede reserva" })) return;
+      let ok = 0;
+      const falhas = [];
+      for (const d of aptos) {
+        try {
+          const res = await N.postControle("/dispositivos", { acao: "rede", dispositivo: d.dispositivo, ssid: principalDe(d), senha: "", reserva: r.ssid });
+          const dados = await res.json().catch(() => ({}));
+          if (res.ok && dados.ok) ok++; else falhas.push(`${nomeColetor(d)}: ${dados.erro || "recusado"}`);
+        } catch (e) { falhas.push(`${nomeColetor(d)}: servidor indisponível`); }
+      }
+      msgRedes = { texto: `Reserva ${r.ssid} enviada a ${ok} coletor(es): cada um grava no próximo envio (alguns segundos).` +
+        (falhas.length ? ` Falharam: ${falhas.join("; ")}.` : ""), ok: !falhas.length };
+      ultimoHtmlRedes = ""; renderRedes(); await atualizar(); return;
+    }
     let corpo;
     if (tipo === "rw-salvar") {
       const ssid = ($("rw-ssid").value || "").trim(), senha = $("rw-senha").value || "";
@@ -1609,8 +1666,8 @@
     if (tipo === "fw-ir") { if (N.abrirColetores) N.abrirColetores("firmware"); return; }
     const d = (estado?.dispositivos || []).find((x) => x.dispositivo === id);
     if (!d) return;
-    if (tipo === "rede") { trocaOutra = false; await buscarRedes(); }
-    if (tipo === "adotar" || tipo === "trocar" || tipo === "renomear" || tipo === "rede") { aberto = { tipo, id }; ultimoHtml = ""; render(true); return; }
+    if (tipo === "rede" || tipo === "reserva") { trocaOutra = false; await buscarRedes(); }
+    if (tipo === "adotar" || tipo === "trocar" || tipo === "renomear" || tipo === "rede" || tipo === "reserva") { aberto = { tipo, id }; ultimoHtml = ""; render(true); return; }
     if (tipo === "cancelar") { aberto = null; ultimoHtml = ""; render(true); return; }
     let r = null;
     if (tipo === "confirmar-adotar") {
@@ -1643,6 +1700,13 @@ Ele testa por até 3 min; se não conseguir falar com este computador pela rede 
       if (resSel && resSel.value && resSel.value === ssid) { erro("A rede reserva precisa ser diferente da principal."); return; }
       r = await enviar({ acao: "rede", dispositivo: id, ssid, senha, reserva: resSel ? resSel.value : undefined });
       if (r) N.avisoFlutuante(`Rede enviada a ${chamar(id)}: acompanhe na linha dele.`);
+    } else if (tipo === "confirmar-reserva") {
+      const d = (estado.dispositivos || []).find((x) => x.dispositivo === id);
+      const sel = $("dv-res-sel");
+      if (!d || !sel) return;
+      const p = principalDe(d);
+      r = await enviar({ acao: "rede", dispositivo: id, ssid: p, senha: "", reserva: sel.value });
+      if (r) N.avisoFlutuante(sel.value ? `Rede reserva ${sel.value} enviada a ${chamar(id)} (a principal ${p} continua).` : `Rede reserva apagada em ${chamar(id)}.`);
     } else if (tipo === "confirmar-renomear") {
       r = await enviar({ acao: "renomear", dispositivo: id, apelido: ($("dv-apelido").value || "").trim() });
     } else if (tipo === "arquivar") {

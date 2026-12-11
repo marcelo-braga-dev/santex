@@ -48,7 +48,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from caminhos import dir_backup, dir_base_bundle, dir_dados_usuario
 
-APP_VERSAO = "2.2.0"
+APP_VERSAO = "2.2.1"
 MODO_NUVEM = os.environ.get("PAINEL_MODO", "").strip().lower() == "nuvem"
 # porta padrao da web: http://painel.local (sem ":porta"); na VPS fica atras do Caddy
 PORTA_SERVIDOR = int(os.environ.get("PAINEL_PORTA") or (8080 if MODO_NUVEM else 80))
@@ -475,6 +475,12 @@ def _turno_decorrido_hoje_s(turnos, agora):
     return round(total * 60)
 
 
+def _rotulo(cadastro, n):
+    """2.2.1: nome e numero na linha (so visual) de uma maquina do cadastro."""
+    m = cadastro.get(str(n)) or {}
+    return {k: v for k, v in (("nome", m.get("nome")), ("numero", m.get("numero"))) if v}
+
+
 def _resumo_fabrica(agora=None):
     """2.0.0-alfa.11: GET /fabrica - um resumo por setor ativo para a visao
     Fabrica: maquinas, situacao agora (rodando / parada / sem sinal), tempo
@@ -487,7 +493,8 @@ def _resumo_fabrica(agora=None):
     saida = []
     for s in banco.listar_setores(incluir_inativos=False):
         slug = s["setor"]
-        maquinas = [int(n) for n in banco.obter_maquinas(slug)]
+        cadastro = banco.obter_maquinas(slug)
+        maquinas = [int(n) for n in cadastro]
         if _setor_de_coletivo(slug):
             rodando = nuvem.status_nuvem(dir_dados_usuario())["rodando"] if MODO_NUVEM else esta_rodando()
         else:
@@ -495,14 +502,18 @@ def _resumo_fabrica(agora=None):
         vivo = banco.obter_estado_ao_vivo(slug) if rodando else {}
         ligadas = paradas = sem_sinal = 0
         andamento_s = 0.0
+        estados = []  # 2.2.1: situacao de cada maquina (quadradinhos dos cartoes de setor)
         for n in maquinas:
             info = vivo.get(str(n))
             if not rodando:
+                estados.append({"n": n, "e": None, **_rotulo(cadastro, n)})
                 continue
             if not info or (info.get("segundosSemSinal") or 0) > dispositivos.SEM_SINAL_S:
                 sem_sinal += 1
+                estados.append({"n": n, "e": "sem_sinal", **_rotulo(cadastro, n)})
             elif info.get("ligado"):
                 ligadas += 1
+                estados.append({"n": n, "e": "ligada", **_rotulo(cadastro, n)})
                 try:
                     desde = datetime.fromisoformat(str(info.get("desde"))[:19])
                     andamento_s += max(0.0, (agora - max(desde, meia_noite)).total_seconds())
@@ -510,12 +521,13 @@ def _resumo_fabrica(agora=None):
                     pass
             else:
                 paradas += 1
+                estados.append({"n": n, "e": "parada", **_rotulo(cadastro, n)})
         resumo = banco.resumo(slug, hoje, hoje, "dia")
         ligado_s = sum(l["segundosLigada"] for l in resumo) + andamento_s
         turno_s = _turno_decorrido_hoje_s(banco.obter_turnos(slug), agora)
         base = turno_s * len(maquinas)
         saida.append({"setor": slug, "nome": s["nome"], "tipoColeta": s["tipoColeta"], "maquinas": len(maquinas),
-                      "aoVivo": rodando, "ligadas": ligadas, "paradas": paradas, "semSinal": sem_sinal,
+                      "aoVivo": rodando, "ligadas": ligadas, "paradas": paradas, "semSinal": sem_sinal, "estados": estados,
                       "ligadoHojeS": round(ligado_s), "turnoHojeS": turno_s,
                       "usoTurnosPct": round(min(100.0, ligado_s / base * 100), 1) if base > 0 else None})
     return {"setores": saida, "agora": agora.isoformat(timespec="seconds")}

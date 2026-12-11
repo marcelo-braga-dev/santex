@@ -7,7 +7,7 @@ data/hora do RTC) e o **aplicativo desktop** busca tudo pelo Wi-Fi, grava
 num banco SQLite e mostra o **painel de produção** — no próprio notebook e
 em qualquer computador/celular da rede (`http://painel.local`).
 
-**Em produção: versão 2.2.0** (tag `v2.2.0`, 11/12/2026):
+**Em produção: versão 2.2.1** (tag `v2.2.1`, 11/12/2026):
 - **vários setores**, cadastrados pelo painel;
 - **Coletor Coletivo** (firmware CC 3.5.0): um ESP32 lendo até 4 máquinas;
 - **Coletores Individuais** (firmware CI 4.1.0): um ESP32 por máquina, que

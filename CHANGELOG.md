@@ -1,5 +1,28 @@
 # Histórico de versões
 
+## 2.2.1 — número da máquina na linha, rede reserva sem mexer na principal e cartões de setor (11/12/2026 · app 2.2.1 · firmwares sem mudança: CI 4.1.0, CC 3.5.0)
+
+- **Número da máquina na linha de produção** (ex.: a máquina 1 do cadastro é
+  a 38 da linha): editável em Configurações → Máquinas (coluna "Nº na
+  linha"; vazio = o número do cadastro). Aparece nos cartões das máquinas,
+  em "Ligadas agora", nos quadradinhos dos setores e na configuração. É só
+  visual: o banco continua usando o id fixo da máquina (ciclos, coletores e
+  relatórios não mudam). Coluna nova `maquinas.numero` (só acrescentada) e
+  sincronizada com a VPS: **atualize a VPS antes do notebook**.
+- **Mais → Rede reserva** em cada Coletor Individual (firmware 4.1.0):
+  escolhe ou apaga a reserva e mantém a rede principal como está (o
+  painel manda a mesma principal e o coletor grava só a reserva, sem testar
+  nem trocar de rede). Precisa da principal no cadastro de Redes Wi-Fi.
+- **Redes Wi-Fi → "Usar como reserva"**: a mesma reserva em todos os
+  Coletores Individuais de uma vez. Ficam de fora, com o motivo na tela, os
+  que estão com firmware anterior ao 4.1.0, sem sinal, com essa rede como
+  principal ou com a principal fora do cadastro.
+- **Visão geral, cartões de setor**: no lugar da barra e da porcentagem, um
+  quadradinho numerado por máquina com a cor da situação (verde = ligada,
+  cinza = parada, tracejado = sem sinal), como em "Ligadas agora"; os cartões
+  ocupam a largura toda. O seletor "Ordem" saiu (cartões sempre pelo número
+  da máquina).
+
 ## 2.2.0 — rede reserva dos coletores (11/12/2026 · app 2.2.0 · Coletor Individual 4.1.0 · Coletor Coletivo 3.5.0)
 
 Versão de produção (tags `v2.2.0`, `fw-individual-v4.1.0` e

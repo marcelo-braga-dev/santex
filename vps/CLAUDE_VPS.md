@@ -2,7 +2,7 @@
 
 Você está numa **VPS de produção** que pode hospedar outros sites. Sua tarefa
 é instalar e manter o servidor do **acesso remoto do Painel de Produção**
-(app **2.2.0** em produção) em **https://santex.rexar.com.br**. Responda sempre em
+(app **2.2.1** em produção) em **https://santex.rexar.com.br**. Responda sempre em
 **português do Brasil**, com comandos e resultados claros.
 
 O código chega à VPS de dois jeitos: **clone do repositório**
@@ -11,7 +11,7 @@ o caminho usado hoje; este arquivo é `vps/CLAUDE_VPS.md`, e o `CLAUDE.md`
 da raiz aponta para cá) ou o pacote `painel-nuvem-<versão>.tar.gz` (este
 arquivo vira o `CLAUDE.md` dele). Guia humano equivalente: `docs/nuvem-vps.md`.
 
-> **Produção = 2.2.0** (tag **`v2.2.0`**, 11/12/2026). A VPS instala
+> **Produção = 2.2.1** (tag **`v2.2.1`**, 11/12/2026). A VPS instala
 > **só versões com tag** (`docs/versionamento.md`):
 > - se a `main` estiver na tag da versão pedida (`git describe --tags
 >   --exact-match` responde `v<versão>`), o deploy comum com `git pull` serve;
@@ -117,7 +117,13 @@ um arquivo em `/www/wwwroot/santex/painel/.well-known/acme-challenge/` precisa
 abrir por `http://` (200). Recarregar: `/usr/local/lsws/bin/lswsctrl restart`
 (suave, não derruba os outros sites).
 
-**2.2.0** (produção, tag `v2.2.0` — seguinte à 2.0.0; inclui a 2.1.0, que
+**2.2.1** (produção, tag `v2.2.1` — seguinte à 2.2.0): painel (Rede reserva
+sem mexer na principal, número da máquina na linha). Deploy comum (`git
+fetch --tags && git checkout v2.2.1` + `sudo bash vps/instalar.sh`), **antes
+do notebook**; o `ping` responde `"versao": "2.2.1"`. O banco ganha sozinho,
+ao iniciar, a coluna `maquinas.numero` (só acrescentada; nada é reescrito).
+
+**2.2.0** (tag `v2.2.0` — seguinte à 2.0.0; inclui a 2.1.0, que
 não foi implantada). Roteiro: `docs/lancamento-2.2.0.md`.
 - **Deploy comum, sem mudança no banco**: siga o bloco 2.1.0 abaixo trocando
   `v2.1.0` por `v2.2.0` (cópia do banco `backup-antes-2.2.db`). O `ping`

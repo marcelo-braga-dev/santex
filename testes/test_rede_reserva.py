@@ -215,6 +215,27 @@ class TesteAvisoELeitura(unittest.TestCase):
                          ("RESERVA", "PRINCIPAL", True, 120, 3))
 
 
+class TestePainel(unittest.TestCase):
+    """2.2.1: Rede reserva sem mexer na principal (por coletor e em todos)."""
+
+    def test_acoes_no_painel(self):
+        with open(os.path.join(RAIZ, "painel", "js", "dispositivos.js"), encoding="utf-8") as f:
+            js = f.read()
+        for trecho in ('botao("reserva"', '"confirmar-reserva"', '"rw-reserva-todos"', "function aptoReserva",
+                       'ssid: principalDe(d), senha: "", reserva: r.ssid'):
+            self.assertIn(trecho, js)
+
+    def test_mesma_principal_so_muda_a_reserva(self):
+        b = novo_banco()
+        dispositivos._trocas_rede.clear()
+        dispositivos.registrar_contato(b, A, "unitario", "4.1.0", "192.168.15.10", {"rede": "PRINCIPAL"})
+        dispositivos.pedir_troca_rede(b, A, "PRINCIPAL", "senha-principal", reserva=("RESERVA", "senha-reserva"))
+        _, extra = dispositivos.retirar_comando(A, com_dados=True)
+        c = rp.montar_troca_rede(CHAVE, extra["ssid"], extra["senha"], ts=1795700000, reserva=extra["reserva"])
+        self.assertEqual(bytes.fromhex(c["rede_ssid"]).decode(), "PRINCIPAL")  # a mesma: o firmware so grava a reserva
+        self.assertEqual(bytes.fromhex(c["rede2_ssid"]).decode(), "RESERVA")
+
+
 class TesteFirmwares(unittest.TestCase):
     """Os tempos combinados com o usuario (intervalos curtos) nos dois firmwares."""
 

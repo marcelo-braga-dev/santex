@@ -766,7 +766,7 @@
   .mg-chips, .mg-dir { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .mg-dir { margin-left: auto; }
   .mg-dir[hidden], .mg-fab[hidden] { display: none; }
-  .mg-fab { flex: 1 1 520px; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 8px; }
+  .mg-fab { flex: 1 1 520px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 8px; }
   .mg-chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-card); color: var(--ink-600); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: background .15s, border-color .15s, color .15s; }
   .mg-chip strong { font-family: var(--font-mono); color: var(--ink-900); }
   .mg-chip i { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-400); }
@@ -775,8 +775,6 @@
   .mg-chip:hover { border-color: var(--border-strong); }
   .mg-chip.ativo { background: var(--accent-wash); border-color: var(--accent); color: var(--accent); }
   .mg-chip.ativo strong { color: var(--accent); }
-  .mg-ordem { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-600); }
-  .mg-ordem select { height: 30px; padding: 0 8px; font-size: 12.5px; width: auto; }
   .mg-grupo { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 10px; padding: 6px 2px 0; border-bottom: 1px solid var(--border); margin-top: 4px; }
   .mg-grupo:first-child { margin-top: 0; }
   .mg-grupo strong { font-size: 13px; color: var(--ink-900); }
@@ -786,7 +784,7 @@
   .fab .panel-body { padding-top: 10px; padding-bottom: 12px; }
   .fab-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 6px 10px; }
   .fab.recolhida .panel-body { display: none; }
-  .fab-setor { display: grid; grid-template-columns: minmax(0, 1fr) auto 70px auto; align-items: center; gap: 10px; padding: 7px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-sunken); color: inherit; font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; transition: border-color .15s, background .15s; }
+  .fab-setor { display: grid; grid-template-columns: minmax(70px, auto) auto minmax(0, 1fr); align-items: center; gap: 10px; padding: 7px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-sunken); color: inherit; font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; transition: border-color .15s, background .15s; }
   .fab-setor:hover { border-color: var(--border-strong); background: var(--surface-raised); }
   .fab-setor.atual { border-color: var(--accent); background: var(--accent-wash); }
   .fab-nome { font-weight: 700; color: var(--ink-900); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -800,6 +798,11 @@
   .fab-barra .sem { background: var(--warning); }
   .fab-uso { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.05; font-family: var(--font-mono); font-weight: 700; color: var(--ink-900); min-width: 34px; }
   .fab-uso small { font-family: inherit; font-size: 9.5px; font-weight: 600; color: var(--ink-400); text-transform: uppercase; letter-spacing: .05em; }
+  .fab-dots { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+  .fab-dots i { min-width: 20px; height: 20px; padding: 0 3px; border-radius: 5px; display: grid; place-items: center; font: 700 11px/1 var(--font-mono, ui-monospace, monospace); font-style: normal; font-variant-numeric: tabular-nums; color: var(--ink-400); background: var(--surface-card); border: 1px solid var(--border); }
+  .fab-dots i.on { background: var(--good); color: #fff; border-color: transparent; box-shadow: 0 0 8px var(--good-wash); }
+  .fab-dots i.sem-sinal { border-style: dashed; opacity: .6; }
+  .fab-dots i.pausada { opacity: .45; }
   .fab-alerta { grid-column: 1 / -1; font-size: 11px; font-weight: 700; color: var(--warning); margin-top: -3px; }
   .mg-rede { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
   .mg-rede-item { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 12px; border: 1.5px solid var(--critical); background: var(--critical-wash); color: var(--ink-900); font-size: 13px; }
@@ -1531,11 +1534,12 @@
 
   /* tabela: cabecalho fixo e rolagem propria (setor com 20, 50 maquinas) */
   .stm-tabela { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 11px; overflow: auto; max-height: min(62vh, 620px); background: var(--surface-card); }
-  .stm-linha { display: grid; grid-template-columns: 46px minmax(0, 1.5fr) minmax(90px, .8fr) minmax(110px, .8fr) minmax(0, 1fr) 40px; gap: 10px; align-items: center; padding: 3px 10px; border-top: 1px solid var(--border); font-size: 12.5px; }
+  .stm-linha { display: grid; grid-template-columns: 64px minmax(0, 1.5fr) minmax(90px, .8fr) minmax(110px, .8fr) minmax(0, 1fr) 40px; gap: 10px; align-items: center; padding: 3px 10px; border-top: 1px solid var(--border); font-size: 12.5px; }
   .stm-linha[hidden] { display: none; }
   .stm-linha:not(.stm-cab):hover { background: var(--surface-sunken); }
   .stm-cab { position: sticky; top: 0; z-index: 1; border-top: 0; padding-top: 8px; padding-bottom: 8px; background: var(--surface-raised); box-shadow: 0 1px 0 var(--border); font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-400); }
   .stm-cab + .stm-linha { border-top: 0; }
+  .stm-num-in { width: 100%; height: 30px; padding: 0 6px; text-align: center; font-family: var(--font-mono); font-weight: 700; }
   .stm-num { justify-self: start; min-width: 30px; padding: 3px 0; text-align: center; border-radius: 7px; font-family: var(--font-mono); font-size: 11.5px; font-weight: 700; color: var(--accent); background: var(--accent-wash); }
   .stm-tabela .input { height: 32px; min-width: 0; width: 100%; box-sizing: border-box; border-color: transparent; background: transparent; transition: border-color .15s ease, background .15s ease; }
   .stm-linha:hover .input, .stm-tabela .input:focus { border-color: var(--border-strong); background: var(--surface-raised); }
@@ -1577,7 +1581,7 @@
     .stm-resumo-dir { margin-left: 0; width: 100%; }
   }
   @media (max-width: 640px) {
-    .stm-linha { grid-template-columns: 38px minmax(0, 1fr) 80px 96px 32px; }
+    .stm-linha { grid-template-columns: 56px minmax(0, 1fr) 80px 96px 32px; }
     .stm-linha > :nth-child(5) { display: none; } /* coletor: some no celular (fica na aba Coletores) */
     .st-novo { grid-template-columns: minmax(0, 1fr); }
     .stm-salvar-dica { display: none; }
@@ -4196,6 +4200,7 @@
     rebuildMachineMeta();
     machineSettings = loadMachineSettings();
     grupoDaMaquina = {};
+    numeroDaMaquina = {};
     document.querySelectorAll("#machine-grid .mg-grupo").forEach((c) => c.remove());
     turnos = loadTurnos();
     extras = loadExtras();
@@ -4279,6 +4284,9 @@
 
   let machineSettings = loadMachineSettings();
   let grupoDaMaquina = {}; // 2.0.0-alfa.11: { id: "Linha 1" } (vem do /config)
+  let numeroDaMaquina = {}; // 2.2.1: { id: "38" } numero na linha de producao (so visual; o id nao muda)
+  // numero mostrado nos cartoes, quadradinhos e listas: o da linha ou o id com 2 digitos
+  function numeroMaquina(id) { return numeroDaMaquina[id] || String(id).padStart(2, "0"); }
 
   function machineName(id) {
     return machineSettings[id].nome;
@@ -5660,7 +5668,7 @@
       card.style.setProperty("--m-color", `var(${MACHINE_META[id].colorVar})`);
       card.innerHTML = `
         <div class="mc-head">
-          <span class="mc-badge">${String(MACHINE_IDS.indexOf(id) + 1).padStart(2, "0")}</span>
+          <span class="mc-badge" data-campo="numero">${escaparHtml(numeroMaquina(id))}</span>
           <!-- 1.7.5: so leitura no cartao - nome, situacao e producao se alteram na engrenagem -->
           <span class="mc-name-btn" data-dica="nome"><span class="machine-name" data-campo="nome"></span></span>
         </div>
@@ -5801,6 +5809,7 @@
 
       const card = cartaoMaquina(grid, id);
       definirTexto(card, "nome", machineName(id));
+      definirTexto(card, "numero", numeroMaquina(id));  // 2.2.1: numero na linha (editavel em Configuracoes)
       // 1.7.5: a producao por hora (m/h) nao aparece mais no cartao - so na engrenagem
       // horimetro: TODO o tempo ligado (inclui o "sem producao"); parado/rendimento/meta nao
       definirTexto(card, "ligado", stats ? fmtDuration(Math.round(stats.tempoLigadoS + (stats.ligadoSemProducaoS || 0))) : "—");
@@ -5888,12 +5897,9 @@
     // barra (so redesenha quando muda alguma contagem ou escolha)
     let html = "";
     if (mostrarBarra) {
-      const ordem = `<label class="mg-ordem">Ordem <select class="input" id="mg-ordem">` +
-        [["numero", "Nº da máquina"], ["pior", "Pior rendimento primeiro"], ["nome", "Nome"]].map(([v, t]) =>
-          `<option value="${v}"${grade.ordem === v ? " selected" : ""}>${t}</option>`).join("") + `</select></label>`;
       const agrupar = grupos.length
         ? `<button class="mg-chip mg-agrupar${grade.agrupar ? " ativo" : ""}" type="button" data-mg-agrupar aria-pressed="${grade.agrupar}" title="Agrupar os cartões pela linha / célula (Configurações → Setores)">Por linha</button>` : "";
-      html = `${agrupar}${ordem}`;
+      html = agrupar;  // 2.2.1: sem o seletor "Ordem" (sempre pelo numero da maquina)
     }
     const dir = $("#mg-dir");
     if (dir && html !== ultimoHtmlGrade) { dir.innerHTML = html; ultimoHtmlGrade = html; }
@@ -5902,8 +5908,6 @@
 
     // ordem dos cartoes
     const ids = MACHINE_IDS.slice();
-    if (grade.ordem === "pior") ids.sort((a, b) => (rendimentos[a] ?? Infinity) - (rendimentos[b] ?? Infinity) || a - b);
-    else if (grade.ordem === "nome") ids.sort((a, b) => machineName(a).localeCompare(machineName(b), "pt-BR", { numeric: true }) || a - b);
     const agrupado = grade.agrupar && grupos.length > 0;
     const indiceGrupo = (id) => (agrupado ? (grupoDaMaquina[id] ? grupos.indexOf(grupoDaMaquina[id]) : grupos.length) : 0);
     const visiveis = {};
@@ -5957,11 +5961,11 @@
     if (alvo.hidden) return;
     const html = lista.map((s) => {
       const n = s.maquinas || 0;
-      const pct = (v) => (n ? (v / n) * 100 : 0);
-      const barra = s.aoVivo
-        ? `<div class="fab-barra" title="${s.ligadas} rodando · ${s.paradas} parada(s) · ${s.semSinal} sem sinal">` +
-          `<i class="lig" style="width:${pct(s.ligadas)}%"></i><i class="par" style="width:${pct(s.paradas)}%"></i><i class="sem" style="width:${pct(s.semSinal)}%"></i></div>`
-        : `<div class="fab-barra fab-pausada" title="Leitura pausada"></div>`;
+      // 2.2.1: um quadradinho por maquina com a cor da situacao (como em "Ligadas agora")
+      const NOME_E = { ligada: "ligada", parada: "parada", sem_sinal: "sem sinal" };
+      const quadros = (s.estados || []).map((m) =>
+        `<i class="${m.e === "ligada" ? "on" : m.e === "sem_sinal" ? "sem-sinal" : m.e === null ? "pausada" : ""}" title="${escaparHtml(m.nome || `Máquina ${m.n}`)} · ${m.e ? NOME_E[m.e] : "leitura pausada"}">${escaparHtml(m.numero || String(m.n))}</i>`).join("");
+      const barra = `<span class="fab-dots">${quadros}</span>`;
       const media = n ? fmtDuration(Math.round(s.ligadoHojeS / n)) : "—";
       const uso = s.usoTurnosPct === null || s.usoTurnosPct === undefined ? "—" : `${Math.round(s.usoTurnosPct)}%`;
       // compacto: uma linha por setor - nome, rodando/total, barra, uso e alerta
@@ -5969,7 +5973,6 @@
         `title="${escaparHtml(s.nome)} — clique para ver as máquinas deste setor · ligado hoje ${media} por máquina · uso dos turnos ${uso} (aproximado: ligado ÷ tempo de turno até agora, sem refeição e calendário)">` +
         `<span class="fab-nome">${escaparHtml(s.nome)}</span>` +
         `<span class="fab-agora">${s.aoVivo ? `<strong>${s.ligadas}</strong>/${n}` : `<em>pausada</em>`}</span>` + barra +
-        `<span class="fab-uso">${uso}<small>uso</small></span>` +
         (s.aoVivo && s.semSinal ? `<span class="fab-alerta">${s.semSinal} sem sinal</span>` : "") + `</button>`;
     }).join("");
     if (alvo.innerHTML !== html) alvo.innerHTML = html;
@@ -5998,7 +6001,6 @@
     if (ev.target.closest("[data-mg-agrupar]")) { grade.agrupar = !grade.agrupar; salvarGrade(); renderMachineGrid(); }
   });
   document.addEventListener("change", (ev) => {
-    if (ev.target.id === "mg-ordem") { grade.ordem = ev.target.value; salvarGrade(); renderMachineGrid(); }
     // 2.1.0: cartao do setor e seletor de setores andam juntos (o atual fica destacado)
     if (ev.target.id === "sector-select") setTimeout(renderFabrica, 0);
   });
@@ -7705,6 +7707,9 @@
       const gruposNovos = {};
       MACHINE_IDS.forEach((id) => { const g = dados.maquinas && dados.maquinas[id] && dados.maquinas[id].grupo; if (g) gruposNovos[id] = String(g); });
       if (JSON.stringify(gruposNovos) !== JSON.stringify(grupoDaMaquina)) { grupoDaMaquina = gruposNovos; mudouMaquina = true; }
+      const numerosNovos = {};  // 2.2.1
+      MACHINE_IDS.forEach((id) => { const v = dados.maquinas && dados.maquinas[id] && dados.maquinas[id].numero; if (v) numerosNovos[id] = String(v); });
+      if (JSON.stringify(numerosNovos) !== JSON.stringify(numeroDaMaquina)) { numeroDaMaquina = numerosNovos; mudouMaquina = true; }
       MACHINE_IDS.forEach((id) => {
         const item = dados.maquinas && dados.maquinas[id];
         if (!item || typeof item.nome !== "string" || !item.nome.trim()) return;
@@ -8835,7 +8840,7 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
       const al = maquinaEmAlerta(id), sp = semProducaoAgora(id);
       const situacao = (e === true ? "ligada" : al ? `parada há ${fmtHaQuanto(al.ms)} (alerta)` : e === false ? "parada" : "sem sinal") + (sp ? " · sem produção" : "");
       const cls = (e === true ? "on" : al ? "alerta" : e === null ? "sem-sinal" : "") + (sp ? " sem-producao" : "");
-      return `<span class="${cls}" title="${escaparHtml(machineName(id))} · ${situacao}">${escaparHtml(String(id))}</span>`;
+      return `<span class="${cls}" title="${escaparHtml(machineName(id))} · ${situacao}">${escaparHtml(numeroMaquina(id))}</span>`;
     }).join(""));
   }
 
@@ -11477,7 +11482,7 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
       row.className = "settings-row";
       row.style.setProperty("--m-color", `var(${MACHINE_META[id].colorVar})`);
       row.innerHTML = `
-        <span class="mc-badge">${String(MACHINE_IDS.indexOf(id) + 1).padStart(2, "0")}</span>
+        <span class="mc-badge">${escaparHtml(numeroMaquina(id))}</span>
         <div class="settings-fields">
           <label>Nome
             <input type="text" class="settings-nome" data-id="${id}" value="${escaparHtml(cfg.nome)}" maxlength="28" />
