@@ -345,6 +345,17 @@ def saude_do_info(info):
         valor = str(info.get(chave) or "").strip()
         if valor:
             saude[destino] = valor[:64]
+    # 2.2.0: rede reserva (firmware 3.5.0) - os mesmos campos do Coletor Individual 4.1.0
+    for chave in ("rede_principal", "rede_reserva", "reserva_motivo"):
+        valor = str(info.get(chave) or "").strip()
+        if valor:
+            saude[chave] = valor[:64]
+    if info.get("na_reserva") is True:
+        saude["na_reserva"] = True
+        if isinstance(info.get("reserva_s"), int):
+            saude["reserva_s"] = info["reserva_s"]
+    if isinstance(info.get("trocas_rede"), int):
+        saude["trocas_rede"] = info["trocas_rede"]
     for chave, destino in (("canal", "canal"), ("ligado_ha_s", "uptime_s"), ("radio_reiniciado", "radio_reiniciado"),
                            ("reconexoes_forcadas", "reconexoes_forcadas"), ("recuperacoes_caminho", "recuperacoes_caminho")):
         valor = info.get(chave)

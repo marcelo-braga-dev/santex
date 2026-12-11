@@ -259,6 +259,36 @@ não conhece, então o app antigo continua funcionando com o firmware novo.
 Gravação: Arduino IDE, placa **ESP32 Dev Module**, esquema de partição padrão (o firmware usa
 ~84% da área de programa). A versão anterior fica em `firmware/_backup/coletor_coletivo_v1.ino`.
 
+## Rede reserva — Coletor Individual 4.1.0 e Coletor Coletivo 3.5.0 (app 2.2.0)
+
+Duas redes guardadas no coletor: **principal** (sempre a preferida) e
+**reserva** (só socorro). As mesmas regras nos dois firmwares:
+
+| Situação | O que o coletor faz | Tempo |
+|---|---|---|
+| Principal não conecta | Vai para a reserva | 1 min (`RESERVA_SEM_REDE_MS`) |
+| Principal conecta, mas painel **e** VPS calados | Vai para a reserva (só o painel calado não troca; sem VPS no firmware, nunca troca por isso) | 2 min (`RESERVA_SEM_ROTA_MS`) |
+| Sinal fraco | Nunca troca de rede (troca de ponto de acesso dentro da principal, como antes) | — |
+| Na reserva | Procura a principal sem desconectar (o Coletivo, sem bloquear a contagem) | a cada 1 min (`RESERVA_VARRER_MS`) |
+| Principal vista com sinal ≥ −78 dBm | Volta depois de 3 vistas seguidas | ~3 min (`RESERVA_VISTAS`) |
+| Volta | Precisa enviar pela principal (painel ou VPS) | 1 min (`VOLTA_TESTE_MS`) |
+| Volta falhou | Reserva de novo, espera dobrando | 5 → 10 → 20 min |
+| As duas fora | Alterna entre elas; a rede própria abre como antes | 1 min cada |
+
+- Todo reinício começa na principal (a situação de reserva não é gravada).
+- Configuração:
+  - **Individual**: USB `SSID2 <rede>` / `SENHA2 <senha>` (`SSID2` vazio apaga);
+    pelo painel, o comando `rede` com `rede2_ssid`/`rede2_senha` (senha
+    cifrada com `senha2|<bloco>`; a assinatura cobre
+    `rede|<ssid>|<senha>|<ssid2>|<senha2>`; a reserva só é gravada com a
+    principal confirmada);
+  - **Coletivo**: `WIFI <ssid> <senha> [<ssid2> <senha2>]` (hex; `-` = vazio).
+- Saúde: `rede` (a em uso), `rede_principal`, `rede_reserva`,
+  `trocas_rede` e, na reserva, `na_reserva`, `reserva_s`, `reserva_motivo`
+  (`sem_rede`, `sem_rota`, `volta`).
+- As duas redes precisam estar **na mesma faixa de IP** (senão, na reserva,
+  o coletor só chega à VPS).
+
 ## Firmware 3.4.0 — Coletor Coletivo preparado pelo painel (app 2.1.0)
 
 - Comandos novos pela Serial (9600), usados pelo painel na gravação pela USB:

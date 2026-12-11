@@ -48,7 +48,7 @@ _ETAPAS = {"alfa": 0, "alpha": 0, "beta": 1, "rc": 2}
 # (firmware/coletor_coletivo/coletor_coletivo.ino, FIRMWARE_VERSAO - o teste
 # confere que as duas andam juntas). O painel marca o Coletivo "em dia" ou
 # "desatualizado" como faz com os Coletores Individuais.
-VERSAO_COLETIVO = "3.4.0"
+VERSAO_COLETIVO = "3.5.0"
 ARQ_COLETIVO = "coletor_coletivo.ino.bin"  # so o programa: o Coletivo atualiza pelo Wi-Fi (POST /atualizar)
 
 

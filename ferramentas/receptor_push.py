@@ -113,22 +113,36 @@ def _chaves_guardadas(chave_guardada, dispositivo):
     return [c for c in lista if isinstance(c, str) and c]
 
 
-def montar_troca_rede(chave, ssid, senha, ts=None):
-    """2.0.0-alfa.24: campos da troca de rede na resposta ao aparelho. A senha
-    vai cifrada (XOR com HMAC-SHA256(chave, ts."senha|<bloco>")) e tudo
-    assinado (HMAC(chave, ts."rede|<ssid hex>|<senha cifrada hex>")): a
-    resposta vai em HTTP na rede local. O firmware 4.0.0-alfa.7 confere."""
-    ts = str(int(time.time()) if ts is None else ts)
+def _cifrar_senha(chave, ts, senha, rotulo):
     senha_b = senha.encode("utf-8")
     fluxo = b""
     bloco = 0
     while len(fluxo) < len(senha_b):
-        fluxo += hmac.new(chave.encode("utf-8"), ts.encode() + b"." + f"senha|{bloco}".encode(), hashlib.sha256).digest()
+        fluxo += hmac.new(chave.encode("utf-8"), ts.encode() + b"." + f"{rotulo}|{bloco}".encode(), hashlib.sha256).digest()
         bloco += 1
-    cifrada = bytes(a ^ b for a, b in zip(senha_b, fluxo)).hex()
+    return bytes(a ^ b for a, b in zip(senha_b, fluxo)).hex()
+
+
+def montar_troca_rede(chave, ssid, senha, ts=None, reserva=None):
+    """2.0.0-alfa.24: campos da troca de rede na resposta ao aparelho. A senha
+    vai cifrada (XOR com HMAC-SHA256(chave, ts."senha|<bloco>")) e tudo
+    assinado (HMAC(chave, ts."rede|<ssid hex>|<senha cifrada hex>")): a
+    resposta vai em HTTP na rede local. O firmware 4.0.0-alfa.7 confere.
+    2.2.0: reserva = (ssid2, senha2) manda tambem a rede reserva (("", "") a
+    apaga; firmware 4.1.0): senha2 cifrada com "senha2|<bloco>" e a assinatura
+    cobre "rede|<ssid>|<senha>|<ssid2>|<senha2>". None = a reserva nao muda."""
+    ts = str(int(time.time()) if ts is None else ts)
+    cifrada = _cifrar_senha(chave, ts, senha, "senha")
     ssid_hex = ssid.encode("utf-8").hex()
-    return {"rede_ts": ts, "rede_ssid": ssid_hex, "rede_senha": cifrada,
-            "rede_assinatura": assinar(chave, ts, f"rede|{ssid_hex}|{cifrada}".encode())}
+    assinado = f"rede|{ssid_hex}|{cifrada}"
+    campos = {"rede_ts": ts, "rede_ssid": ssid_hex, "rede_senha": cifrada}
+    if reserva is not None:
+        ssid2_hex = (reserva[0] or "").encode("utf-8").hex()
+        cif2 = _cifrar_senha(chave, ts, reserva[1] or "", "senha2") if reserva[0] else ""
+        assinado += f"|{ssid2_hex}|{cif2}"
+        campos.update(rede2_ssid=ssid2_hex, rede2_senha=cif2)
+    campos["rede_assinatura"] = assinar(chave, ts, assinado.encode())
+    return campos
 
 
 def autenticar(cabecalhos, corpo, mestra, agora=None, chave_guardada=None):
@@ -235,7 +249,7 @@ def processar(banco, dados, dispositivo, ip="", chave=None, nuvem=False):
                      "comando": comando}
     if comando == "rede":
         if chave and extra:
-            resposta_base.update(montar_troca_rede(chave, extra["ssid"], extra["senha"]))
+            resposta_base.update(montar_troca_rede(chave, extra["ssid"], extra["senha"], reserva=extra.get("reserva")))
         else:
             resposta_base["comando"] = None
     if d["situacao"] != "ativo" or not d["setor"] or (d["perfil"] == "unitario" and not d["maquina"]):

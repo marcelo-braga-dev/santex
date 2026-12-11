@@ -1,5 +1,38 @@
 # Histórico de versões
 
+## 2.2.0 — rede reserva dos coletores (11/12/2026 · app 2.2.0 · Coletor Individual 4.1.0 · Coletor Coletivo 3.5.0)
+
+Versão de produção (tags `v2.2.0`, `fw-individual-v4.1.0` e
+`fw-coletivo-v3.5.0`). Notas e roteiro de implantação:
+`docs/lancamento-2.2.0.md`. Inclui tudo da 2.1.0 (que não chegou a ser
+implantada).
+
+- **Duas redes Wi-Fi por coletor**: uma principal e uma reserva. A reserva é
+  só para socorro:
+  - **vai para a reserva** se a principal não conecta por **1 min**, ou se
+    conecta mas o painel **e** a VPS ficam sem resposta por **2 min** (só o
+    painel calado = computador desligado: não troca); sinal fraco nunca
+    troca de rede;
+  - **volta sozinho**: na reserva, procura a principal a cada **1 min**, sem
+    desconectar; ao vê-la com sinal bom **3 vezes seguidas** (~3 min),
+    volta; a volta é testada (**1 min** para enviar por ela) e, se falhar,
+    retorna à reserva e espera **5, 10, 20 min** antes de tentar de novo;
+  - as duas fora: alterna entre elas a cada 1 min (a rede própria
+    COLETOR-xxxx abre depois de 3 min sem nenhuma, como antes);
+  - todo reinício começa na principal; nenhum ciclo se perde nas trocas.
+- **Pelo painel**:
+  - "Gravar coletor pela USB" tem o campo **Rede reserva** (Individual e
+    Coletivo, das redes do cadastro);
+  - "Trocar a rede Wi-Fi" também troca ou apaga a reserva (firmware 4.1.0);
+    a reserva só é gravada com a principal confirmada;
+  - a coluna Rede Wi-Fi mostra "+ reserva" e, com o coletor nela,
+    "⚠ <rede> reserva" (há quanto tempo e por quê);
+  - aviso quando um coletor fica mais de 10 min na reserva.
+- Firmware CI 4.1.0 (93% da memória) e CC 3.5.0 (96%). A senha da reserva vai
+  cifrada e assinada com a chave do coletor e nunca aparece no painel.
+
+Testes: 278 (novo `test_rede_reserva.py`).
+
 ## 2.1.0 — os dois firmwares (Individual e Coletivo) com as mesmas funções no painel (11/12/2026 · app 2.1.0 · Coletor Coletivo 3.4.0 · Coletor Individual 4.0.0 sem mudança)
 
 Versão de produção (tags `v2.1.0` e `fw-coletivo-v3.4.0`). Notas e roteiro

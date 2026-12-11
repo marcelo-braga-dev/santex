@@ -61,6 +61,17 @@
       `<option value=""${sel ? "" : " selected"}>Outra rede (digitar)…</option>`;
     return { html: `<select class="select" id="${pre}-rede-sel"${dis}>${ops}</select>`, salva: !!sel };
   }
+  // 2.2.0: rede reserva - so do cadastro de redes (a senha fica no servidor); o
+  // coletor so usa se a principal cair e volta sozinho quando ela voltar
+  const FIRMWARE_RESERVA = "4.1.0", FIRMWARE_RESERVA_CC = "3.5.0";
+  function seletorReserva(id, atual, dis, excluir) {
+    const lista = (redesWifi || []).filter((r) => r.ssid !== excluir);
+    if (!lista.length) return "";
+    const ops = `<option value="">— sem rede reserva —</option>` + lista.map((r) =>
+      `<option value="${esc(r.ssid)}"${r.ssid === atual ? " selected" : ""}>${esc(r.ssid)}${r.temSenha ? "" : " (rede aberta)"}</option>`).join("");
+    return `<label class="config-field c-4" title="Usada só se a principal cair (não conecta por 1 min, ou sem acesso ao painel e à VPS por 2 min). O coletor volta sozinho para a principal quando ela voltar.">` +
+      `Rede reserva <em>(só se a principal cair)</em><select class="select" id="${id}"${dis}>${ops}</select></label>`;
+  }
   function ssidDoForm(pre) {
     const sel = $(`${pre}-rede-sel`);
     if (sel && sel.value) return sel.value;
@@ -203,8 +214,11 @@
   // 2.0.0-alfa.24: trocar a rede Wi-Fi do coletor (ele testa por 3 min e volta para a antiga se falhar)
   function formRede(d) {
     const atual = (d.saude || {}).rede || "";
-    return `<div class="dv-form"><div class="dv-form-titulo">Trocar a rede Wi-Fi de ${esc(nomeColetor(d))}${atual ? ` <small>(hoje: ${esc(atual)})</small>` : ""}</div>` +
-      camposTrocaRede(atual) +
+    const s = d.saude || {};
+    const podeReserva = compararVersao(d.firmware, FIRMWARE_RESERVA) >= 0;
+    const reserva = podeReserva ? seletorReserva("dv-rede-reserva", s.rede_reserva || "", "") : "";
+    return `<div class="dv-form"><div class="dv-form-titulo">Trocar a rede Wi-Fi de ${esc(nomeColetor(d))}${atual ? ` <small>(hoje: ${esc(s.rede_principal || atual)}${s.rede_reserva ? ` · reserva ${esc(s.rede_reserva)}` : ""})</small>` : ""}</div>` +
+      camposTrocaRede(s.rede_principal || atual) + (reserva ? `<div class="dv-campos">${reserva}</div>` : "") +
       `<div class="dv-form-rodape"><span class="dv-form-dica">O coletor testa a rede nova por até 3 min e só fica nela se conseguir falar com este computador por ela. Senão, volta sozinho para a rede de hoje. Nenhum ciclo se perde.</span>` +
       `<span class="dv-form-acoes">${botao("cancelar", d.dispositivo, "Cancelar")}${botao("confirmar-rede", d.dispositivo, "Enviar a rede nova", { primario: true })}</span></div></div>`;
   }
@@ -226,8 +240,13 @@
     if (!rede) return `<span class="dv-rede-nd" title="A rede aparece com o firmware ${FIRMWARE_TROCA_REDE} ou mais nova">—</span>`;
     const t = d.trocaRede;
     const trocando = t && (t.estado === "enviando" || t.estado === "testando") ? ` <span class="dv-rede-seta" title="Trocando para ${esc(t.ssid)}">→ ${esc(t.ssid)}</span>` : "";
-    const cad = redesWifi && !redePorSsid(rede) ? ` title="${esc(rede)} · não está no cadastro de redes Wi-Fi"` : ` title="${esc(rede)}"`;
-    return `<span class="dv-rede"${cad}>${esc(rede)}</span>${trocando}`;
+    const s = d.saude || {};
+    if (s.na_reserva) {  // 2.2.0: na rede reserva (a principal caiu)
+      const min = Math.floor((s.reserva_s || 0) / 60);
+      return `<span class="dv-rede reserva" title="Na rede reserva há ${min} min${s.reserva_motivo ? ` (${esc(s.reserva_motivo)})` : ""} · principal: ${esc(s.rede_principal || "?")} · volta sozinho quando ela voltar">⚠ ${esc(rede)} <small>reserva</small></span>${trocando}`;
+    }
+    const titulo = `${rede}${s.rede_reserva ? ` · reserva: ${s.rede_reserva}` : ""}${redesWifi && !redePorSsid(rede) ? " · não está no cadastro de redes Wi-Fi" : ""}`;
+    return `<span class="dv-rede" title="${esc(titulo)}">${esc(rede)}${s.rede_reserva ? ` <small class="dv-rede-res">+ reserva</small>` : ""}</span>${trocando}`;
   }
 
   // situacao da troca de rede (na linha do coletor)
@@ -1109,6 +1128,7 @@
         `<label class="config-field c-4">Senha da rede<input class="input" id="${pre}-senha" type="password" maxlength="63" autocomplete="new-password" placeholder="senha do Wi-Fi"${dis} /></label>` : "";
     return `<div class="dv-campos">${campoSel}${camposDigitar}` +
       (semServidor ? "" : `<label class="config-field c-4">Servidor (este computador)<select class="select" id="${pre}-servidor"${dis}>${opServidor}</select></label>`) +
+      (pre === "dvu" ? seletorReserva("dvu-reserva", f.reserva || "", dis) : "") +
       (digitar ? `<label class="dv-check c-12"><input type="checkbox" id="${pre}-lembrar"${f.lembrar === false ? "" : " checked"}${dis} /> guardar esta rede no cadastro de redes Wi-Fi</label>` : "") + `</div>`;
   }
   function camposDestino(pre, f, dis) {
@@ -1290,6 +1310,7 @@
     const fw = document.querySelector('input[name="dvu-fw"]:checked');
     if (fw) usb.fw = fw.value;
     if ($("dvu-lembrar")) usb.lembrar = $("dvu-lembrar").checked;
+    if ($("dvu-reserva")) usb.reserva = $("dvu-reserva").value;
   }
 
   async function lerPlaca() {
@@ -1419,7 +1440,9 @@
       const corpo = { acao: "preparar", firmware: coletivo ? "coletivo" : "individual", porta: usb.porta, ssid: usb.ssid, senha,
         lembrar: !!($("dvu-lembrar") && $("dvu-lembrar").checked), servidor: coletivo ? undefined : $("dvu-servidor").value,
         setor: usb.setor || undefined, maquina: usb.setor && !coletivo ? usb.maquina : undefined,
-        apelido: $("dvu-apelido").value.trim() || undefined };
+        apelido: $("dvu-apelido").value.trim() || undefined,
+        reserva: $("dvu-reserva") && $("dvu-reserva").value ? $("dvu-reserva").value : undefined };
+      if (corpo.reserva && corpo.reserva === corpo.ssid) { Object.assign(usb, { msg: "A rede reserva precisa ser diferente da principal.", ok: false }); render(true); return; }
       if (!corpo.porta) { Object.assign(usb, { msg: "Nenhuma placa na USB: conecte e clique em Procurar.", ok: false }); render(true); return; }
       if (!corpo.ssid) { Object.assign(usb, { msg: "Informe a rede Wi-Fi.", ok: false }); render(true); return; }
       if (!senha && !redePorSsid(corpo.ssid) && !(usb.rede.temSenha && usb.rede.ssid === corpo.ssid)) { Object.assign(usb, { msg: "Informe a senha da rede Wi-Fi.", ok: false }); render(true); return; }
@@ -1616,7 +1639,9 @@
       if (!await Dialogo.confirmar(`Trocar a rede de ${chamar(id)} para “${ssid}”?
 
 Ele testa por até 3 min; se não conseguir falar com este computador pela rede nova, volta sozinho para a de hoje.`)) return;
-      r = await enviar({ acao: "rede", dispositivo: id, ssid, senha });
+      const resSel = $("dv-rede-reserva");
+      if (resSel && resSel.value && resSel.value === ssid) { erro("A rede reserva precisa ser diferente da principal."); return; }
+      r = await enviar({ acao: "rede", dispositivo: id, ssid, senha, reserva: resSel ? resSel.value : undefined });
       if (r) N.avisoFlutuante(`Rede enviada a ${chamar(id)}: acompanhe na linha dele.`);
     } else if (tipo === "confirmar-renomear") {
       r = await enviar({ acao: "renomear", dispositivo: id, apelido: ($("dv-apelido").value || "").trim() });

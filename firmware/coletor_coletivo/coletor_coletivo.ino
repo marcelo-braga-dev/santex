@@ -14,6 +14,13 @@
 //     Recupera em degraus: reconecta o Wi-Fi -> reinicia o radio -> reinicia
 //     o ESP32 com seguranca (o mesmo que o EN, sem perder ciclo). Painel
 //     fechado ou desligado (sem aviso) nao dispara nada.
+// 3.5.0 (app 2.2.0): rede reserva, como o Coletor Individual 4.1.0 - a
+// principal e sempre a preferida; a reserva so entra se a principal nao
+// conecta por 1 min, ou conecta mas o PC E a VPS ficam calados por 2 min;
+// na reserva procura a principal a cada 1 min (varredura sem desconectar) e
+// volta ao ve-la 3 vezes seguidas com sinal bom (volta testada por 1 min;
+// falhou: reserva de novo e espera 5, 10, 20 min). Todo boot comeca na
+// principal. Gravada pela USB: WIFI <ssid> <senha> [<ssid2> <senha2>].
 // 3.4.0 (app 2.1.0): preparado pelo painel pela USB, como o Coletor
 // Individual (docs/plano-dois-firmwares.md). Comandos novos pela Serial:
 //   STATUS                      -> "# STATUS {json}" (dispositivo, firmware, rede, modo)
@@ -182,6 +189,15 @@ const unsigned long INTERVALO_ESTADO_MS = 10000UL; // linha "# ESTADO" para o pa
 const unsigned long INTERVALO_RESYNC_RTC_MS = 600000UL; // rele o RTC a cada 10 min (millis() sozinho deriva)
 const unsigned long INTERVALO_RECONEXAO_WIFI_MS = 60000UL;
 const unsigned long TEMPO_ATE_LIGAR_REDE_PROPRIA_MS = 120000UL; // modo SO EMPRESA sem conexao -> liga a rede propria
+// 3.5.0: rede reserva
+const unsigned long RESERVA_SEM_REDE_MS = 60000UL;
+const unsigned long RESERVA_SEM_ROTA_MS = 120000UL;
+const unsigned long RESERVA_VARRER_MS = 60000UL;
+const uint8_t RESERVA_VISTAS = 3;
+const int RSSI_VOLTAR = -78;
+const unsigned long VOLTA_TESTE_MS = 60000UL;
+const unsigned long VOLTA_RECUO_MIN_MS = 5UL * 60UL * 1000UL;
+const unsigned long VOLTA_RECUO_MAX_MS = 20UL * 60UL * 1000UL;
 // Se o ESP32 ficou desligado mais do que isso com a maquina ligada, nao da
 // para saber se ela parou no meio - o ciclo antigo e fechado como
 // recuperado e um novo comeca agora.
@@ -319,8 +335,19 @@ struct ConfigWifi {
   String senha;
   String ip;      // vazio = automatico (DHCP)
   String gateway; // vazio = x.x.x.1 do ip fixo
+  String ssid2;   // 3.5.0: rede reserva (vazia = sem reserva)
+  String senha2;
 };
 ConfigWifi cfgWifi;
+// 3.5.0: rede reserva (ver o cabecalho)
+bool naReserva = false;
+bool varrendo = false;
+unsigned long tentandoDesdeMs = 0, naRedeDesdeMs = 0, reservaDesdeMs = 0, proximaVarreduraMs = 0, voltaTesteDesdeMs = 0;
+unsigned long voltaRecuoMs = VOLTA_RECUO_MIN_MS;
+uint8_t vistasPrincipal = 0;
+uint32_t trocasRede = 0;
+char reservaMotivo[12] = "";
+bool temReserva() { return cfgWifi.ssid2.length() && cfgWifi.ssid2 != cfgWifi.ssid; }
 bool apAtivo = false;
 bool staAtivo = false;
 unsigned long semEmpresaDesdeMs = 0;
@@ -348,7 +375,7 @@ uint32_t contagemBoots = 0;
 //  - reinicio seguro se a memoria livre ficar perigosamente baixa
 //  - registro dos ultimos eventos na flash (sobrevive a reinicios)
 // ---------------------------------------------------------------------
-const char *FIRMWARE_VERSAO = "3.4.0";
+const char *FIRMWARE_VERSAO = "3.5.0";
 const unsigned long INTERVALO_REDETECTAR_RTC_MS = 30000UL;   // testa o RTC a cada 30 s
 const uint8_t FALHAS_PARA_RTC_AUSENTE = 3;                   // 3 falhas seguidas = RTC sumiu
 const unsigned long SEM_PC_PARA_RECONECTAR_MS = 15UL * 60UL * 1000UL; // 15 min sem o PC alcancar
@@ -1359,8 +1386,23 @@ void responderInfo() {
   j += F(",\"modo_wifi\":");
   j += cfgWifi.modo;
   j += F(",\"rede_empresa\":\"");
-  j += escaparJson(cfgWifi.ssid);
-  j += F("\",\"ip_empresa\":\"");
+  j += escaparJson(naReserva ? cfgWifi.ssid2 : cfgWifi.ssid);
+  j += '"';
+  if (cfgWifi.ssid2.length()) {  // 3.5.0: rede reserva
+    j += F(",\"rede_principal\":\"");
+    j += escaparJson(cfgWifi.ssid);
+    j += F("\",\"rede_reserva\":\"");
+    j += escaparJson(cfgWifi.ssid2);
+    j += F("\",\"na_reserva\":");
+    j += naReserva ? F("true") : F("false");
+    j += F(",\"reserva_s\":");
+    j += naReserva && reservaDesdeMs ? (millis() - reservaDesdeMs) / 1000UL : 0;
+    j += F(",\"reserva_motivo\":\"");
+    j += naReserva ? reservaMotivo : "";
+    j += F("\",\"trocas_rede\":");
+    j += trocasRede;
+  }
+  j += F(",\"ip_empresa\":\"");
   if (wifiConectado) j += WiFi.localIP().toString();
   j += '"';
   // Diagnostico (campos extras - o PC ignora os que nao conhece)
@@ -1667,6 +1709,8 @@ void carregarConfigWifi() {
   cfgWifi.senha = prefs.getString("wsenha", EMPRESA_SENHA_PADRAO);
   cfgWifi.ip = prefs.getString("wip", "");
   cfgWifi.gateway = prefs.getString("wgw", "");
+  cfgWifi.ssid2 = prefs.getString("wssid2", "");
+  cfgWifi.senha2 = prefs.getString("wsenha2", "");
 }
 
 void salvarConfigWifi() {
@@ -1675,10 +1719,17 @@ void salvarConfigWifi() {
   prefs.putString("wsenha", cfgWifi.senha);
   prefs.putString("wip", cfgWifi.ip);
   prefs.putString("wgw", cfgWifi.gateway);
+  if (cfgWifi.ssid2.length()) {
+    prefs.putString("wssid2", cfgWifi.ssid2);
+    prefs.putString("wsenha2", cfgWifi.senha2);
+  } else {
+    prefs.remove("wssid2");
+    prefs.remove("wsenha2");
+  }
 }
 
 void restaurarConfigWifiDeFabrica() {
-  const char *chaves[] = {"wmodo", "wssid", "wsenha", "wip", "wgw"};
+  const char *chaves[] = {"wmodo", "wssid", "wsenha", "wip", "wgw", "wssid2", "wsenha2"};
   for (const char *chave : chaves) prefs.remove(chave);
 }
 
@@ -1718,9 +1769,89 @@ void ligarRedePropria() {
 }
 
 void conectarRedeEmpresa() {
+  if (naReserva && !temReserva()) naReserva = false;
+  if (varrendo) { WiFi.scanDelete(); varrendo = false; }
   WiFi.disconnect();
-  WiFi.begin(cfgWifi.ssid.c_str(), cfgWifi.senha.c_str()); // nao bloqueia: o loop() segue contando ciclos
+  if (naReserva) WiFi.begin(cfgWifi.ssid2.c_str(), cfgWifi.senha2.c_str());
+  else WiFi.begin(cfgWifi.ssid.c_str(), cfgWifi.senha.c_str()); // nao bloqueia: o loop() segue contando ciclos
   ultimaTentativaWifiMs = millis();
+}
+
+// 3.5.0: troca entre a principal e a reserva
+void trocarRede(bool reserva, const char *motivo) {
+  naReserva = reserva;
+  trocasRede++;
+  tentandoDesdeMs = millis();
+  naRedeDesdeMs = millis();
+  if (reserva) {
+    reservaDesdeMs = millis() | 1;
+    strlcpy(reservaMotivo, motivo, sizeof(reservaMotivo));
+    vistasPrincipal = 0;
+    proximaVarreduraMs = millis() + (strcmp(motivo, "volta") == 0 ? voltaRecuoMs : RESERVA_VARRER_MS);
+    registrarEvento(String(F("Indo para a rede reserva ")) + cfgWifi.ssid2 + F(" (") + motivo + ")");
+  } else {
+    registrarEvento(String(F("Voltando para a rede principal ")) + cfgWifi.ssid);
+  }
+  conectarRedeEmpresa();
+}
+
+bool contatoDepois(unsigned long t) {
+  return (ultimoContatoPcMs && (long)(ultimoContatoPcMs - t) > 0) || (nuvemUltimoOkMs && (long)(nuvemUltimoOkMs - t) > 0);
+}
+
+void cuidarReserva(bool conectado) {
+  if (!temReserva()) {
+    if (naReserva) trocarRede(false, "");
+    voltaTesteDesdeMs = 0;
+    return;
+  }
+  if (voltaTesteDesdeMs) {
+    if (conectado && (contatoDepois(voltaTesteDesdeMs) || !nuvemAtiva())) {
+      voltaTesteDesdeMs = 0;
+      voltaRecuoMs = VOLTA_RECUO_MIN_MS;
+      reservaDesdeMs = 0;
+      reservaMotivo[0] = '\0';
+      registrarEvento(F("De volta a rede principal"));
+    } else if (millis() - voltaTesteDesdeMs >= VOLTA_TESTE_MS) {
+      voltaTesteDesdeMs = 0;
+      trocarRede(true, "volta");
+      voltaRecuoMs = min(voltaRecuoMs * 2, VOLTA_RECUO_MAX_MS);
+    }
+    return;
+  }
+  if (!conectado) {
+    if (!tentandoDesdeMs) tentandoDesdeMs = millis();
+    if (millis() - tentandoDesdeMs >= RESERVA_SEM_REDE_MS) trocarRede(!naReserva, "sem_rede");  // as duas fora: alterna
+    return;
+  }
+  if (!naReserva) {
+    unsigned long ref = naRedeDesdeMs;
+    if (ultimoContatoPcMs && (long)(ultimoContatoPcMs - ref) > 0) ref = ultimoContatoPcMs;
+    if (nuvemUltimoOkMs && (long)(nuvemUltimoOkMs - ref) > 0) ref = nuvemUltimoOkMs;
+    if (nuvemAtiva() && millis() - ref >= RESERVA_SEM_ROTA_MS) trocarRede(true, "sem_rota");
+    return;
+  }
+  // na reserva: varredura sem bloquear (o loop segue contando os ciclos)
+  if (varrendo) {
+    int n = WiFi.scanComplete();
+    if (n == WIFI_SCAN_RUNNING) return;
+    varrendo = false;
+    int melhor = -127;
+    for (int i = 0; i < n; i++)
+      if (WiFi.SSID(i) == cfgWifi.ssid && WiFi.RSSI(i) > melhor) melhor = WiFi.RSSI(i);
+    WiFi.scanDelete();
+    vistasPrincipal = melhor >= RSSI_VOLTAR ? vistasPrincipal + 1 : 0;
+    if (vistasPrincipal >= RESERVA_VISTAS) {
+      vistasPrincipal = 0;
+      voltaTesteDesdeMs = millis() | 1;
+      trocarRede(false, "");
+    }
+    return;
+  }
+  if ((long)(millis() - proximaVarreduraMs) >= 0) {
+    proximaVarreduraMs = millis() + RESERVA_VARRER_MS;
+    varrendo = WiFi.scanNetworks(true) == WIFI_SCAN_RUNNING;
+  }
 }
 
 void iniciarWifi() {
@@ -1856,6 +1987,8 @@ void verificarWifi() {
       iniciarMdns();
       conectadoDesdeMs = millis();
       tentativasSemSucesso = 0;
+      tentandoDesdeMs = 0;
+      if (!naRedeDesdeMs) naRedeDesdeMs = millis();
       if (reconexaoPreventiva) {
         reconexaoPreventiva = false; // volta da reconexao preventiva - nada a registrar
       } else if (ultimaQuedaMs) {
@@ -1868,6 +2001,7 @@ void verificarWifi() {
     } else {
       Serial.println(F("# Rede da empresa fora do ar - os ciclos continuam sendo gravados na flash"));
       semEmpresaDesdeMs = millis();
+      tentandoDesdeMs = millis();
       if (!reconexaoPreventiva) {
         quedasWifi++;
         ultimaQuedaMs = millis();
@@ -1877,6 +2011,8 @@ void verificarWifi() {
       }
     }
   }
+  cuidarReserva(conectado);  // 3.5.0
+  if (conectado != (WiFi.status() == WL_CONNECTED)) return;  // trocou de rede agora
   if (conectado) {
     // Conectado, mas o PC (que buscava os dados) parou de alcancar o ESP32
     // ha muito tempo: tipico de associacao "presa" no repetidor. Reconecta,
@@ -2474,6 +2610,8 @@ void responderStatusSerial() {
   j += FIRMWARE_VERSAO;
   j += F("\",\"tipo\":\"coletivo\",\"rede\":\"");
   j += escaparJson(cfgWifi.ssid);
+  j += F("\",\"rede_reserva\":\"");  // 3.5.0
+  j += escaparJson(cfgWifi.ssid2);
   j += F("\",\"modo\":");
   j += cfgWifi.modo;
   j += F(",\"pendentes\":");
@@ -2496,12 +2634,22 @@ void tratarComandosSerial() {
     return;
   }
   if (linha.startsWith("WIFI ")) {
-    int espaco = linha.indexOf(' ', 5);
-    String ssid, senha;
-    bool ok = espaco > 5 && deHex(linha.substring(5, espaco), ssid) && deHex(linha.substring(espaco + 1), senha);
-    if (linha.substring(espaco + 1) == "-") { senha = ""; ok = espaco > 5 && deHex(linha.substring(5, espaco), ssid); }
-    if (!ok || ssid.length() == 0 || ssid.length() > 32 || senha.length() > 63 || (senha.length() > 0 && senha.length() < 8)) {
-      Serial.println(F("# WIFI ERRO formato: WIFI <ssid hex> <senha hex | ->"));
+    // WIFI <ssid hex> <senha hex | -> [<ssid2 hex | -> <senha2 hex | ->]  (3.5.0: reserva opcional)
+    String tok[5];
+    uint8_t n = 0;
+    int ini = 5;
+    while (n < 5 && ini <= (int)linha.length()) {
+      int fim = linha.indexOf(' ', ini);
+      if (fim < 0) fim = linha.length();
+      if (fim > ini) tok[n++] = linha.substring(ini, fim);
+      ini = fim + 1;
+    }
+    String ssid, senha, ssid2, senha2;
+    bool ok = (n == 2 || n == 4) && deHex(tok[0], ssid) && (tok[1] == "-" || deHex(tok[1], senha));
+    if (ok && n == 4) ok = (tok[2] == "-" || deHex(tok[2], ssid2)) && (tok[3] == "-" || deHex(tok[3], senha2));
+    if (!ok || ssid.length() == 0 || ssid.length() > 32 || senha.length() > 63 || (senha.length() > 0 && senha.length() < 8) ||
+        ssid2.length() > 32 || senha2.length() > 63 || (senha2.length() > 0 && senha2.length() < 8) || (ssid2.length() && ssid2 == ssid)) {
+      Serial.println(F("# WIFI ERRO formato: WIFI <ssid hex> <senha hex | -> [<ssid2 hex | -> <senha2 hex | ->]"));
       return;
     }
     cfgWifi.modo = MODO_AMBAS;
@@ -2509,8 +2657,12 @@ void tratarComandosSerial() {
     cfgWifi.senha = senha;
     cfgWifi.ip = "";
     cfgWifi.gateway = "";
+    if (n == 4) {
+      cfgWifi.ssid2 = ssid2;
+      cfgWifi.senha2 = ssid2.length() ? senha2 : String("");
+    }
     salvarConfigWifi();
-    registrarEvento(String(F("Rede Wi-Fi gravada pela USB: ")) + ssid);
+    registrarEvento(String(F("Rede Wi-Fi gravada pela USB: ")) + ssid + (cfgWifi.ssid2.length() ? String(F(" (reserva: ")) + cfgWifi.ssid2 + ")" : String("")));
     Serial.println(F("# WIFI OK"));
     Serial.flush();
     delay(200);

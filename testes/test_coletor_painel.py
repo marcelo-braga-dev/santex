@@ -46,7 +46,7 @@ class TesteColetorPeloPainel(unittest.TestCase):
         cls.chamadas = []
         cls.placa = {"tipo": "individual"}  # o que a "placa" na COM99 responde (2.0.0-alfa.13)
 
-        def preparar(porta, mestra, ssid, senha, srv, ap_senha="", registro=None, gravar=None, apagar=False):
+        def preparar(porta, mestra, ssid, senha, srv, ap_senha="", registro=None, gravar=None, apagar=False, ssid2="", senha2=""):
             cls.chamadas.append({"porta": porta, "mestra": mestra, "ssid": ssid, "senha": senha, "servidor": srv,
                                  "gravar": gravar, "apagar": apagar})
             if ssid == "erro":

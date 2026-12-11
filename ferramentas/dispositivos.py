@@ -433,12 +433,15 @@ def retirar_comando(dispositivo, com_dados=False):
 # testa a rede nova por ~3 min e so a grava se conseguir falar com o servidor
 # por ela; senao volta para a antiga. O resultado vem na "saude" dele.
 FIRMWARE_TROCA_REDE = "4.0.0-alfa.7"
+FIRMWARE_RESERVA = "4.1.0"       # 2.2.0: rede reserva (so em falha real da principal)
 TESTE_REDE_S = 180               # o firmware testa por 3 min
 VALIDADE_TROCA_S = 30 * 60       # o resultado fica na tela por 30 min
 _trocas_rede = {}                # dispositivo -> {ssid, estado, pedidoEm, motivo}
 
 
-def pedir_troca_rede(banco, dispositivo, ssid, senha, autor=""):
+def pedir_troca_rede(banco, dispositivo, ssid, senha, autor="", reserva=None):
+    """reserva: None = nao muda; ("", "") = apaga; (ssid2, senha2) = grava
+    (firmware 4.1.0; so vale depois de a principal ser confirmada)."""
     from firmware_coletor import chave_versao  # noqa: PLC0415 - evita import circular no carregamento
     d = _exigir(banco, dispositivo)
     ssid = str(ssid or "").strip()
@@ -452,11 +455,22 @@ def pedir_troca_rede(banco, dispositivo, ssid, senha, autor=""):
     if chave_versao(d.get("firmware")) < chave_versao(FIRMWARE_TROCA_REDE):
         raise ErroDispositivo(f"Este coletor está com o firmware {d.get('firmware') or '?'}: atualize para "
                               f"{FIRMWARE_TROCA_REDE} ou mais nova antes de trocar a rede pelo painel.")
+    if reserva is not None:
+        ssid2, senha2 = str(reserva[0] or "").strip(), str(reserva[1] or "")
+        if chave_versao(d.get("firmware")) < chave_versao(FIRMWARE_RESERVA):
+            raise ErroDispositivo(f"A rede reserva precisa do firmware {FIRMWARE_RESERVA} ou mais nova "
+                                  f"(este coletor está com o {d.get('firmware') or '?'}): atualize antes.")
+        if len(ssid2.encode("utf-8")) > 32 or (ssid2 and ssid2 == ssid):
+            raise ErroDispositivo("A rede reserva precisa ser diferente da principal (até 32 caracteres).")
+        if ssid2 and senha2 and not 8 <= len(senha2.encode("utf-8")) <= 63:
+            raise ErroDispositivo("A senha da rede reserva tem de 8 a 63 caracteres (ou vazia, para rede aberta).")
+        reserva = (ssid2, senha2 if ssid2 else "")
     atual = _trocas_rede.get(d["dispositivo"])
     if atual and atual["estado"] == "testando" and time.time() - atual.get("entregueEm", 0) < TESTE_REDE_S + 60:
         raise ErroDispositivo("Este coletor ainda está testando uma rede nova: espere o resultado (até 3 min).")
-    r = pedir_comando(banco, d["dispositivo"], "rede", {"ssid": ssid, "senha": senha})
-    _trocas_rede[d["dispositivo"]] = {"ssid": ssid, "estado": "enviando", "pedidoEm": time.time(), "autor": autor}
+    r = pedir_comando(banco, d["dispositivo"], "rede", {"ssid": ssid, "senha": senha, "reserva": reserva})
+    _trocas_rede[d["dispositivo"]] = {"ssid": ssid, "estado": "enviando", "pedidoEm": time.time(), "autor": autor,
+                                      "reserva": None if reserva is None else reserva[0]}
     return r
 
 
@@ -466,7 +480,8 @@ def atualizar_troca_rede(dispositivo, saude):
     if not t or not isinstance(saude, dict):
         return
     resultado = str(saude.get("rede_troca") or "")
-    if t["estado"] == "testando" and resultado.startswith("ok") and saude.get("rede") == t["ssid"]:
+    principal = saude.get("rede_principal") or saude.get("rede")  # 2.2.0: na reserva, "rede" e a reserva
+    if t["estado"] == "testando" and resultado.startswith("ok") and principal == t["ssid"]:
         t.update(estado="ok", motivo="")
     elif t["estado"] == "testando" and resultado.startswith("falhou") and saude.get("rede_troca_ssid") == t["ssid"]:
         motivo = resultado.split(":", 1)[1] if ":" in resultado else ""
@@ -474,7 +489,7 @@ def atualizar_troca_rede(dispositivo, saude):
                                           "servidor": "conectou na rede, mas não alcançou este computador",
                                           "assinatura": "o coletor recusou o pedido (chave diferente)",
                                           "dados": "rede ou senha inválida"}.get(motivo, motivo or "não conseguiu"))
-    elif t["estado"] == "testando" and time.time() - t.get("entregueEm", 0) > TESTE_REDE_S + 120 and saude.get("rede") != t["ssid"]:
+    elif t["estado"] == "testando" and time.time() - t.get("entregueEm", 0) > TESTE_REDE_S + 120 and principal != t["ssid"]:
         t.update(estado="falhou", motivo="o coletor voltou para a rede antiga (reiniciou durante o teste?)")
 
 
@@ -488,7 +503,7 @@ def troca_rede(dispositivo):
         return None
     if t["estado"] == "enviando" and comando_pendente(dispositivo) != "rede":
         t.update(estado="falhou", motivo="o coletor não deu sinal em 2 min: o pedido expirou")
-    return {k: t.get(k) for k in ("ssid", "estado", "motivo", "pedidoEm")}
+    return {k: t.get(k) for k in ("ssid", "reserva", "estado", "motivo", "pedidoEm")}
 
 
 def comando_pendente(dispositivo):
@@ -529,7 +544,8 @@ def executar(banco, acao, dados, autor=""):
     if acao == "arquivar":
         return arquivar(banco, dados.get("dispositivo"), autor)
     if acao == "rede":  # 2.0.0-alfa.24: trocar a rede Wi-Fi do coletor
-        return pedir_troca_rede(banco, dados.get("dispositivo"), dados.get("ssid"), dados.get("senha"), autor)
+        return pedir_troca_rede(banco, dados.get("dispositivo"), dados.get("ssid"), dados.get("senha"), autor,
+                                reserva=dados.get("reserva"))
     raise ErroDispositivo("Ação inválida.")
 
 
@@ -551,7 +567,10 @@ def lista_para_painel(banco):
 RSSI_FRACO = -75  # dBm
 FLASH_ALTA_PCT = 50  # a flash enchendo = o servidor nao esta recebendo
 NIVEL = {"rede": "critico", "repetidor": "critico", "sem_sinal": "atencao", "flash": "atencao", "relogio": "atencao",
-         "sinal_fraco": "info", "reinicios": "atencao", "novo": "info"}
+         "sinal_fraco": "info", "reinicios": "atencao", "novo": "info", "reserva": "atencao"}
+RESERVA_AVISO_S = 10 * 60  # 2.2.0: na rede reserva ha mais de 10 min -> aviso (a principal caiu?)
+MOTIVO_RESERVA = {"sem_rede": "a principal não conecta", "sem_rota": "a principal conecta, mas sem acesso",
+                  "volta": "a principal ainda falha"}
 
 
 def alertas(banco, agora=None):
@@ -645,6 +664,12 @@ def alertas(banco, agora=None):
         if isinstance(s.get("resets_1h"), int) and s["resets_1h"] > 3:
             saida.append({"tipo": "reinicios", "nivel": NIVEL["reinicios"], **base,
                           "texto": f"{s['resets_1h']} reinícios na última hora (alimentação ou ruído?): {onde(d)}"})
+        if s.get("na_reserva") is True and isinstance(s.get("reserva_s"), int) and s["reserva_s"] >= RESERVA_AVISO_S:
+            motivo = MOTIVO_RESERVA.get(str(s.get("reserva_motivo") or ""), "")
+            saida.append({"tipo": "reserva", "nivel": NIVEL["reserva"], **base,
+                          "texto": f"Na rede reserva {s.get('rede') or ''} há {s['reserva_s'] // 60} min"
+                                   f"{f' ({motivo})' if motivo else ''}; a principal {s.get('rede_principal') or ''} "
+                                   f"está fora? Volta sozinho quando ela voltar: {onde(d)}"})
     novos = [d for d in lista if d["situacao"] == "novo"]
     if novos:
         saida.append({"tipo": "novo", "nivel": NIVEL["novo"], "quantos": len(novos),

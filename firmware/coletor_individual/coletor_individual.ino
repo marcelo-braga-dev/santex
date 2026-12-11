@@ -1,13 +1,26 @@
 // =====================================================================
-// COLETOR INDIVIDUAL - firmware 4.0.0 (sistema 2.0.0) - versao de producao desde 11/12/2026
+// COLETOR INDIVIDUAL - firmware 4.1.0 (sistema 2.2.0) - rede reserva
+// 4.1.0: duas redes Wi-Fi. A PRINCIPAL e sempre a preferida; a RESERVA so
+// entra em falha real da principal e o coletor volta sozinho:
+//   - vai para a reserva se a principal nao conecta por 1 min, ou se conecta
+//     mas o painel E a VPS ficam sem resposta por 2 min (so o painel calado =
+//     computador desligado: nao troca); sinal fraco nunca troca de rede;
+//   - na reserva procura a principal a cada 1 min (sem desconectar) e volta
+//     quando a ve com sinal bom 3 vezes seguidas; a volta e testada (1 min
+//     para enviar por ela) e, se falhar, retorna a reserva e espera 5, 10,
+//     20 min antes de tentar de novo;
+//   - as duas fora: alterna entre elas a cada 1 min (a rede de socorro abre
+//     depois de 3 min sem nenhuma, como antes); todo boot comeca na principal.
+// A reserva vem pela USB (SSID2/SENHA2) ou pelo painel (comando "rede" com
+// rede2_*, assinado). Nada da reserva e gravado sem a principal confirmada.
 // Um ESP32 por maquina: le 1 contato de rele, guarda cada ciclo na flash
 // (com data/hora do RTC) e ENVIA ao servidor local (mini-PC) pela rede
 // Wi-Fi dedicada - POST /api/v2/coletor, assinado com a chave propria do
 // aparelho (HMAC-SHA256). Quem diz qual maquina e qual e o SERVIDOR (o
 // aparelho e "adotado" pelo painel); o firmware e o mesmo para todos.
 //
-// O "Coletor Coletivo" (4 maquinas num ESP32, Enfestadeiras) continua com o
-// firmware 3.3.0 em firmware/coletor_coletivo/ (sketch separado).
+// O "Coletor Coletivo" (ate 4 maquinas num ESP32) tem o firmware 3.5.0 em
+// firmware/coletor_coletivo/ (sketch separado; a mesma rede reserva).
 //
 // Contrato com o servidor: docs/firmware.md, secao "Firmware 4.0", e
 // docs/plano-2.0.md secoes 7 e 8. Resumo:
@@ -27,7 +40,7 @@
 //   GPIO 0   botao BOOT: segurar 5 s liga a rede de socorro (COLETOR-xxxxxx)
 //
 // Provisionamento (ferramentas/provisionar_coletor.py, pela USB a 115200):
-//   ID | STATUS | SSID <rede> | SENHA <senha> | SERVIDOR <http://ip[:porta]>
+//   ID | STATUS | SSID <rede> | SENHA <senha> | SSID2/SENHA2 (reserva, 4.1.0) | SERVIDOR <http://ip[:porta]>
 //   CHAVE <64 hex> | APSENHA <senha> | HORA <epoch local> | REINICIAR
 //   SIM 1 | SIM 0 | SIM -   (bancada: simula a maquina ligada/desligada/real)
 //
@@ -121,7 +134,7 @@
 #include "esp_ota_ops.h"
 #include <NetworkClientSecure.h>  // 4.0.0-alfa.10: envio direto a VPS
 
-const char *FIRMWARE_VERSAO = "4.0.0";
+const char *FIRMWARE_VERSAO = "4.1.0";
 
 // ---- pinos ----
 const uint8_t PINO_ENTRADA = 4;  // GPIO 4 (D4) - 01/12/2026: era 16 (ver o cabecalho)
@@ -149,6 +162,15 @@ const unsigned long AP_DURACAO_MS = 15UL * 60UL * 1000UL;   // a rede de socorro
 const unsigned long BOTAO_AP_MS = 5000UL;
 const int RSSI_TROCAR_AP = -75;
 const unsigned long RSSI_FRACO_POR_MS = 120000UL;
+// 4.1.0: rede reserva (ver o cabecalho)
+const unsigned long RESERVA_SEM_REDE_MS = 60000UL;    // a rede em uso nao conecta por 1 min -> a outra
+const unsigned long RESERVA_SEM_ROTA_MS = 120000UL;   // principal conectada, painel E VPS calados por 2 min
+const unsigned long RESERVA_VARRER_MS = 60000UL;      // na reserva: procura a principal a cada 1 min
+const uint8_t RESERVA_VISTAS = 3;                     // vista com sinal bom 3 vezes seguidas -> volta
+const int RSSI_VOLTAR = -78;
+const unsigned long VOLTA_TESTE_MS = 60000UL;         // a volta tem 1 min para enviar pela principal
+const unsigned long VOLTA_RECUO_MIN_MS = 5UL * 60UL * 1000UL;
+const unsigned long VOLTA_RECUO_MAX_MS = 20UL * 60UL * 1000UL;
 const unsigned long IDENTIFICAR_MS = 30000UL;
 const uint32_t HEAP_MINIMO_SEGURO = 16000;
 const uint8_t MAX_BOOTS_GUARDADOS = 8;
@@ -191,6 +213,7 @@ TaskHandle_t tarefaRedeHandle = nullptr;
 
 // ---- configuracao (NVS, gravada no provisionamento) ----
 String cfgSsid, cfgSenha, cfgServidor, cfgChave, cfgApSenha;
+String cfgSsid2, cfgSenha2;  // 4.1.0: rede reserva (vazia = sem reserva)
 volatile uint16_t cfgIntervaloS = 10;
 volatile uint16_t cfgDebounceMs = 1000;
 
@@ -659,6 +682,8 @@ void carregarConfig() {
   cfgServidor = prefs.getString("servidor", SERVIDOR_PADRAO);
   cfgChave = prefs.getString("chave", "");
   cfgApSenha = prefs.getString("apsenha", "");
+  cfgSsid2 = prefs.getString("ssid2", "");
+  cfgSenha2 = prefs.getString("senha2", "");
   // 4.0.0-alfa.9: o servidor achado sozinho so vale para o servidor configurado
   // de quando foi achado (preparar de novo ou trocar o servidor o descarta)
   srvAchado = prefs.getString("srvcfg", "") == cfgServidor ? prefs.getString("srvok", "") : String("");
@@ -769,6 +794,18 @@ String resultadoRedeSsid;
 unsigned long apLigadoEm = 0;
 unsigned long fracoDesde = 0;
 uint8_t falhasSeguidas = 0;
+// 4.1.0: rede reserva
+bool naReserva = false;
+unsigned long tentandoDesde = 0;   // inicio da tentativa (desconectado) na rede em uso
+unsigned long naRedeDesde = 0;     // desde quando esta na rede em uso (reconectar nao zera)
+unsigned long reservaDesde = 0;
+char reservaMotivo[12] = "";       // "sem_rede" | "sem_rota" | "volta"
+uint8_t vistasPrincipal = 0;
+unsigned long proximaVarredura = 0;
+unsigned long voltaTesteDesde = 0; // 0 = nao esta testando a volta
+unsigned long voltaRecuo = VOLTA_RECUO_MIN_MS;
+volatile uint32_t trocasRede = 0;
+bool temReserva() { return cfgSsid2.length() && cfgSsid2 != cfgSsid && !redeTesteDesde; }
 
 void ligarAp(const char *motivo) {
   if (apAtivo) {
@@ -802,22 +839,111 @@ void desligarAp() {
 
 void conectarMelhorAp() {
   if (!cfgSsid.length()) return;
+  if (naReserva && !temReserva()) naReserva = false;
+  const String &ssid = naReserva ? cfgSsid2 : cfgSsid;
+  const String &senha = naReserva ? cfgSenha2 : cfgSenha;
   int n = WiFi.scanNetworks(false, false, false, 200);
   int melhor = -1;
   for (int i = 0; i < n; i++) {
-    if (WiFi.SSID(i) == cfgSsid && (melhor < 0 || WiFi.RSSI(i) > WiFi.RSSI(melhor))) melhor = i;
+    if (WiFi.SSID(i) == ssid && (melhor < 0 || WiFi.RSSI(i) > WiFi.RSSI(melhor))) melhor = i;
   }
   if (melhor >= 0) {
     uint8_t bssid[6];
     memcpy(bssid, WiFi.BSSID(melhor), 6);
     int canal = WiFi.channel(melhor);
     WiFi.scanDelete();
-    WiFi.begin(cfgSsid.c_str(), cfgSenha.c_str(), canal, bssid);
+    WiFi.begin(ssid.c_str(), senha.c_str(), canal, bssid);
   } else {
     WiFi.scanDelete();
-    WiFi.begin(cfgSsid.c_str(), cfgSenha.c_str());
+    WiFi.begin(ssid.c_str(), senha.c_str());
   }
   for (uint8_t i = 0; i < 40 && WiFi.status() != WL_CONNECTED; i++) vTaskDelay(pdMS_TO_TICKS(250));
+}
+
+// 4.1.0: troca entre a principal e a reserva (so na tarefa de rede)
+void trocarRede(bool reserva, const char *motivo) {
+  naReserva = reserva;
+  trocasRede = trocasRede + 1;
+  tentandoDesde = millis();
+  naRedeDesde = millis();
+  falhasSeguidas = 0;
+  fracoDesde = 0;
+  if (reserva) {
+    reservaDesde = millis() | 1;
+    strlcpy(reservaMotivo, motivo, sizeof(reservaMotivo));
+    vistasPrincipal = 0;
+    proximaVarredura = millis() + (strcmp(motivo, "volta") == 0 ? voltaRecuo : RESERVA_VARRER_MS);
+    Serial.print(F("# Indo para a rede reserva \""));
+    Serial.print(cfgSsid2);
+    Serial.print(F("\" (motivo: "));
+    Serial.print(motivo);
+    Serial.println(F(")"));
+  } else {
+    Serial.print(F("# Voltando para a rede principal \""));
+    Serial.print(cfgSsid);
+    Serial.println('"');
+  }
+  WiFi.disconnect(false, false);
+  vTaskDelay(pdMS_TO_TICKS(200));
+  ultimaTentativaWifi = millis() - TENTAR_WIFI_MS;  // tenta ja
+}
+
+// enviou (ao painel ou a VPS) depois do instante t?
+bool enviouDepois(unsigned long t) {
+  return (ultimoEnvioOkMs && (long)(ultimoEnvioOkMs - t) > 0) || (nuvemUltimoOkMs && (long)(nuvemUltimoOkMs - t) > 0);
+}
+
+void cuidarReserva(bool conectado) {
+  if (!temReserva()) {
+    if (naReserva) trocarRede(false, "");  // a reserva foi apagada (ou ha um teste de rede): principal
+    voltaTesteDesde = 0;
+    return;
+  }
+  // a volta para a principal em teste
+  if (voltaTesteDesde) {
+    // sem a VPS no firmware, o painel calado pode ser so o computador desligado: conectar basta
+    if (conectado && (enviouDepois(voltaTesteDesde) || !nuvemAtiva())) {
+      voltaTesteDesde = 0;
+      voltaRecuo = VOLTA_RECUO_MIN_MS;
+      reservaDesde = 0;
+      reservaMotivo[0] = '\0';
+      Serial.println(F("# De volta a rede principal (enviou por ela)"));
+    } else if (millis() - voltaTesteDesde >= VOLTA_TESTE_MS) {
+      voltaTesteDesde = 0;
+      Serial.println(F("# A rede principal ainda nao funciona - de volta a reserva"));
+      trocarRede(true, "volta");
+      voltaRecuo = min(voltaRecuo * 2, VOLTA_RECUO_MAX_MS);
+    }
+    return;
+  }
+  if (!conectado) {
+    if (!tentandoDesde) tentandoDesde = millis();
+    if (millis() - tentandoDesde >= RESERVA_SEM_REDE_MS) trocarRede(!naReserva, "sem_rede");  // as duas fora: alterna
+    return;
+  }
+  if (!naReserva) {
+    // conectada, mas sem caminho: painel E VPS calados (sem a VPS no firmware,
+    // o painel calado pode ser so o computador desligado: nao troca)
+    unsigned long ref = naRedeDesde;
+    if (ultimoEnvioOkMs && (long)(ultimoEnvioOkMs - ref) > 0) ref = ultimoEnvioOkMs;
+    if (nuvemUltimoOkMs && (long)(nuvemUltimoOkMs - ref) > 0) ref = nuvemUltimoOkMs;
+    if (nuvemAtiva() && millis() - ref >= RESERVA_SEM_ROTA_MS) trocarRede(true, "sem_rota");
+    return;
+  }
+  // na reserva: procura a principal sem desconectar
+  if ((long)(millis() - proximaVarredura) < 0) return;
+  proximaVarredura = millis() + RESERVA_VARRER_MS;
+  int n = WiFi.scanNetworks(false, false, false, 150);
+  int melhor = -127;
+  for (int i = 0; i < n; i++)
+    if (WiFi.SSID(i) == cfgSsid && WiFi.RSSI(i) > melhor) melhor = WiFi.RSSI(i);
+  WiFi.scanDelete();
+  vistasPrincipal = melhor >= RSSI_VOLTAR ? vistasPrincipal + 1 : 0;
+  if (vistasPrincipal >= RESERVA_VISTAS) {
+    vistasPrincipal = 0;
+    voltaTesteDesde = millis() | 1;
+    trocarRede(false, "");
+  }
 }
 
 void gerenciarWifi() {
@@ -826,13 +952,15 @@ void gerenciarWifi() {
     wifiOk = conectado;
     if (conectado) {
       semRedeDesde = 0;
+      tentandoDesde = 0;
+      if (!naRedeDesde) naRedeDesde = millis();
       if (redeTesteDesde && WiFi.SSID() == cfgSsid) redeTesteConectou = true;
       MDNS.end();
       MDNS.begin(etiqueta.c_str());  // necessario para resolver "painel.local"
       hostServidorLocal = "";
       udpFarol.stop();  // 4.0.0-alfa.9: escuta o farol do painel
       udpFarolAberto = udpFarol.begin(DESCOBERTA_PORTA);
-      Serial.print(F("# Conectado a rede dedicada - IP "));
+      Serial.print(naReserva ? F("# Conectado a rede RESERVA - IP ") : F("# Conectado a rede dedicada - IP "));
       Serial.print(WiFi.localIP());
       Serial.print(F(", AP "));
       Serial.print(WiFi.BSSIDstr());
@@ -842,6 +970,7 @@ void gerenciarWifi() {
     } else {
       quedasWifi = quedasWifi + 1;
       semRedeDesde = millis();
+      tentandoDesde = millis();
       Serial.println(F("# Rede dedicada caiu"));
     }
   }
@@ -870,6 +999,7 @@ void gerenciarWifi() {
       conectarMelhorAp();
     }
   }
+  cuidarReserva(WiFi.status() == WL_CONNECTED);  // 4.1.0
   if (pedidoAp) {
     pedidoAp = false;
     ligarAp("botao");
@@ -986,12 +1116,45 @@ void anotarRede(const char *resultado, const String &ssid) {
 // 4.0.0-alfa.7: pedido de troca de rede na resposta do servidor
 void iniciarTesteRede(const String &ssid, const String &senha, const char *origem);
 
-void receberRede(const String &resposta) {
+// 4.1.0: reserva que chegou junto da troca de rede (gravada so com a principal confirmada)
+bool reservaPendente = false;
+String pendSsid2, pendSenha2;
+
+String decifrarSenha(const String &cifrada, const String &ts, const char *rotulo) {
+  String senha;
+  uint8_t fluxo[32];
+  for (size_t i = 0; i < cifrada.length(); i++) {
+    if (i % 32 == 0) hmacBytes(cfgChave, ts, String(rotulo) + String((unsigned)(i / 32)), fluxo);
+    senha += (char)((uint8_t)cifrada[i] ^ fluxo[i % 32]);
+  }
+  return senha;
+}
+
+void gravarReserva(Preferences &p, const String &ssid2, const String &senha2) {
+  cfgSsid2 = ssid2;
+  cfgSenha2 = senha2;
+  if (ssid2.length()) {
+    p.putString("ssid2", ssid2);
+    p.putString("senha2", senha2);
+  } else {
+    p.remove("ssid2");
+    p.remove("senha2");
+  }
+  Serial.print(F("# Rede reserva: "));
+  Serial.println(ssid2.length() ? ssid2 : String(F("(nenhuma)")));
+}
+
+void receberRede(const String &resposta, Preferences &p) {
   if (redeTesteDesde) return;  // ja testando uma
   String ts = jsonTexto(resposta, "rede_ts"), ssidHex = jsonTexto(resposta, "rede_ssid");
   String cifHex = jsonTexto(resposta, "rede_senha"), recebida = jsonTexto(resposta, "rede_assinatura");
   if (!ts.length() || !ssidHex.length() || !recebida.length()) return;
-  if (!iguaisSemPressa(hmacHex(cfgChave, ts, String("rede|") + ssidHex + "|" + cifHex), recebida)) {
+  // 4.1.0: com "rede2_ssid" (vazio = apagar a reserva) a assinatura cobre os dois
+  bool comReserva = posicaoValor(resposta, "rede2_ssid") >= 0;
+  String ssid2Hex = jsonTexto(resposta, "rede2_ssid"), cif2Hex = jsonTexto(resposta, "rede2_senha");
+  String assinado = String("rede|") + ssidHex + "|" + cifHex;
+  if (comReserva) assinado += String("|") + ssid2Hex + "|" + cif2Hex;
+  if (!iguaisSemPressa(hmacHex(cfgChave, ts, assinado), recebida)) {
     Serial.println(F("# Troca de rede recusada: assinatura errada"));
     anotarRede("falhou:assinatura", "");
     return;
@@ -1004,16 +1167,24 @@ void receberRede(const String &resposta) {
     anotarRede("falhou:dados", ssid);
     return;
   }
-  String senha;
-  uint8_t fluxo[32];
-  for (size_t i = 0; i < cifrada.length(); i++) {
-    if (i % 32 == 0) hmacBytes(cfgChave, ts, String("senha|") + String((unsigned)(i / 32)), fluxo);
-    senha += (char)((uint8_t)cifrada[i] ^ fluxo[i % 32]);
+  String senha = decifrarSenha(cifrada, ts, "senha|");
+  String ssid2, senha2;
+  if (comReserva) {
+    String cif2;
+    if (!deHex(ssid2Hex, ssid2) || !deHex(cif2Hex, cif2) || ssid2.length() > 32 || cif2.length() > 63 || ssid2 == ssid) {
+      anotarRede("falhou:dados", ssid);
+      return;
+    }
+    senha2 = decifrarSenha(cif2, ts, "senha2|");
   }
   if (ssid == cfgSsid && senha == cfgSenha) {
-    anotarRede("ok", ssid);  // ja era essa
+    if (comReserva) gravarReserva(p, ssid2, senha2);  // a principal fica: so a reserva muda
+    anotarRede("ok", ssid);
     return;
   }
+  reservaPendente = comReserva;
+  pendSsid2 = ssid2;
+  pendSenha2 = senha2;
   iniciarTesteRede(ssid, senha, "painel");
 }
 
@@ -1026,6 +1197,9 @@ void iniciarTesteRede(const String &ssid, const String &senha, const char *orige
   cfgSenha = senha;
   redeTesteDesde = millis() | 1;
   redeTesteConectou = false;
+  naReserva = false;  // 4.1.0: o teste e sempre da (nova) principal
+  voltaTesteDesde = 0;
+  naRedeDesde = millis();
   anotarRede("testando", ssid);
   Serial.print(F("# Troca de rede pedida ("));
   Serial.print(origem);
@@ -1058,6 +1232,9 @@ void confirmarRede(Preferences &p) {
   p.putString("senha", cfgSenha);
   redeTesteDesde = 0;
   redeAntigaSenha = "";
+  if (reservaPendente) gravarReserva(p, pendSsid2, pendSenha2);  // 4.1.0
+  reservaPendente = false;
+  pendSenha2 = "";
   anotarRede("ok", cfgSsid);
   Serial.println(F("# Rede nova confirmada (o servidor respondeu por ela) - gravada"));
 }
@@ -1070,6 +1247,8 @@ void verificarTesteRede() {
   cfgSenha = redeAntigaSenha;
   redeAntigaSenha = "";
   redeTesteDesde = 0;
+  reservaPendente = false;  // 4.1.0: a reserva nova so valia com a principal nova
+  pendSenha2 = "";
   anotarRede(redeTesteConectou ? "falhou:servidor" : "falhou:rede", nova);
   semRedeDesde = millis();  // a rede antiga ganha os 3 min dela antes da de socorro
   Serial.print(F("# A rede nova nao funcionou ("));
@@ -1166,8 +1345,23 @@ String saudeJson() {
   }
   if (otaPendente) j += F(",\"ota_pendente\":true");
   j += F(",\"rede\":\"");  // 4.0.0-alfa.7: a rede em uso (sem a senha)
-  j += escaparJson(cfgSsid);
+  j += escaparJson(naReserva ? cfgSsid2 : cfgSsid);
   j += '"';
+  if (cfgSsid2.length()) {  // 4.1.0: rede reserva
+    j += F(",\"rede_principal\":\"");
+    j += escaparJson(cfgSsid);
+    j += F("\",\"rede_reserva\":\"");
+    j += escaparJson(cfgSsid2);
+    j += F("\",\"trocas_rede\":");
+    j += trocasRede;
+    if (naReserva && reservaDesde) {
+      j += F(",\"na_reserva\":true,\"reserva_s\":");
+      j += (millis() - reservaDesde) / 1000UL;
+      j += F(",\"reserva_motivo\":\"");
+      j += reservaMotivo;
+      j += '"';
+    }
+  }
   if (resultadoRede[0]) {
     j += F(",\"rede_troca\":\"");
     j += resultadoRede;
@@ -1623,7 +1817,7 @@ int enviarLote(Preferences &p, WiFiClient &cliente, HTTPClient &http) {
     if (comando == "ota") {
       atualizarPeloWifi(jsonTexto(resposta, "ota_url"), jsonTexto(resposta, "ota_sha256"), jsonTexto(resposta, "ota_versao"));
     } else if (comando == "rede") {
-      receberRede(resposta);
+      receberRede(resposta, p);
     } else if (comando.length()) {
       aplicarComando(comando);
     }
@@ -1921,6 +2115,8 @@ String infoJson() {
   j += provisionado() ? F("true") : F("false");
   j += F(",\"ssid\":\"");
   j += escaparJson(cfgSsid);
+  j += F("\",\"ssid2\":\"");  // 4.1.0
+  j += escaparJson(cfgSsid2);
   j += F("\",\"servidor\":\"");
   j += escaparJson(cfgServidor);
   j += F("\",\"wifi\":");
@@ -2024,6 +2220,8 @@ void responderPagina() {
   linha(h, "Memória dos ciclos", String((unsigned)((ultimoIdCiclo - apagadoAte) * 100UL / CAPACIDADE_REGISTROS)) + F("% usada"));
   linha(h, "Memória livre", String(ESP.getFreeHeap() / 1024UL) + F(" KB"));
   linha(h, "Leitura", String(F("envio a cada ")) + cfgIntervaloS + F(" s · filtro de ") + cfgDebounceMs + F(" ms · entrada GPIO 4"));
+  if (cfgSsid2.length())  // 4.1.0
+    linha(h, "Rede reserva", escaparHtml(cfgSsid2) + (naReserva ? String(F(" · <b>em uso</b> (")) + reservaMotivo + ")" : String(F(" · em espera"))));
   if (resultadoRede[0]) linha(h, "Troca de rede", String(resultadoRede) + F(" · ") + escaparHtml(resultadoRedeSsid));
   if (resultadoOta[0]) linha(h, "Atualização", escaparHtml(resultadoOta));
   h += F("</table><p style='color:#666;font-size:13px'><a href=/info>dados completos (JSON)</a>");
@@ -2236,6 +2434,17 @@ void tratarComando(String cmd) {
     prefs.putString("senha", valor);
     cfgSenha = valor;
     Serial.println(F("OK SENHA"));
+  } else if (nome == "SSID2") {  // 4.1.0: rede reserva (vazio = apagar)
+    if (valor.length() > 32 || (valor.length() && valor == cfgSsid)) { Serial.println(F("ERRO SSID2")); return; }
+    if (valor.length()) prefs.putString("ssid2", valor);
+    else { prefs.remove("ssid2"); prefs.remove("senha2"); cfgSenha2 = ""; }
+    cfgSsid2 = valor;
+    Serial.println(F("OK SSID2"));
+  } else if (nome == "SENHA2") {
+    if (valor.length() > 63) { Serial.println(F("ERRO SENHA2")); return; }
+    prefs.putString("senha2", valor);
+    cfgSenha2 = valor;
+    Serial.println(F("OK SENHA2"));
   } else if (nome == "SERVIDOR") {
     valor.trim();
     while (valor.endsWith("/")) valor.remove(valor.length() - 1);

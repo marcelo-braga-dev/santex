@@ -134,7 +134,8 @@ class Aparelho:
             raise ErroProvisionamento("STATUS ilegível") from None
 
 
-def provisionar(aparelho, mestra, ssid, senha, servidor, ap_senha="", hora=None, reiniciar=True, tentativas_id=10):
+def provisionar(aparelho, mestra, ssid, senha, servidor, ap_senha="", hora=None, reiniciar=True, tentativas_id=10,
+                ssid2="", senha2=""):
     """Provisiona e confere. Devolve o STATUS final (dict). Nunca registra a
     chave nem as senhas no log."""
     if not mestra:
@@ -143,6 +144,11 @@ def provisionar(aparelho, mestra, ssid, senha, servidor, ap_senha="", hora=None,
         raise ErroProvisionamento("rede Wi-Fi (SSID) vazia ou com mais de 32 caracteres")
     if len(senha or "") > 63 or (senha and len(senha) < 8):
         raise ErroProvisionamento("senha da rede Wi-Fi: de 8 a 63 caracteres (WPA2)")
+    ssid2 = (ssid2 or "").strip()
+    if len(ssid2) > 32 or (ssid2 and ssid2 == ssid):
+        raise ErroProvisionamento("a rede reserva precisa ser diferente da principal (até 32 caracteres)")
+    if ssid2 and senha2 and not 8 <= len(senha2) <= 63:
+        raise ErroProvisionamento("senha da rede reserva: de 8 a 63 caracteres (WPA2)")
     servidor = (servidor or "").strip().rstrip("/")
     if not servidor.startswith("http://"):
         raise ErroProvisionamento("servidor precisa começar com http:// (ex.: http://<IP-do-computador>)")
@@ -151,13 +157,24 @@ def provisionar(aparelho, mestra, ssid, senha, servidor, ap_senha="", hora=None,
     chave = receptor_push.chave_do_aparelho(mestra, dispositivo)
     aparelho.comando(f"SSID {ssid}")
     aparelho.comando(f"SENHA {senha or ''}", "SENHA")  # vazia = rede aberta
+    if ssid2:  # 2.2.0: rede reserva (firmware 4.1.0)
+        try:
+            aparelho.comando(f"SSID2 {ssid2}", "SSID2")
+        except ErroProvisionamento:
+            raise ErroProvisionamento("a rede reserva precisa do firmware 4.1.0 ou mais nova no coletor: "
+                                      "grave o firmware deste computador junto (ou prepare sem a reserva)") from None
+        aparelho.comando(f"SENHA2 {senha2 or ''}", "SENHA2")
     aparelho.comando(f"SERVIDOR {servidor}")
     aparelho.comando(f"CHAVE {chave}")
     if ap_senha and len(ap_senha) >= 8:
         aparelho.comando(f"APSENHA {ap_senha}")
     aparelho.comando(f"HORA {hora if hora is not None else hora_local_epoch()}")
     st = aparelho.status()
-    if st.get("dispositivo") != dispositivo or not st.get("provisionado") or st.get("ssid") != ssid or st.get("servidor") != servidor:
+    if not ssid2 and st.get("ssid2"):  # sem reserva escolhida: apaga a que estava
+        aparelho.comando("SSID2", "SSID2")
+        st = aparelho.status()
+    if st.get("dispositivo") != dispositivo or not st.get("provisionado") or st.get("ssid") != ssid or st.get("servidor") != servidor \
+            or (ssid2 and st.get("ssid2") != ssid2):
         raise ErroProvisionamento("o STATUS do aparelho não confere com o que foi gravado")
     if reiniciar:
         aparelho.comando("REINICIAR")
@@ -372,7 +389,8 @@ def ler_aparelho(porta):
         raise
 
 
-def preparar_pela_usb(porta, mestra, ssid, senha, servidor, ap_senha="", registro=None, gravar=None, apagar=False):
+def preparar_pela_usb(porta, mestra, ssid, senha, servidor, ap_senha="", registro=None, gravar=None, apagar=False,
+                      ssid2="", senha2=""):
     """Provisiona pela USB (o que o terminal fazia) e devolve o STATUS.
     2.0.0-alfa.13: gravar = [(endereco, arquivo)] grava o firmware antes
     (apagar=True apaga a flash inteira antes - placa nova ou com outro
@@ -386,7 +404,7 @@ def preparar_pela_usb(porta, mestra, ssid, senha, servidor, ap_senha="", registr
             with _abrir(porta) as ser:
                 # depois de gravar, a 1a partida formata a memoria dos ciclos: espera mais
                 st = provisionar(Aparelho(ser, log=lambda *_: None), mestra, ssid, senha, servidor, ap_senha=ap_senha,
-                                 tentativas_id=30 if gravar else 10)
+                                 tentativas_id=30 if gravar else 10, ssid2=ssid2, senha2=senha2)
         except ErroProvisionamento:
             raise
         except Exception as erro:  # noqa: BLE001 - 2.0.0-alfa.16: a Serial caiu no meio
@@ -498,7 +516,7 @@ def _versao_tupla(v):
     return tuple(int(x) for x in achou.groups()) if achou else (0, 0, 0)
 
 
-def preparar_coletivo_pela_usb(porta, ssid, senha, gravar=None, apagar=False, registro=None):
+def preparar_coletivo_pela_usb(porta, ssid, senha, gravar=None, apagar=False, registro=None, ssid2="", senha2=""):
     """2.1.0: grava (opcional) o firmware do Coletor Coletivo, acerta a
     hora e grava a rede Wi-Fi (comando WIFI do 3.4.0). Devolve a situacao
     ({"dispositivo", "firmware", "rede", ...}). A senha nunca vai para log."""
@@ -506,6 +524,11 @@ def preparar_coletivo_pela_usb(porta, ssid, senha, gravar=None, apagar=False, re
         raise ErroProvisionamento("informe a rede Wi-Fi (até 32 caracteres)")
     if senha and not 8 <= len(senha.encode("utf-8")) <= 63:
         raise ErroProvisionamento("a senha do Wi-Fi precisa ter de 8 a 63 caracteres")
+    ssid2 = (ssid2 or "").strip()
+    if len(ssid2.encode("utf-8")) > 32 or (ssid2 and ssid2 == ssid):
+        raise ErroProvisionamento("a rede reserva precisa ser diferente da principal (até 32 caracteres)")
+    if ssid2 and senha2 and not 8 <= len(senha2.encode("utf-8")) <= 63:
+        raise ErroProvisionamento("a senha da rede reserva precisa ter de 8 a 63 caracteres")
     _esperar_porta_estavel(porta)
     with _trava_usb:
         try:
@@ -527,7 +550,13 @@ def preparar_coletivo_pela_usb(porta, ssid, senha, gravar=None, apagar=False, re
                 time.sleep(0.4)
                 ser.reset_input_buffer()
                 senha_hex = senha.encode("utf-8").hex() if senha else "-"
-                ser.write(f"WIFI {ssid.encode('utf-8').hex()} {senha_hex}\n".encode("ascii"))
+                linha = f"WIFI {ssid.encode('utf-8').hex()} {senha_hex}"
+                if _versao_tupla(st.get("firmware")) >= (3, 5, 0):  # 2.2.0: rede reserva ("- -" = sem reserva)
+                    linha += (f" {ssid2.encode('utf-8').hex()} {senha2.encode('utf-8').hex() if senha2 else '-'}" if ssid2 else " - -")
+                elif ssid2:
+                    raise ErroProvisionamento(f"a rede reserva precisa do firmware 3.5.0 no Coletor Coletivo (está no "
+                                              f"{st.get('firmware')}): grave o firmware atual junto (marque a opção de gravar).")
+                ser.write((linha + "\n").encode("ascii"))
                 ser.flush()
                 fim = time.monotonic() + 6.0
                 resposta = ""
@@ -549,7 +578,7 @@ def preparar_coletivo_pela_usb(porta, ssid, senha, gravar=None, apagar=False, re
         finally:
             _progresso("", 0)
     st = {k: v for k, v in st.items() if k != "senha"}
-    st.update(rede=ssid, tipo="coletivo")
+    st.update(rede=ssid, tipo="coletivo", rede_reserva=ssid2)
     if registro:
         try:
             registrar({"dispositivo": st["dispositivo"], "etiqueta": "coletivo", "firmware": st.get("firmware", "")},

@@ -64,6 +64,7 @@ class TestePaginaColetores(unittest.TestCase):
         # campos dos formularios montados com prefixo: id="${pre}-setor" (dvu-, dvw-, dv-)
         sufixos = set(re.findall(r'id="\$\{pre\}-([\w-]+)"', self.js_disp))
         criados |= {f"{p}-{x}" for p in ("dv", "dvu", "dvw") for x in sufixos}
+        criados |= set(re.findall(r'seletorReserva\("([\w-]+)"', self.js_disp))  # 2.2.0: campo da rede reserva
         faltando = sorted(i for i in usados - criados if f'id="{i}"' not in self.html)
         self.assertEqual(faltando, [])
 

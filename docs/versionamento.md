@@ -7,9 +7,9 @@ Vale desde a **2.0.0** (11/12/2026).
 
 | Componente | Versão atual | Onde fica o número | Tag no git |
 |---|---|---|---|
-| **App** (notebook da fábrica + VPS: o mesmo código) | **2.1.0** | `APP_VERSAO` em `app/servidor.py` | `v2.1.0` |
-| **Firmware do Coletor Individual** (um ESP32 por máquina) | **4.0.0** | `FIRMWARE_VERSAO` em `firmware/coletor_individual/coletor_individual.ino` | `fw-individual-v4.0.0` |
-| **Firmware do Coletor Coletivo** (até 4 máquinas por placa) | **3.4.0** | `FIRMWARE_VERSAO` em `firmware/coletor_coletivo/coletor_coletivo.ino` | `fw-coletivo-v3.4.0` |
+| **App** (notebook da fábrica + VPS: o mesmo código) | **2.2.0** | `APP_VERSAO` em `app/servidor.py` | `v2.2.0` |
+| **Firmware do Coletor Individual** (um ESP32 por máquina) | **4.1.0** | `FIRMWARE_VERSAO` em `firmware/coletor_individual/coletor_individual.ino` | `fw-individual-v4.1.0` |
+| **Firmware do Coletor Coletivo** (até 4 máquinas por placa) | **3.5.0** | `FIRMWARE_VERSAO` em `firmware/coletor_coletivo/coletor_coletivo.ino` | `fw-coletivo-v3.5.0` |
 | **Programa remoto** (`Painel de Produção.exe`, só abre a VPS) | **1.2.1** | `VERSAO` em `remoto/painel_remoto.py` | entra na tag do app que o publicou |
 
 No painel, a versão de um firmware aparece sempre com a sigla dele: **CI**
@@ -21,7 +21,8 @@ O app leva dentro dele os dois firmwares (`ferramentas/compilar_firmware.py
 
 | App | Coletor Individual | Coletor Coletivo | Programa remoto |
 |---|---|---|---|
-| 2.1.0 | 4.0.0 | 3.4.0 | 1.2.1 |
+| 2.2.0 | 4.1.0 | 3.5.0 | 1.2.1 |
+| 2.1.0 (não implantada) | 4.0.0 | 3.4.0 | 1.2.1 |
 | 2.0.0 | 4.0.0 | 3.3.0 | 1.2.1 |
 | 1.7.5 | — | 3.2.x | 1.2.x |
 

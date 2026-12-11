@@ -48,7 +48,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from caminhos import dir_backup, dir_base_bundle, dir_dados_usuario
 
-APP_VERSAO = "2.1.0"
+APP_VERSAO = "2.2.0"
 MODO_NUVEM = os.environ.get("PAINEL_MODO", "").strip().lower() == "nuvem"
 # porta padrao da web: http://painel.local (sem ":porta"); na VPS fica atras do Caddy
 PORTA_SERVIDOR = int(os.environ.get("PAINEL_PORTA") or (8080 if MODO_NUVEM else 80))
@@ -1691,6 +1691,9 @@ class Handler(BaseHTTPRequestHandler):
         if acao == "rede":  # 2.0.0-alfa.25: rede escolhida no cadastro (a senha fica no servidor)
             ssid = str(corpo.get("ssid") or "").strip()
             corpo["senha"] = _senha_da_rede(ssid, str(corpo.get("senha") or ""))
+            if "reserva" in corpo and corpo["reserva"] is not None:  # 2.2.0: "" = sem reserva
+                r = str(corpo.get("reserva") or "").strip()
+                corpo["reserva"] = (r, _senha_da_rede(r, "") or "") if r else ("", "")
         if acao in ("atualizar", "atualizar_todos"):  # firmware pelo Wi-Fi
             meta = _firmware_coletor()
             if not meta:
@@ -1802,10 +1805,12 @@ class Handler(BaseHTTPRequestHandler):
                     self._responder_json({"ok": False, "erro": "Essa placa é um Coletor Coletivo: para transformá-la em Coletor "
                                           "Individual, confirme a troca de tipo (a memória da placa é apagada)."}, status=409)
                     return
+            reserva = str(corpo.get("reserva") or "").strip()  # 2.2.0: rede reserva (do cadastro de redes)
             st = provisionar_coletor.preparar_pela_usb(
                 porta, receptor_push.chave_mestra(), ssid, senha, servidor, ap_senha=provisionar_coletor.senha_ap(),
                 registro=os.path.join(dir_dados_usuario(), "coletores_provisionados.csv"),
-                gravar=gravar, apagar=bool(corpo.get("apagar")))
+                gravar=gravar, apagar=bool(corpo.get("apagar")),
+                ssid2=reserva, senha2=(_senha_da_rede(reserva, "") or "") if reserva else "")
         except provisionar_coletor.ErroProvisionamento as erro:
             self._responder_json({"ok": False, "erro": str(erro)[:1].upper() + str(erro)[1:]}, status=400)
             return
@@ -1834,9 +1839,11 @@ class Handler(BaseHTTPRequestHandler):
             self._responder_json({"ok": False, "erro": "Setor não encontrado."}, status=400)
             return
         try:
+            reserva = str(corpo.get("reserva") or "").strip()  # 2.2.0: rede reserva
             st = provisionar_coletor.preparar_coletivo_pela_usb(
                 porta, ssid, senha, gravar=gravar, apagar=bool(corpo.get("apagar")),
-                registro=os.path.join(dir_dados_usuario(), "coletores_provisionados.csv"))
+                registro=os.path.join(dir_dados_usuario(), "coletores_provisionados.csv"),
+                ssid2=reserva, senha2=(_senha_da_rede(reserva, "") or "") if reserva else "")
         except provisionar_coletor.ErroProvisionamento as erro:
             self._responder_json({"ok": False, "erro": str(erro)[:1].upper() + str(erro)[1:]}, status=400)
             return

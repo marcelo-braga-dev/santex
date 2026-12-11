@@ -67,7 +67,7 @@ Um coletor é **um tipo** (Individual: 1 máquina; Coletivo: até 4) com o
   O painel não deixa ter dois Coletivos ativos: o outro vira reserva, com
   aviso.
 
-### Etapa 2 — 2.2.0
+### Etapa 2 — 2.3.0
 - **Vários Coletores Coletivos ao mesmo tempo**:
   - um leitor por Coletivo ativo, achado pelo aviso UDP que já traz o id
     (`HORIMETRO-COLETIVO 1 <id>`), nunca por `horimetro.local` (nome
@@ -82,10 +82,10 @@ Um coletor é **um tipo** (Individual: 1 máquina; Coletivo: até 4) com o
 - A aba do Coletor Coletivo já é escolhida por coletor (etapa 1); na etapa 2
   o diagnóstico ao vivo passa a ser o do Coletivo escolhido.
 
-### Etapa 3 — 2.2.0
+### Etapa 3 — 2.3.0
 - Ondas também para os Coletivos (canário, conferência e parada).
 - Avisos de "caminho único" e status na VPS (pendência da 2.0).
-- Revisão final, documentação e lançamento 2.2.0.
+- Revisão final, documentação e lançamento 2.3.0.
 
 ## 4. Segurança e cuidados
 
