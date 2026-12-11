@@ -965,10 +965,14 @@ class EnviadorConfig:
         self._proximo_teste_reenvio = 0.0
         self._trava = threading.Lock()
         self._status["ao_vivo"] = {"ultimo_envio": "", "esp_direto_s": None, "repassando": False, "erro": ""}
+        # 2.0.0-alfa.30: cadastro dos Coletores Individuais -> VPS (caminho duplo)
+        self._status["coletores"] = {"ultimo_envio": "", "quantos": 0, "comChave": 0, "erro": ""}
+        self._coletores_hash, self._coletores_ok, self._coletores_proximo = None, 0.0, 0.0
 
     def status(self):
         with self._trava:
-            return {**self._status, "historico": dict(self._status["historico"]), "ao_vivo": dict(self._status["ao_vivo"])}
+            return {**self._status, "historico": dict(self._status["historico"]), "ao_vivo": dict(self._status["ao_vivo"]),
+                    "coletores": dict(self._status["coletores"])}
 
     # -- estado ao vivo -> VPS (1.7.0: notebook como segunda fonte) ---------
     def _setores_envio(self):
@@ -1029,6 +1033,47 @@ class EnviadorConfig:
                 self._status["ao_vivo"].update(ultimo_envio=_agora_iso(), esp_direto_s=esp_s,
                                                repassando=bool(r.get("ao_vivo_aplicado")), erro="")
         return rapido
+
+    # -- cadastro dos Coletores Individuais -> VPS (2.0.0-alfa.30) ----------
+    def enviar_coletores(self, forcar=False):
+        """Manda o cadastro (com as chaves de cada aparelho ativo) quando muda,
+        no maximo a cada 60 s, e a cada 10 min mesmo sem mudanca (a VPS
+        reinstalada se recupera sozinha). Devolve True se enviou."""
+        import coletores_nuvem  # aqui dentro: evita import circular (receptor_push -> monitor_wifi)
+        from receptor_push import chave_mestra
+        cfg = config_nuvem_app(self.dir_dados)
+        agora = time.monotonic()
+        if not cfg["url"] or (not forcar and agora < self._coletores_proximo):
+            return False
+        corpo = coletores_nuvem.cadastro_para_vps(self.banco, chave_mestra())
+        resumo = coletores_nuvem.resumo_cadastro(corpo)
+        if not forcar and resumo == self._coletores_hash and agora - self._coletores_ok < coletores_nuvem.REENVIAR_S:
+            return False
+        self._coletores_proximo = agora + coletores_nuvem.INTERVALO_S
+        req = urllib.request.Request(cfg["url"] + "/api/nuvem/coletores", method="POST",
+                                     data=json.dumps(corpo, ensure_ascii=False).encode("utf-8"),
+                                     headers={"Content-Type": "application/json", "X-Chave-Nuvem": cfg["chave"]})
+        try:
+            with urllib.request.urlopen(req, timeout=self.TIMEOUT_S) as resp:
+                r = json.loads(resp.read().decode("utf-8"))
+        except HTTPError as erro:
+            if erro.code == 404:  # VPS antiga, sem o caminho duplo: tenta de novo depois
+                self._coletores_proximo = agora + coletores_nuvem.VPS_ANTIGA_ESPERA_S
+                motivo = "a VPS ainda não recebe os coletores direto (versão antiga)"
+            else:
+                motivo = f"VPS respondeu {erro.code}"
+            with self._trava:
+                self._status["coletores"].update(erro=motivo)
+            return False
+        except (OSError, ValueError) as erro:
+            with self._trava:
+                self._status["coletores"].update(erro=f"sem conexão com a VPS ({erro})")
+            return False
+        self._coletores_hash, self._coletores_ok = resumo, agora
+        with self._trava:
+            self._status["coletores"].update(ultimo_envio=_agora_iso(), quantos=int(r.get("coletores") or 0),
+                                             comChave=int(r.get("comChave") or 0), erro="")
+        return True
 
     def _atualizar_historico(self, **campos):
         with self._trava:
@@ -1360,6 +1405,11 @@ class EnviadorConfig:
                         self.enviar_historico()
                     except Exception as erro:  # noqa: BLE001
                         self._atualizar_historico(erro=f"{type(erro).__name__}: {erro}")
+                try:
+                    self.enviar_coletores()
+                except Exception as erro:  # noqa: BLE001 - nunca derruba o app
+                    with self._trava:
+                        self._status["coletores"].update(erro=f"{type(erro).__name__}: {erro}")
                 try:
                     esp_atrasado = self.enviar_ao_vivo()
                 except Exception as erro:  # noqa: BLE001

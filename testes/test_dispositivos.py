@@ -419,5 +419,22 @@ class TesteTrocaDeRede(unittest.TestCase):
         self.assertNotIn("rede_senha", resp)
 
 
+
+class TesteRedePropria(unittest.TestCase):
+    """2.0.0-alfa.26: abrir/fechar a rede propria do coletor pelo painel."""
+
+    def test_so_com_firmware_novo(self):
+        b = novo_banco()
+        dispositivos.registrar_contato(b, "esp-0000000000A1", "unitario", "4.0.0-alfa.7")
+        with self.assertRaises(ErroDispositivo):
+            dispositivos.executar(b, "ap_abrir", {"dispositivo": "esp-0000000000A1"})
+        dispositivos.registrar_contato(b, "esp-0000000000A1", "unitario", "4.0.0-alfa.8")
+        r = dispositivos.executar(b, "ap_abrir", {"dispositivo": "esp-0000000000A1"})
+        self.assertEqual(r["comandoPendente"], "ap_abrir")
+        self.assertEqual(dispositivos.retirar_comando("esp-0000000000A1"), "ap_abrir")
+        dispositivos.executar(b, "ap_fechar", {"dispositivo": "esp-0000000000A1"})
+        self.assertEqual(dispositivos.retirar_comando("esp-0000000000A1"), "ap_fechar")
+
+
 if __name__ == "__main__":
     unittest.main()

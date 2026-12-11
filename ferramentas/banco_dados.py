@@ -1204,6 +1204,15 @@ class BancoDados:
             self._conn.execute("UPDATE dispositivo_atribuicoes SET ate = ? WHERE dispositivo = ? AND ate IS NULL",
                                (quando, dispositivo))
 
+    def substituir_atribuicoes(self, dispositivo, lista):
+        """2.0.0-alfa.30 (SO na VPS): o historico de atribuicoes do aparelho
+        passa a ser o do notebook. lista = [(setor, maquina, de, ate), ...]."""
+        with self._lock, self._conn:
+            self._conn.execute("DELETE FROM dispositivo_atribuicoes WHERE dispositivo = ?", (dispositivo,))
+            self._conn.executemany(
+                "INSERT INTO dispositivo_atribuicoes (dispositivo, setor, maquina, de, ate, autor) VALUES (?, ?, ?, ?, ?, 'notebook')",
+                [(dispositivo, setor, maquina, de, ate) for setor, maquina, de, ate in lista])
+
     def atribuicoes(self, dispositivo=None, setor=None, maquina=None):
         filtro, args = [], []
         for campo, valor in (("dispositivo", dispositivo), ("setor", setor), ("maquina", maquina)):

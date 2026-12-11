@@ -329,7 +329,8 @@ def renomear(banco, dispositivo, apelido, autor=""):
 # Ficam so na memoria: vao na resposta do proximo envio do aparelho (a cada
 # ~10 s) e expiram se ele nao aparecer. Nao vale para o Coletor Coletivo (3.x
 # nao entende comandos).
-COMANDOS = ("identificar", "reiniciar", "ota")  # "ota" = atualizar o firmware pelo Wi-Fi
+COMANDOS = ("identificar", "reiniciar", "ota", "ap_abrir", "ap_fechar")  # "ota" = atualizar o firmware pelo Wi-Fi
+FIRMWARE_REDE_PROPRIA = "4.0.0-alfa.8"  # 2.0.0-alfa.26: abrir/fechar a rede propria do coletor pelo painel
 VALIDADE_COMANDO_S = 120
 _comandos = {}
 _trava_comandos = threading.Lock()
@@ -431,13 +432,19 @@ def comando_pendente(dispositivo):
 
 
 ACOES = {"adotar", "liberar", "trocar", "bloquear", "desbloquear", "renomear", "identificar", "reiniciar", "atualizar", "aprovar",
-         "arquivar", "rede"}
+         "arquivar", "rede", "ap_abrir", "ap_fechar"}
 
 
 def executar(banco, acao, dados, autor=""):
     """POST /dispositivos {"acao": ..., ...} -> registro do aparelho."""
     if acao in ("identificar", "reiniciar"):
         return pedir_comando(banco, dados.get("dispositivo"), acao)
+    if acao in ("ap_abrir", "ap_fechar"):  # 2.0.0-alfa.26: rede propria do coletor (diagnostico)
+        d = _exigir(banco, dados.get("dispositivo"))
+        import firmware_coletor  # noqa: PLC0415 (so aqui; evita import circular)
+        if firmware_coletor.chave_versao(d.get("firmware") or "") < firmware_coletor.chave_versao(FIRMWARE_REDE_PROPRIA):
+            raise ErroDispositivo(f"Abrir a rede do coletor precisa do firmware {FIRMWARE_REDE_PROPRIA} ou mais nova: atualize o coletor antes.")
+        return pedir_comando(banco, d["dispositivo"], acao)
     if acao == "aprovar":
         return aprovar(banco, dados.get("dispositivo"), autor)
     if acao == "atualizar":  # firmware pelo Wi-Fi (o servidor confere antes se ha um .bin enviado)

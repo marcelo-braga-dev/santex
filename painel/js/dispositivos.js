@@ -39,6 +39,34 @@
   let estado = null; // resposta do GET /dispositivos
   let aberto = null; // {tipo: "adotar"|"trocar"|"renomear"|"rede", id}
   const FIRMWARE_TROCA_REDE = "4.0.0-alfa.7"; // 2.0.0-alfa.24: troca da rede Wi-Fi pelo painel
+  const FIRMWARE_REDE_PROPRIA = "4.0.0-alfa.8"; // 2.0.0-alfa.26: abrir a rede do coletor pelo painel
+  // 2.0.0-alfa.25: cadastro das redes Wi-Fi (so neste computador; sem as senhas)
+  let redesWifi = null;        // [{id, ssid, temSenha, emUso}] ou null (nao carregado / sem acesso)
+  let redeEditando = null;     // null | "nova" | id da rede em edicao
+  let msgRedes = null;         // {texto, ok}
+  async function buscarRedes() {
+    if (N.modoNuvem || !(estado && estado.esteComputador)) { redesWifi = null; return; }
+    try {
+      const res = await fetch(N.CONTROLE_URL + "/redes-wifi", { cache: "no-store", headers: N.cabecalhosControle() });
+      const d = await res.json();
+      if (res.ok && d.ok) redesWifi = d.redes || [];
+    } catch (e) { /* sem servidor: fica a ultima lista */ }
+  }
+  const redePorSsid = (ssid) => (redesWifi || []).find((r) => r.ssid === ssid);
+  // select "rede salva | outra rede" dos formularios (pre: dvu, dvw, dv-rede)
+  function seletorRede(pre, ssidAtual, dis, excluir) {
+    const lista = (redesWifi || []).filter((r) => r.ssid !== excluir);
+    const sel = lista.find((r) => r.ssid === ssidAtual) || (ssidAtual === undefined || ssidAtual === null ? lista[0] : null);
+    const ops = lista.map((r) => `<option value="${esc(r.ssid)}"${sel && sel.id === r.id ? " selected" : ""}>${esc(r.ssid)}${r.temSenha ? "" : " (rede aberta)"}</option>`).join("") +
+      `<option value=""${sel ? "" : " selected"}>Outra rede (digitar)…</option>`;
+    return { html: `<select class="select" id="${pre}-rede-sel"${dis}>${ops}</select>`, salva: !!sel };
+  }
+  function ssidDoForm(pre) {
+    const sel = $(`${pre}-rede-sel`);
+    if (sel && sel.value) return sel.value;
+    const campo = $(`${pre}-ssid`);
+    return campo ? campo.value.trim() : "";
+  }
   let ocupado = false;
   let timer = null;
   // "+ Novo coletor (USB)": {portas, servidores, rede, leituraPeloCabo, placa, ocupado, msg, ok}
@@ -62,7 +90,7 @@
   function etiquetaCurta(etq) { const m = /^(C[IC]-)([0-9A-F]+)$/i.exec(etq || ""); return m ? m[1].toUpperCase() + m[2].slice(-3).toUpperCase() : (etq || ""); }
   // 2.0.0-alfa.21: o coletor e chamado pelo Nome (campo "apelido" no banco); sem nome, pela etiqueta
   // a etiqueta (CI-xxxxxx) so aparece quando o coletor ainda nao tem nome; senao, so na dica do mouse e na busca
-  function nomeColetor(d) { return (d && d.apelido) || etiqueta(d.dispositivo); }
+  function nomeColetor(d) { return (d && d.apelido) || (d && d.perfil === "multi" ? "Coletor Coletivo" : etiqueta(d.dispositivo)); }
   function chamar(id) { const d = (estado.dispositivos || []).find((x) => x.dispositivo === id); return d ? nomeColetor(d) : etiqueta(id); }
 
   function nomeSetor(slug) {
@@ -77,6 +105,18 @@
     if (s < 3600) return `há ${Math.round(s / 60)} min`;
     if (s < 86400) return `há ${Math.round(s / 3600)} h`;
     return `há ${Math.round(s / 86400)} dia(s)`;
+  }
+
+  // 2.0.0-alfa.27: "3 d 4 h", "2 h 10 min", "5 min"
+  function duracaoCurta(seg) {
+    const s = Math.max(0, Math.round(seg)), d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+    return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : `${m} min`;
+  }
+
+  // 2.0.0-alfa.27: Coletor Coletivo - versao mais antiga que a que veio com o app
+  function coletivoDesatualizado(d) {
+    const atual = estado && estado.firmwareColetivo;
+    return !!(atual && d.perfil === "multi" && d.firmware && compararVersao(d.firmware, atual) < 0);
   }
 
   // 2.0.0-alfa.17: icone de barrinhas (4 bom, 3 ok, 2 fraco, 1 ruim) e icone "sem sinal"
@@ -154,12 +194,49 @@
   function formRede(d) {
     const atual = (d.saude || {}).rede || "";
     return `<div class="dv-form"><div class="dv-form-titulo">Trocar a rede Wi-Fi de ${esc(nomeColetor(d))}${atual ? ` <small>(hoje: ${esc(atual)})</small>` : ""}</div>` +
-      `<div class="dv-campos"><label class="config-field c-5">Rede Wi-Fi nova (SSID)<input class="input" id="dv-rede-ssid" maxlength="32" autocomplete="off" placeholder="nome da rede do repetidor" /></label>` +
-      `<label class="config-field c-5">Senha da rede<input class="input" id="dv-rede-senha" type="password" maxlength="63" autocomplete="new-password" placeholder="senha do Wi-Fi" /></label></div>` +
+      camposTrocaRede(atual) +
       `<div class="dv-form-rodape"><span class="dv-form-dica">O coletor testa a rede nova por até 3 min e só fica nela se conseguir falar com este computador por ela. Senão, volta sozinho para a rede de hoje. Nenhum ciclo se perde.</span>` +
       `<span class="dv-form-acoes">${botao("cancelar", d.dispositivo, "Cancelar")}${botao("confirmar-rede", d.dispositivo, "Enviar a rede nova", { primario: true })}</span></div></div>`;
   }
+  // 2.0.0-alfa.25: escolhe no cadastro de redes (ou digita outra)
+  let trocaOutra = false;
+  function camposTrocaRede(atual) {
+    const seletor = redesWifi && redesWifi.length ? seletorRede("dv-rede", trocaOutra ? "" : undefined, "", atual) : null;
+    const digitar = !seletor || !seletor.salva;
+    return `<div class="dv-campos">${seletor ? `<label class="config-field c-4">Rede Wi-Fi nova${seletor.html}</label>` : ""}` +
+      (digitar ? `<label class="config-field c-4">Nome da rede (SSID)<input class="input" id="dv-rede-ssid" maxlength="32" autocomplete="off" placeholder="nome da rede do repetidor" /></label>` +
+        `<label class="config-field c-4">Senha da rede<input class="input" id="dv-rede-senha" type="password" maxlength="63" autocomplete="new-password" placeholder="senha do Wi-Fi" /></label>` : "") +
+      `</div>` + (!redesWifi || !redesWifi.length ? `<div class="dv-form-dica dv-dica-redes">Dica: cadastre as redes no card <strong>Redes Wi-Fi dos coletores</strong> para só escolher aqui.</div>` : "");
+  }
+
+  // 2.0.0-alfa.25: coluna "Rede Wi-Fi" (a que o coletor informa: firmware 4.0.0-alfa.7 ou mais nova)
+  function colunaRede(d) {
+    const rede = (d.saude || {}).rede;
+    if (d.perfil !== "unitario" && !rede) return `<span class="dv-rede-nd" title="A rede aparece na próxima leitura do Coletor Coletivo">—</span>`;
+    if (!rede) return `<span class="dv-rede-nd" title="A rede aparece com o firmware ${FIRMWARE_TROCA_REDE} ou mais nova">—</span>`;
+    const t = d.trocaRede;
+    const trocando = t && (t.estado === "enviando" || t.estado === "testando") ? ` <span class="dv-rede-seta" title="Trocando para ${esc(t.ssid)}">→ ${esc(t.ssid)}</span>` : "";
+    const cad = redesWifi && !redePorSsid(rede) ? ` title="${esc(rede)} · não está no cadastro de redes Wi-Fi"` : ` title="${esc(rede)}"`;
+    return `<span class="dv-rede"${cad}>${esc(rede)}</span>${trocando}`;
+  }
+
   // situacao da troca de rede (na linha do coletor)
+  // 2.0.0-alfa.26: rede propria do coletor ligada (aberta pelo painel ou de socorro)
+  function htmlRedePropria(d) {
+    const s = d.saude || {};
+    if (d.perfil !== "unitario" || !s.ap || d.semSinal) return "";
+    const nome = s.ap_nome || `COLETOR-${String(d.dispositivo).slice(-6).toUpperCase()}`;
+    const senhaCfg = estado && estado.senhaRedePropria;
+    const senha = senhaCfg === null || senhaCfg === undefined ? ""
+      : ` · senha <code>${esc(senhaCfg || `coletor-${String(d.dispositivo).slice(-6).toUpperCase()}`)}</code>`;
+    const ip = s.ap_ip || "";
+    const pagina = ip ? ` · página <code>http://${esc(ip)}</code> (no aparelho conectado nela)` : "";
+    const resta = s.ap_painel && s.ap_resta_s ? ` · fecha sozinha em ${Math.max(1, Math.ceil(s.ap_resta_s / 60))} min` : "";
+    const quem = s.ap_conectados ? ` · <strong>${s.ap_conectados}</strong> conectado(s)` : "";
+    const fechar = podeAlterar() && s.ap_painel ? botao("ap_fechar", d.dispositivo, d.comandoPendente === "ap_fechar" ? "Fechando…" : "Fechar") : "";
+    return `<div class="dv-rede-troca dv-rede-propria"><span>📶 Rede do coletor ligada${s.ap_painel ? "" : " (de socorro)"}: <strong>${esc(nome)}</strong>${senha}${pagina}${resta}${quem}</span>${fechar}</div>`;
+  }
+
   function htmlTrocaRede(d) {
     const t = d.trocaRede;
     if (!t) return "";
@@ -180,8 +257,16 @@
   // 2.0.0-alfa.14: compacto (coluna "Firmware" da lista); o texto completo vai no title
   function seloFirmware(d) {
     if (!d.firmware) return "";
+    if (d.perfil !== "unitario") {  // 2.0.0-alfa.27: Coletor Coletivo com o mesmo selo
+      const atual = estado && estado.firmwareColetivo;
+      const comp = (d.saude || {}).firmware_compilado ? ` · compilado em ${esc(d.saude.firmware_compilado)}` : "";
+      if (!atual || chaveVersao(d.firmware)[0] < 0) return `<span class="dv-fwv${atual ? " velho" : ""}" title="Firmware do aparelho${atual ? ` (anterior ao ${esc(atual)}: atualize em Diagnóstico do Coletor Coletivo → Atualizar firmware)` : ""}${comp}">${esc(d.firmware)}${atual ? " ⚠" : ""}</span>`;
+      if (compararVersao(d.firmware, atual) === 0) return `<span class="dv-fwv em-dia" title="Em dia: firmware ${esc(atual)} do Coletor Coletivo${comp}">${esc(d.firmware)} ✓</span>`;
+      if (compararVersao(d.firmware, atual) > 0) return `<span class="dv-fwv" title="Mais nova que a conhecida por este aplicativo (${esc(atual)})${comp}">${esc(d.firmware)} ↑</span>`;
+      return `<span class="dv-fwv velho" title="Desatualizado: a versão atual é a ${esc(atual)} (botão Atualizar, ou aba Coletor Coletivo → Atualizar firmware)${comp}">${esc(d.firmware)} ⚠</span>`;
+    }
     const fw = estado && estado.firmwareColetor;
-    if (d.perfil !== "unitario" || !fw) return `<span class="dv-fwv" title="Firmware do aparelho">${esc(d.firmware)}</span>`;
+    if (!fw) return `<span class="dv-fwv" title="Firmware do aparelho">${esc(d.firmware)}</span>`;
     if (d.firmware === fw.versao) return `<span class="dv-fwv em-dia" title="Em dia: mesma versão do firmware guardado neste computador">${esc(d.firmware)} ✓</span>`;
     if (compararVersao(d.firmware, fw.versao) > 0) return `<span class="dv-fwv" title="Mais nova que a deste computador (${esc(fw.versao)})">${esc(d.firmware)} ↑</span>`;
     return `<span class="dv-fwv velho" title="Desatualizado: o firmware deste computador é o ${esc(fw.versao)}">${esc(d.firmware)} ⚠</span>`;
@@ -262,7 +347,8 @@
         ? (ctx.semSetor ? `<strong>Máquina ${esc(String(d.maquina))}</strong>` : `${esc(nomeSetor(d.setor))} · <strong>Máquina ${esc(String(d.maquina))}</strong>`)
         : (ctx.semSetor ? "várias máquinas" : `${esc(nomeSetor(d.setor))} · várias máquinas`);
     } else onde = `<span class="dv-sem-maquina">${d.situacao === "novo" ? "sem máquina" : d.situacao === "reserva" ? "reserva" : "bloqueado"}</span>`;
-    const contato = d.semSinal ? `<span class="dv-semsinal">sem sinal · ${haQuanto(d.ultimo_contato)}</span>` : `<span class="dv-ok">${haQuanto(d.ultimo_contato)}</span>`;
+    // 2.0.0-alfa.27: sem o texto "sem sinal" - o icone ja diz (pedido do usuario)
+    const contato = d.semSinal ? `<span class="dv-semsinal" title="Sem sinal desde ${esc(haQuanto(d.ultimo_contato))}">${haQuanto(d.ultimo_contato)}</span>` : `<span class="dv-ok">${haQuanto(d.ultimo_contato)}</span>`;
     const detalhes = [
       `${NOME_TIPO[d.perfil] || d.perfil}`,
       d.ip ? `IP ${esc(d.ip)}` : "",
@@ -270,7 +356,20 @@
       d.bssid ? `AP ${esc(d.bssid)}` : "",
       typeof s.flash_uso_pct === "number" ? `memória ${s.flash_uso_pct}%` : "",
       typeof s.resets_1h === "number" && s.resets_1h ? `${s.resets_1h} reinício(s) na última hora` : "",
+      typeof s.uptime_s === "number" ? `ligado há ${duracaoCurta(s.uptime_s)}` : "",
+      s.reset ? `último reinício: ${esc(s.reset)}` : "",
+      // 2.0.0-alfa.30 (firmware 4.0.0-alfa.10): caminho direto para a VPS
+      s.nuvem_desconhecido ? "VPS: esperando o cadastro deste coletor"
+        : typeof s.nuvem_ok_s === "number" ? `VPS direto: ok há ${duracaoCurta(s.nuvem_ok_s)}${s.nuvem_pendentes ? ` · ${s.nuvem_pendentes} na fila` : ""}`
+        : s.nuvem_erro ? `VPS direto: ${esc(s.nuvem_erro)}` : "",
+      typeof s.quedas_wifi === "number" && s.quedas_wifi ? `${s.quedas_wifi} queda(s) do Wi-Fi` : "",
+      !individual && (s.radio_reiniciado || s.reconexoes_forcadas || s.recuperacoes_caminho)
+        ? `autocorreções: ${s.reconexoes_forcadas || 0} reconexão(ões), ${s.radio_reiniciado || 0} reinício(s) do rádio, ${s.recuperacoes_caminho || 0} recuperação(ões) do caminho` : "",
+      !individual && s.firmware_compilado ? `firmware compilado em ${esc(s.firmware_compilado)}` : "",
       s.hora_valida === false ? "relógio sem hora" : "",
+      // 2.0.0-alfa.27 (firmware 4.0.0-alfa.9): servidor achado sozinho
+      s.servidor && s.servidor_origem && s.servidor_origem !== "configurado"
+        ? `servidor ${esc(s.servidor)} (${s.servidor_origem === "farol" ? "achado pelo aviso do painel" : s.servidor_origem === "mdns" ? "achado pelo nome na rede" : s.servidor_origem === "teste" ? "procurando o servidor" : esc(s.servidor_origem)})` : "",
       s.ota ? `última atualização: ${esc(s.ota)}` : "",
       d.aguardandoAprovacao ? "cadastrado pelo celular — confira a etiqueta na placa antes de adotar" : "",
       `<span class="dv-id">${esc(d.dispositivo)}</span>`,
@@ -294,6 +393,31 @@
           ? { titulo: "Manda outra rede e senha: o coletor testa por até 3 min e volta para a antiga se não funcionar" }
           : { titulo: `Precisa do firmware ${FIRMWARE_TROCA_REDE} ou mais nova (atualize o coletor antes)`, desabilitado: true });
       }
+      if (individual && d.situacao !== "bloqueado" && d.ip && !d.semSinal) {
+        // a pagina interna pelo IP na rede da fabrica (sem precisar da rede propria)
+        mais += `<a class="btn small" href="http://${esc(d.ip)}/" target="_blank" rel="noopener" data-dv="pagina" data-id="${esc(d.dispositivo)}" title="Página com o diagnóstico do coletor (sinal, reinícios, envios, memória…), pela rede da fábrica">Abrir a página do coletor ↗</a>`;
+      }
+      if (individual && d.situacao !== "bloqueado") {
+        const podeAp = compararVersao(d.firmware, FIRMWARE_REDE_PROPRIA) >= 0;
+        const s2 = d.saude || {};
+        if (s2.ap && s2.ap_painel) mais += botao("ap_fechar", d.dispositivo, d.comandoPendente === "ap_fechar" ? "Fechando a rede…" : "Fechar a rede do coletor");
+        else mais += botao("ap_abrir", d.dispositivo, d.comandoPendente === "ap_abrir" ? "Abrindo a rede…" : "Abrir a rede do coletor (30 min)", podeAp
+          ? { titulo: "Liga a rede própria do coletor (COLETOR-xxxxxx) por 30 min para ver a página dele pelo celular ou notebook perto da máquina" }
+          : { titulo: `Precisa do firmware ${FIRMWARE_REDE_PROPRIA} ou mais nova (atualize o coletor antes)`, desabilitado: true });
+      }
+      // 2.0.0-alfa.27: as mesmas acoes para o Coletor Coletivo (pela leitura do notebook; so neste computador)
+      if (!individual && estado.esteComputador && !N.modoNuvem) {
+        if (coletivoDesatualizado(d) && estado.firmwareColetivoEmbutido) {
+          principais += botao("coletivo_atualizar", d.dispositivo, atualizandoColetivo ? "Atualizando…" : "Atualizar",
+            { titulo: `Atualiza para o firmware ${estado.firmwareColetivo} (veio com o aplicativo): grava pelo Wi-Fi em ~30 s e reinicia. Os ciclos guardados e o Wi-Fi são mantidos.`, desabilitado: atualizandoColetivo || d.semSinal });
+        }
+        mais += botao("coletivo_reconectar", d.dispositivo, "Reconectar o Wi-Fi", { titulo: "O controlador sai e volta para a rede (resolve a maioria das falhas de comunicação com o repetidor)", desabilitado: d.semSinal });
+        mais += botao("coletivo_reiniciar", d.dispositivo, "Reiniciar", { titulo: "Reinicia o controlador (como o botão EN; nenhum ciclo se perde)", desabilitado: d.semSinal });
+        if (d.ip && !d.semSinal) {
+          mais += `<a class="btn small" href="http://${esc(d.ip)}/" target="_blank" rel="noopener" data-dv="pagina" data-id="${esc(d.dispositivo)}" title="Página do controlador (situação, relógio, rede, máquinas e configuração do Wi-Fi), pela rede da fábrica">Abrir a página do coletor ↗</a>`;
+        }
+        mais += `<button class="btn small" type="button" data-cfg-ir="esp" title="Relógio, rede, memória, eventos, ações, atualização por arquivo e a conexão (Wi-Fi ou cabo)">Diagnóstico completo</button>`;
+      }
       mais += botao("renomear", d.dispositivo, d.apelido ? "Mudar o nome" : "Dar um nome");
       if (individual && (d.situacao === "novo" || d.situacao === "reserva") && d.semSinal) {
         mais += botao("arquivar", d.dispositivo, "Remover da lista", { titulo: "Placa que saiu (bancada, defeito): some do painel; volta sozinha se der sinal de novo" });
@@ -310,14 +434,16 @@
       `<div class="dv-topo">${seta}` +
       `<span class="dv-ident"><span class="dv-ponto" title="${d.semSinal ? "Sem sinal" : "Com sinal"}"></span>${d.apelido
         ? `<span class="dv-apelido" title="${esc(d.apelido)}">${esc(d.apelido)}</span>`
+        : d.perfil === "multi" ? `<span class="dv-apelido">Coletor Coletivo</span>`
         : `<span class="dv-sem-nome" title="Dê um nome em Mais → Dar um nome">sem nome</span>`}` +
       `${d.aguardandoAprovacao ? `<span class="st-selo">aguardando aprovação</span>` : ""}</span>` +
       `<span class="dv-codigo" title="Código da placa (${esc(d.dispositivo)})">${esc(etiqueta(d.dispositivo))}</span>` +
       `<span class="dv-onde">${onde}</span>` +
+      `<span class="dv-redecol">${colunaRede(d)}</span>` +
       `<span class="dv-fwcol">${seloFirmware(d) || `<span class="dv-fwv">—</span>`}</span>` +
       `<span class="dv-contato">${sinal(d.rssi, d.rssiMedio, d.rssiAmostras, d.semSinal)}${contato}</span>` +
       `<span class="dv-acoes">${principais}${menu}</span></div>` +
-      htmlTrocaRede(d) + (aberta ? `<div class="dv-detalhes">${detalhes}</div>` : "") + form + `</div>`;
+      htmlTrocaRede(d) + htmlRedePropria(d) + (aberta ? `<div class="dv-detalhes">${detalhes}</div>` : "") + form + `</div>`;
   }
 
   function cabecalhoGrupo(titulo, itens, extra) {
@@ -359,23 +485,19 @@
       const aberto = forcarAbertos || (gruposAbertos[b.chave] ?? b.abertoPadrao);
       const rotulo = b.chave.startsWith("setor:") ? `<span class="dv-gtipo">Em uso</span>` : "";
       return `<details class="dv-grupo" data-grupo="${esc(b.chave)}"${aberto ? " open" : ""}>${cabecalhoGrupo(rotulo + b.titulo, b.itens)}` +
-        `<div class="dv-grupo-cols"><span></span><span>Coletor</span><span>Código</span><span>Onde</span><span>Firmware</span><span>Sinal · contato</span><span></span></div>` +
+        `<div class="dv-grupo-cols"><span></span><span>Coletor</span><span>Código</span><span>Onde</span><span>Rede Wi-Fi</span><span>Firmware</span><span>Sinal · contato</span><span></span></div>` +
         b.itens.map((d) => linha(d, { semSetor: b.semSetor })).join("") + `</details>`;
     }).join("");
   }
 
   function filtrosLista(lista) {
-    const chips = FILTROS.map(([id, rot, f]) => {
-      const n = lista.filter(f).length;
-      if (id !== "todos" && id !== filtroLista && !n) return "";
-      return `<button type="button" class="dv-chip${filtroLista === id ? " ativo" : ""}${id === "atencao" && n ? " alerta" : ""}" data-dv="filtro" data-id="${id}">${rot} <span>${n}</span></button>`;
-    }).join("");
+    const rotFiltro = (FILTROS.find((x) => x[0] === filtroLista) || FILTROS[0])[1];
     return `<div class="dv-filtros" id="dv-filtros"><div class="dv-filtros-linha">` +
       `<label class="dv-busca"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2"/><path d="M20 20l-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>` +
       `<input class="input" id="dv-busca" type="search" placeholder="Buscar: nome, etiqueta, máquina, setor, IP…" value="${esc(buscaLista)}" autocomplete="off" /></label>` +
       `<label class="dv-agrupar">Agrupar<select class="select" id="dv-agrupar"><option value="setor"${agruparPor === "setor" ? " selected" : ""}>por setor</option><option value="situacao"${agruparPor === "situacao" ? " selected" : ""}>por situação</option></select></label>` +
-      `<span class="dv-abrir-todos">${botao("grupos-abrir", "", "Abrir todos")}${botao("grupos-fechar", "", "Fechar todos")}</span></div>` +
-      `<div class="dv-chips">${chips}</div></div>`;
+      `<span class="dv-abrir-todos">${botao("grupos-abrir", "", "Abrir todos")}${botao("grupos-fechar", "", "Fechar todos")}</span>${atualizarAgora()}</div>` +
+      (filtroLista !== "todos" || buscaLista.trim() ? `<div class="dv-chips"><span class="dv-filtro-ativo">Mostrando: <strong>${esc([filtroLista !== "todos" ? rotFiltro : "", buscaLista.trim() ? `“${buscaLista.trim()}”` : ""].filter(Boolean).join(" · "))}</strong></span>${botao("filtro-limpar", "", "Mostrar todos")}</div>` : "") + `</div>`;
   }
 
   function htmlLista(lista) {
@@ -401,10 +523,20 @@
     senhas.forEach(([x, v]) => { if (v && $(x)) $(x).value = v; });
   }
   function htmlAvisos() {
-    const alertas = (estado.alertas || []).filter((a) => a.tipo !== "novo");
+    // 2.0.0-alfa.29: "sem sinal" vira uma linha so (as linhas vermelhas da lista e o
+    // numero do resumo ja mostram quem e); os outros avisos continuam um por um
+    const todos = (estado.alertas || []).filter((a) => a.tipo !== "novo");
+    const sem = todos.filter((a) => a.tipo === "sem_sinal");
+    const alertas = todos.filter((a) => a.tipo !== "sem_sinal");
+    if (sem.length) {
+      const nomes = sem.map((a) => a.dispositivo ? chamar(a.dispositivo) : "").filter(Boolean);
+      const lista = nomes.slice(0, 4).join(", ") + (nomes.length > 4 ? ` e mais ${nomes.length - 4}` : "");
+      alertas.unshift({ nivel: sem[0].nivel, texto: `${sem.length === 1 ? "1 coletor sem sinal" : `${sem.length} coletores sem sinal`}: ${lista}. As máquinas deles ficam sem dados até o sinal voltar.`, grupoSemSinal: true });
+    }
     if (!alertas.length) return "";
     const porId = Object.fromEntries((estado.dispositivos || []).map((d) => [d.dispositivo, d]));
     const aviso = (a) => {
+      if (a.grupoSemSinal) return `<div class="dv-aviso dv-${esc(a.nivel)}"><span>${esc(a.texto)}</span><span class="dv-aviso-acoes">${filtroLista === "semsinal" ? "" : botao("filtro", "semsinal", "Mostrar só eles")}</span></div>`;
       const d = a.dispositivo && porId[a.dispositivo];
       const acoes = d ? `<span class="dv-aviso-acoes">${botao("ver", d.dispositivo, "Ver na lista")}` +
         (podeAlterar() && d.situacao === "ativo" && d.perfil === "unitario" && a.tipo === "sem_sinal"
@@ -416,10 +548,14 @@
   }
 
   function render(forcar) {
+    renderResumo();
+    renderRodape();
     renderFirmware();
     // 2.0.0-alfa.23: a tabela "Setores e máquinas" acompanha a lista de coletores
     if (estado && window.PainelSetores && window.PainelSetores.atualizarColetores) window.PainelSetores.atualizarColetores(estado.dispositivos || []);
     renderNovo(forcar === true || ultimoHtml === "");
+    renderRedes();
+    if (N.colAba && N.renderAbasCol) N.renderAbasCol(); // na VPS, Gravar e Redes Wi-Fi somem: as abas acompanham
     const corpo = $("cfg-dispositivos-corpo");
     if (!corpo) return;
     forcar = forcar === true || ultimoHtml === "";
@@ -447,7 +583,7 @@
     if (!digitando) trocarArea("dv-area-filtros", lista.length ? filtrosLista(lista) : "");
     if (forcar || !listaPresa) {
       trocarArea("dv-area-lista", lista.length ? `<div id="dv-lista">${htmlLista(lista)}</div>`
-        : `<div class="cfg-nota">Nenhum coletor ainda. O Coletor Coletivo das Enfestadeiras aparece no primeiro contato; um Coletor Individual aparece em “Novos” quando é ligado já provisionado.</div>`, forcar);
+        : `<div class="cfg-nota">Nenhum coletor ainda. Um Coletor Individual aparece em “Novos” quando é ligado já gravado (aba Gravar e cadastrar); um Coletor Coletivo aparece no primeiro contato.</div>`, forcar);
     }
     trocarArea("dv-area-nota", podeAlterar()
       ? "Coletor Individual: adote numa máquina para começar a gravar — antes disso, os ciclos ficam guardados no próprio aparelho. Placa retirada de vez: “Liberar da máquina” e, sem sinal, “Remover da lista” (volta sozinha se der sinal de novo)."
@@ -456,6 +592,73 @@
 
   function erro(texto) {
     ["dv-erro", "fw-erro"].forEach((id) => { const e = $(id); if (e) e.textContent = texto || ""; }); // 2.0.0-alfa.14: os dois cartoes
+  }
+
+  // --- 2.0.0-alfa.25: cartao "Redes Wi-Fi dos coletores" -------------------------
+  let ultimoHtmlRedes = "";
+  function renderRedes() {
+    const card = $("cfg-redes-wifi"), corpo = $("cfg-redes-wifi-corpo");
+    if (!card || !corpo) return;
+    card.hidden = !!N.modoNuvem;
+    if (N.modoNuvem) return;
+    const digitando = corpo.contains(document.activeElement) && document.activeElement.tagName === "INPUT";
+    if (digitando) return; // nao apaga o que esta sendo digitado
+    let html;
+    if (!estado) html = `<div class="cfg-nota">${N.servidorOnline ? "Carregando…" : "Disponível com o aplicativo do painel aberto."}</div>`;
+    else if (!estado.esteComputador || !podeAlterar()) html = `<div class="cfg-nota">As redes Wi-Fi (com as senhas) ficam só no computador da fábrica.</div>`;
+    else if (redesWifi === null) html = `<div class="cfg-nota">Carregando…</div>`;
+    else {
+      const linhas = redesWifi.map((r) => redeEditando === r.id ? formRedeWifi(r) :
+        `<div class="rw-linha"><span class="rw-nome">${esc(r.ssid)}</span>` +
+        `<span class="rw-senha">${r.temSenha ? "•••••••• guardada" : "rede aberta (sem senha)"}</span>` +
+        `<span class="rw-uso">${r.emUso ? `<strong>${r.emUso}</strong> coletor${r.emUso === 1 ? "" : "es"} usando` : "nenhum coletor usando"}</span>` +
+        `<span class="rw-acoes">${botao("rw-editar", r.id, "Editar")}${botao("rw-remover", r.id, "Remover")}</span></div>`).join("");
+      const vazio = redesWifi.length ? "" : `<div class="cfg-nota">Nenhuma rede cadastrada. Cadastre a rede do repetidor (a mesma do Coletor Coletivo) para escolhê-la ao gravar ou trocar a rede de um coletor.</div>`;
+      const msg = msgRedes ? `<div class="dv-msg ${msgRedes.ok ? "dv-usb-ok" : "st-erro"}"><span>${esc(msgRedes.texto)}</span><button class="dv-msg-x" type="button" data-dv="rw-limpar" title="Fechar">×</button></div>` : "";
+      html = `<div class="dv-barra dv-barra-novo"><div class="dv-barra-acoes">${redeEditando === "nova" ? "" : botao("rw-nova", "", "+ Cadastrar rede", { primario: true })}</div>` +
+        `<span class="dv-form-dica">A senha fica só neste computador e nunca aparece na tela: ela vai direto para o coletor.</span></div>` +
+        (redeEditando === "nova" ? formRedeWifi(null) : "") + msg +
+        (redesWifi.length ? `<div class="rw-tabela"><div class="rw-linha rw-cab"><span>Rede (SSID)</span><span>Senha</span><span>Em uso</span><span></span></div>${linhas}</div>` : "") + vazio;
+    }
+    if (html === ultimoHtmlRedes && corpo.innerHTML) return;
+    ultimoHtmlRedes = html;
+    corpo.innerHTML = html;
+  }
+  function formRedeWifi(r) {
+    return `<div class="dv-form rw-form"><div class="dv-form-titulo">${r ? `Editar a rede ${esc(r.ssid)}` : "Cadastrar rede Wi-Fi"}</div>` +
+      `<div class="dv-campos"><label class="config-field c-5">Nome da rede (SSID)<input class="input" id="rw-ssid" maxlength="32" autocomplete="off" value="${esc(r ? r.ssid : "")}" placeholder="Ex.: o Wi-Fi do repetidor" /></label>` +
+      `<label class="config-field c-5">Senha<input class="input" id="rw-senha" type="password" maxlength="63" autocomplete="new-password" placeholder="${r && r.temSenha ? "deixe vazio para manter a guardada" : "senha do Wi-Fi (vazia = rede aberta)"}" /></label></div>` +
+      `<div class="dv-form-rodape"><span class="dv-form-dica">${r && r.emUso ? `Mudar aqui não muda os coletores que já usam esta rede: para isso, use “Trocar a rede Wi-Fi” em cada um.` : "Confira a senha: um coletor com a senha errada não entra na rede (na troca pelo painel ele volta sozinho para a antiga)."}</span>` +
+      `<span class="dv-form-acoes">${botao("rw-cancelar", "", "Cancelar")}${botao("rw-salvar", r ? r.id : "", "Salvar", { primario: true })}</span></div></div>`;
+  }
+  async function acaoRedes(tipo, id) {
+    if (tipo === "rw-nova") { redeEditando = "nova"; msgRedes = null; ultimoHtmlRedes = ""; renderRedes(); const c = $("rw-ssid"); if (c) c.focus(); return; }
+    if (tipo === "rw-editar") { redeEditando = id; msgRedes = null; ultimoHtmlRedes = ""; renderRedes(); return; }
+    if (tipo === "rw-cancelar") { redeEditando = null; ultimoHtmlRedes = ""; document.activeElement && document.activeElement.blur(); renderRedes(); return; }
+    if (tipo === "rw-limpar") { msgRedes = null; ultimoHtmlRedes = ""; renderRedes(); return; }
+    let corpo;
+    if (tipo === "rw-salvar") {
+      const ssid = ($("rw-ssid").value || "").trim(), senha = $("rw-senha").value || "";
+      if (!ssid) { msgRedes = { texto: "Informe o nome da rede.", ok: false }; ultimoHtmlRedes = ""; document.activeElement.blur(); renderRedes(); return; }
+      if (senha && senha.length < 8) { msgRedes = { texto: "A senha do Wi-Fi tem de 8 a 63 caracteres.", ok: false }; document.activeElement.blur(); ultimoHtmlRedes = ""; renderRedes(); return; }
+      corpo = { acao: "salvar", id: id || undefined, ssid, senha };
+    } else if (tipo === "rw-remover") {
+      const r = (redesWifi || []).find((x) => x.id === id);
+      if (!r || !confirm(`Remover a rede “${r.ssid}” do cadastro?${r.emUso ? `\n\n${r.emUso} coletor(es) estão usando esta rede: eles continuam nela (só sai da lista de escolha).` : ""}`)) return;
+      corpo = { acao: "remover", id };
+    } else return;
+    let res, dados;
+    try {
+      res = await N.postControle("/redes-wifi", corpo);
+      dados = await res.json().catch(() => ({}));
+    } catch (e) { dados = { erro: "Servidor indisponível." }; }
+    if (res && res.ok && dados.ok) {
+      redesWifi = dados.redes || [];
+      redeEditando = null;
+      msgRedes = { texto: tipo === "rw-remover" ? "Rede removida do cadastro." : "Rede salva.", ok: true };
+    } else msgRedes = { texto: dados.erro || "Não foi possível salvar.", ok: false };
+    if (document.activeElement) document.activeElement.blur();
+    ultimoHtmlRedes = ""; renderRedes(); render(true);
   }
 
   // --- 2.0.0-alfa.23: cartao "Gravar e cadastrar coletores" (separado da lista) ---
@@ -493,25 +696,111 @@
   }
 
   // --- barra: novo coletor pela USB e firmware pelo Wi-Fi ---------------------
+  // 2.0.0-alfa.29: o diagnostico do Coletor Coletivo e o firmware viraram abas
+  // da pagina Coletores; "Atualizar agora" fica na linha da busca
+  function atualizarAgora() {
+    return `<span class="dv-atualizar"><span class="dv-atualizado" title="A lista se atualiza sozinha a cada 10 s">${atualizando ? `${SPIN}atualizando…` : atualizadoEm ? `atualizado às ${new Date(atualizadoEm).toLocaleTimeString("pt-BR")}` : ""}</span>` +
+      `<button class="btn small" type="button" data-dv="recarregar"${atualizando ? " disabled" : ""} title="Buscar agora a situação dos coletores">Atualizar agora</button></span>`;
+  }
   function barraFerramentas() {
-    if (!podeAlterar()) {
-      return `<div class="dv-barra"><div class="dv-barra-acoes"></div><div class="dv-fw"><span class="dv-atualizado">${atualizadoEm ? `atualizado às ${new Date(atualizadoEm).toLocaleTimeString("pt-BR")}` : ""}</span>` +
-        `<button class="btn small" type="button" data-dv="recarregar"${atualizando ? " disabled" : ""}>Atualizar agora</button></div></div>`;
+    return (estado.dispositivos || []).length ? "" : `<div class="dv-barra"><div class="dv-barra-acoes"></div><div class="dv-fw">${atualizarAgora()}</div></div>`;
+  }
+
+  // --- 2.0.0-alfa.29: resumo da fabrica no topo da pagina Coletores ----------
+  // Os numeros sao tambem o filtro da lista (a antiga fileira de filtros saiu).
+  function contagens(lista) {
+    const vivos = lista.filter((d) => d.situacao !== "bloqueado");
+    return {
+      total: lista.length,
+      comSinal: lista.filter((d) => d.situacao === "ativo" && !d.semSinal).length,
+      semSinal: vivos.filter((d) => d.semSinal).length,
+      desat: vivos.filter((d) => desatualizado(d) || coletivoDesatualizado(d)).length,
+      novos: lista.filter((d) => d.situacao === "novo").length,
+      reserva: lista.filter((d) => d.situacao === "reserva").length,
+      bloqueado: lista.filter((d) => d.situacao === "bloqueado").length,
+      atencao: lista.filter(precisaAtencao).length,
+    };
+  }
+  // --- 2.0.0-alfa.29: rodape no setor de Coletores Individuais ----------------
+  function doSetor(slug) { return ((estado && estado.dispositivos) || []).filter((d) => d.situacao === "ativo" && d.perfil === "unitario" && d.setor === slug); }
+  function semSinalNoSetor(slug) {
+    return doSetor(slug).filter((d) => d.semSinal).sort((a, b) => (a.maquina || 0) - (b.maquina || 0))
+      .map((d) => ({ dispositivo: d.dispositivo, nome: nomeColetor(d), maquina: d.maquina }));
+  }
+  function verSetor(slug) {
+    filtroLista = "todos"; buscaLista = nomeSetor(slug); ultimoHtml = "";
+    if (N.abrirColetores) N.abrirColetores("lista");
+    render(true);
+  }
+  function renderRodape() {
+    const bt = $("coleta-setor"), txt = $("coleta-setor-txt");
+    if (!bt || !txt) return;
+    const setor = N.setorAtual || {};
+    if (setor.tipoColeta !== "unitario") return;
+    const itens = doSetor(setor.id), sem = itens.filter((d) => d.semSinal);
+    let texto, classe, dica;
+    if (!estado) { texto = N.servidorOnline ? "Coletores…" : "Coletores"; classe = ""; dica = "Situação dos coletores deste setor"; }
+    else if (!itens.length) { texto = "Nenhum coletor"; classe = ""; dica = "Nenhum coletor adotado neste setor — clique para gravar ou adotar"; }
+    else {
+      texto = sem.length ? `${sem.length} sem sinal · ${itens.length - sem.length} de ${itens.length}` : `${itens.length} de ${itens.length} coletores`;
+      classe = sem.length ? "erro" : "ok";
+      dica = sem.length ? `Sem sinal: ${sem.map((d) => `${nomeColetor(d)} (máquina ${d.maquina})`).join(", ")}` : "Todos os coletores deste setor com sinal";
     }
-    const fw = estado.firmwareColetor;
-    // todos os desatualizados (inclusive sem sinal agora); as ondas pegam so os com sinal
-    const desatualizados = (estado.dispositivos || []).filter((d) => d.situacao !== "bloqueado" && desatualizado(d)).length;
-    // 2.0.0-alfa.14: o detalhe (envio de .bin, ondas) fica no cartao "Firmware dos coletores"
-    const textoFw = campanhaAtiva()
-      ? `Atualização em ondas para <strong>${esc(estado.campanha.versao)}</strong> ${estado.campanha.estado === "parada" ? "parada" : "em andamento"}`
-      : fw ? `Firmware <strong>${esc(fw.versao)}</strong>` + (desatualizados ? ` · <strong>${desatualizados}</strong> desatualizado${desatualizados === 1 ? "" : "s"}` : " · todos em dia")
-        : "Nenhum firmware neste computador";
-    // o cartao "Coletor Coletivo (ESP32)" saiu: o diagnostico abre por aqui
-    const diag = !N.modoNuvem ? `<button class="btn small" type="button" data-cfg-ir="esp" title="Relógio, rede, memória, eventos, ações e a conexão (Wi-Fi ou cabo) do Coletor Coletivo">Diagnóstico do Coletor Coletivo</button>` : "";
-    return `<div class="dv-barra"><div class="dv-barra-acoes">${diag}</div>` +
-      `<div class="dv-fw"><span>${textoFw}</span>${botao("fw-ir", "", "Ver firmware", { titulo: "Cartão Firmware dos coletores: versões, atualização em ondas e envio de outro firmware" })}` +
-      `<span class="dv-atualizado" title="A lista se atualiza sozinha a cada 10 s">${atualizando ? `${SPIN}atualizando…` : atualizadoEm ? `atualizado às ${new Date(atualizadoEm).toLocaleTimeString("pt-BR")}` : ""}</span>` +
-      `<button class="btn small" type="button" data-dv="recarregar"${atualizando ? " disabled" : ""} title="Buscar agora a situação dos coletores">Atualizar agora</button></div></div>`;
+    if (txt.textContent !== texto) txt.textContent = texto;
+    bt.className = "coleta-setor" + (classe ? " " + classe : "");
+    bt.title = dica + " — clique para ver";
+  }
+  document.addEventListener("click", (ev) => {
+    if (!ev.target.closest("#coleta-setor")) return;
+    const setor = N.setorAtual || {};
+    if (doSetor(setor.id).length) verSetor(setor.id); else if (N.abrirColetores) N.abrirColetores(estado && estado.esteComputador ? "gravar" : "lista");
+  });
+
+  function renderResumo() {
+    const alvo = $("col-resumo");
+    const lista = (estado && estado.dispositivos) || [];
+    const c = contagens(lista);
+    if (alvo) {
+      if (!estado) { const h = `<span class="cfg-nota">${N.servidorOnline ? "Carregando…" : "Disponível com o aplicativo do painel aberto."}</span>`; if (alvo.innerHTML !== h) alvo.innerHTML = h; }
+      else {
+        const kpi = (filtro, n, rot, tipo, dica) => `<button type="button" class="col-kpi ${n ? tipo : "zero"}${filtroLista === filtro && !buscaLista.trim() ? " ativo" : ""}" data-dv="filtro" data-id="${filtro}" title="${esc(dica)}"><strong>${n}</strong><span>${rot}</span></button>`;
+        const kpis = [
+          kpi("todos", c.total, c.total === 1 ? "coletor" : "coletores", "", "Mostrar todos"),
+          kpi("ativo", c.comSinal, "com sinal", "ok", "Em uso e falando com o painel"),
+          kpi("semsinal", c.semSinal, "sem sinal", "erro", "Sem contato há mais de alguns minutos: a máquina fica sem dados"),
+          kpi("desatualizados", c.desat, c.desat === 1 ? "desatualizado" : "desatualizados", "aviso", "Firmware mais antigo que o deste computador"),
+          c.novos ? kpi("novo", c.novos, c.novos === 1 ? "novo" : "novos", "aviso", "Ligados e esperando adoção numa máquina") : "",
+          c.reserva ? kpi("reserva", c.reserva, c.reserva === 1 ? "reserva" : "reservas", "", "Fora das máquinas") : "",
+          c.bloqueado ? kpi("bloqueado", c.bloqueado, c.bloqueado === 1 ? "bloqueado" : "bloqueados", "", "Recusados pelo painel") : "",
+        ].join("");
+        // saude por setor: quantos coletores em uso estao com sinal
+        const ordem = (slug) => { const k = N.setores.findIndex((x) => x.id === slug); return k < 0 ? 999 : k; };
+        const setores = [...new Set(lista.filter((d) => d.situacao === "ativo" && d.setor).map((d) => d.setor))].sort((a, b) => ordem(a) - ordem(b));
+        const chips = setores.map((slug) => {
+          const doSetor = lista.filter((d) => d.situacao === "ativo" && d.setor === slug);
+          const ok = doSetor.filter((d) => !d.semSinal).length;
+          const soColetivo = doSetor.every((d) => d.perfil === "multi");
+          const valor = soColetivo ? (ok ? "com sinal" : "sem sinal") : `${ok} de ${doSetor.length}`;
+          return `<button type="button" class="col-setor${ok < doSetor.length ? " erro" : ""}" data-dv="ver-setor" data-id="${esc(slug)}" title="${soColetivo ? "Coletor Coletivo" : "Coletores com sinal"} — ver só este setor">` +
+            `<i></i>${esc(nomeSetor(slug))} <b>${valor}</b></button>`;
+        }).join("");
+        const h = kpis + (chips ? `<div class="col-setores">${chips}</div>` : "");
+        if (alvo.innerHTML !== h) alvo.innerHTML = h;
+      }
+    }
+    // contadores nas abas e no menu
+    const marca = (id, txt, tipo) => { const e = $(id); if (e) { e.textContent = txt || ""; e.className = "col-aba-n" + (tipo ? " " + tipo : ""); } };
+    marca("col-n-lista", c.atencao ? String(c.atencao) : "", "erro");
+    const multi = lista.filter((d) => d.perfil === "multi" && d.situacao !== "bloqueado");
+    marca("col-n-coletivo", multi.some((d) => d.semSinal) ? "sem sinal" : multi.some(coletivoDesatualizado) ? "↑" : "", multi.some((d) => d.semSinal) ? "erro" : "aviso");
+    marca("col-n-firmware", c.desat ? String(c.desat) : "", "aviso");
+    const badge = $("col-badge-item");
+    if (badge) { badge.hidden = !c.semSinal; badge.textContent = c.semSinal ? String(c.semSinal) : ""; badge.title = c.semSinal ? `${c.semSinal} sem sinal` : ""; }
+    const sub = $("col-menu-sub");
+    if (sub && estado) sub.textContent = c.semSinal ? `${c.semSinal} sem sinal · ${c.total} no total` : c.total ? `${c.total} coletores · todos com sinal` : "Situação, firmware e cadastro de todos os coletores";
+    // aba Coletor Coletivo: so no computador da fabrica e com um Coletor Coletivo registrado
+    const sec = $("col-coletivo");
+    if (sec && estado) { const sem = N.modoNuvem || !multi.length; if (sec.hidden !== sem) { sec.hidden = sem; if (N.renderAbasCol) N.renderAbasCol(); } }
   }
 
   // --- 2.0.0-alfa.14: cartao "Firmware dos coletores" --------------------------
@@ -600,9 +889,12 @@
     ind.forEach((d) => contagem.set(d.firmware || "—", (contagem.get(d.firmware || "—") || 0) + 1));
     const resumoVersoes = [...contagem.entries()].sort((a, b) => compararVersao(b[0], a[0]))
       .map(([v, n]) => `<em class="${fw && v === fw.versao ? "ok" : fw && v !== "—" && compararVersao(v, fw.versao) < 0 ? "velha" : ""}">${esc(v)} · ${n}</em>`).join("");
-    const coletivo = coletivos.length ? `<div class="fw-coletivo">Coletor Coletivo: ${coletivos.map((d) => `<strong>${esc(nomeColetor(d))}</strong> firmware ${esc(d.firmware || "—")}`).join(", ")} — firmware 3.x, atualizado à parte (página do próprio aparelho ou Arduino IDE).</div>` : "";
+    const coletivo = coletivos.length ? `<div class="fw-coletivo">Coletor Coletivo: ${coletivos.map((d) => `<strong>${esc(nomeColetor(d))}</strong> ${seloFirmware(d) || "—"}` +
+      (coletivoDesatualizado(d) && estado.firmwareColetivoEmbutido && estado.esteComputador && podeAlterar()
+        ? ` ${botao("coletivo_atualizar", d.dispositivo, atualizandoColetivo ? "Atualizando…" : `Atualizar para ${estado.firmwareColetivo}`, { desabilitado: atualizandoColetivo || d.semSinal })}` : "")).join(", ")}` +
+      ` — versão atual ${esc(estado.firmwareColetivo || "—")}, vem com o aplicativo e grava pelo Wi-Fi (ou envie um .bin na aba Coletor Coletivo → Atualizar firmware).</div>` : "";
     const versoes = ind.length || coletivos.length
-      ? `<details class="fw-dobra" data-fw="versoes"${abertoFw("versoes", false)}><summary>Versões em uso <span class="fw-dobra-resumo">${resumoVersoes}</span></summary>${linhasVersoes(ind, fw)}${coletivo}</details>` : "";
+      ? `<details class="fw-dobra" data-fw="versoes"${abertoFw("versoes", false)}><summary>Versões em uso <span class="fw-dobra-resumo">${resumoVersoes}</span></summary>${linhasVersoes(ind, fw)}</details>` : "";
 
     const ajuda = `<details class="fw-dobra fw-ajuda" data-fw="ajuda"${abertoFw("ajuda", false)}><summary>Como atualizar</summary><ul>
       <li><strong>Placa na mão</strong> (nova, troca, manutenção): Gravar e cadastrar coletores → “+ Gravar coletor pela USB” grava esta versão e prepara. Placa de fábrica é apagada; coletor usado mantém ciclos e configuração.</li>
@@ -611,7 +903,8 @@
       <li><strong>Versão nova</strong> vem com o aplicativo novo (instalada ao abrir). Só envie um .bin para usar outra versão.</li>
     </ul></details>`;
 
-    return resumo + `<div class="st-erro" id="fw-erro" role="alert"></div>` + blocoCampanha() + listaAtencao + versoes + ajuda;
+    // 2.0.0-alfa.27: o Coletor Coletivo a vista (versao, selo e Atualizar), como os individuais
+    return resumo + coletivo + `<div class="st-erro" id="fw-erro" role="alert"></div>` + blocoCampanha() + listaAtencao + versoes + ajuda;
   }
 
   let ultimoHtmlFw = "";
@@ -713,12 +1006,19 @@
     return `<section class="dv-passo"><div class="dv-passo-rot"><span class="dv-passo-n">${n}</span>${titulo}</div><div class="dv-passo-corpo">${conteudo}</div></section>`;
   }
   function camposRedeServidor(pre, f, dis) {
-    const opServidor = (f.servidores || []).map((s) => `<option value="${esc(s)}">${esc(s)}</option>`).join("") || `<option value="">(sem rede)</option>`;
-    return `<div class="dv-campos">` +
-      `<label class="config-field c-4">Rede Wi-Fi (SSID)<input class="input" id="${pre}-ssid" maxlength="32" autocomplete="off" value="${esc(f.ssid ?? (f.rede.ssid || (f.conexao && f.conexao.ssid) || ""))}" placeholder="nome da rede"${dis} /></label>` +
-      `<label class="config-field c-4">Senha da rede<input class="input" id="${pre}-senha" type="password" maxlength="63" autocomplete="new-password" placeholder="${f.rede.temSenha ? "guardada neste computador" : "senha do Wi-Fi"}"${dis} /></label>` +
+    // 2.0.0-alfa.27: o nome na rede (*.local) vem primeiro e é o recomendado - não depende do IP deste computador
+    const opServidor = (f.servidores || []).map((s) => `<option value="${esc(s)}">${esc(s)}${/\.local(:\d+)?$/.test(s) ? " (recomendado: nome na rede)" : " (IP deste computador)"}</option>`).join("") || `<option value="">(sem rede)</option>`;
+    // 2.0.0-alfa.25: escolhe uma rede do cadastro (a senha fica no servidor) ou digita outra
+    const ssidPadrao = f.ssid ?? (redesWifi && redesWifi.length ? undefined : (f.rede.ssid || (f.conexao && f.conexao.ssid) || ""));
+    const seletor = redesWifi && redesWifi.length ? seletorRede(pre, f.redeOutra ? "" : ssidPadrao, dis) : null;
+    const digitar = !seletor || !seletor.salva;
+    const campoSel = seletor ? `<label class="config-field c-4">Rede Wi-Fi${seletor.html}</label>` : "";
+    const camposDigitar = digitar
+      ? `<label class="config-field c-4">${seletor ? "Nome da rede (SSID)" : "Rede Wi-Fi (SSID)"}<input class="input" id="${pre}-ssid" maxlength="32" autocomplete="off" value="${esc(f.redeOutra ? (f.ssid || "") : (ssidPadrao || ""))}" placeholder="nome da rede"${dis} /></label>` +
+        `<label class="config-field c-4">Senha da rede<input class="input" id="${pre}-senha" type="password" maxlength="63" autocomplete="new-password" placeholder="senha do Wi-Fi"${dis} /></label>` : "";
+    return `<div class="dv-campos">${campoSel}${camposDigitar}` +
       `<label class="config-field c-4">Servidor (este computador)<select class="select" id="${pre}-servidor"${dis}>${opServidor}</select></label>` +
-      `<label class="dv-check c-12"><input type="checkbox" id="${pre}-lembrar"${f.lembrar === false ? "" : " checked"}${dis} /> lembrar a rede neste computador</label></div>`;
+      (digitar ? `<label class="dv-check c-12"><input type="checkbox" id="${pre}-lembrar"${f.lembrar === false ? "" : " checked"}${dis} /> guardar esta rede no cadastro de redes Wi-Fi</label>` : "") + `</div>`;
   }
   function camposDestino(pre, f, dis) {
     const setores = N.setores.filter((s) => s.ativo);
@@ -816,19 +1116,19 @@
     }
     const marcado = document.querySelector('input[name="dvw-alvo"]:checked');
     if (marcado) wifi.alvo = marcado.value;
-    if ($("dvw-ssid")) {
-      wifi.ssid = $("dvw-ssid").value.trim(); wifi.setor = $("dvw-setor").value; wifi.maquina = Math.round(Number($("dvw-maquina").value)) || 1;
-      wifi.apelido = $("dvw-apelido").value; wifi.lembrar = $("dvw-lembrar").checked;
+    if ($("dvw-setor")) {
+      wifi.ssid = ssidDoForm("dvw"); wifi.setor = $("dvw-setor").value; wifi.maquina = Math.round(Number($("dvw-maquina").value)) || 1;
+      wifi.apelido = $("dvw-apelido").value; if ($("dvw-lembrar")) wifi.lembrar = $("dvw-lembrar").checked;
     }
     if (tipo === "wifi-procurar") { wifi.msg = ""; wifi.procurando = true; render(true); await wifiBuscar(); wifi.procurando = false; render(true); return; }
     if (tipo === "wifi-cadastrar") {
-      const senha = $("dvw-senha").value;
-      const corpo = { acao: "cadastrar", ssidColetor: wifi.alvo, ssid: wifi.ssid, senha, lembrar: $("dvw-lembrar").checked,
+      const senha = $("dvw-senha") ? $("dvw-senha").value : "";
+      const corpo = { acao: "cadastrar", ssidColetor: wifi.alvo, ssid: wifi.ssid, senha, lembrar: !!($("dvw-lembrar") && $("dvw-lembrar").checked),
         servidor: $("dvw-servidor").value, setor: wifi.setor || undefined, maquina: wifi.setor ? wifi.maquina : undefined,
         apelido: $("dvw-apelido").value.trim() || undefined };
       if (!corpo.ssidColetor) { Object.assign(wifi, { msg: "Escolha a placa (rede COLETOR-xxxxxx).", ok: false }); render(true); return; }
       if (!corpo.ssid) { Object.assign(wifi, { msg: "Informe a rede Wi-Fi da fábrica.", ok: false }); render(true); return; }
-      if (!senha && !(wifi.rede.temSenha && wifi.rede.ssid === corpo.ssid)) { Object.assign(wifi, { msg: "Informe a senha da rede Wi-Fi.", ok: false }); render(true); return; }
+      if (!senha && !redePorSsid(corpo.ssid) && !(wifi.rede.temSenha && wifi.rede.ssid === corpo.ssid)) { Object.assign(wifi, { msg: "Informe a senha da rede Wi-Fi.", ok: false }); render(true); return; }
       Object.assign(wifi, { ocupado: true, msg: `Entrando em ${corpo.ssidColetor} e gravando a configuração… (até ~1 min)`, ok: true }); render(true);
       let r;
       try {
@@ -872,11 +1172,11 @@
   function lerCamposUsb() {
     if (!usb || !$("dvu-porta")) return;
     usb.porta = $("dvu-porta").value;
-    usb.ssid = $("dvu-ssid").value.trim();
+    usb.ssid = ssidDoForm("dvu");
     usb.setor = $("dvu-setor").value;
     usb.maquina = Math.round(Number($("dvu-maquina").value)) || 1;
     usb.apelido = $("dvu-apelido").value;
-    usb.lembrar = $("dvu-lembrar").checked;
+    if ($("dvu-lembrar")) usb.lembrar = $("dvu-lembrar").checked;
   }
 
   async function lerPlaca() {
@@ -1001,13 +1301,13 @@
       return;
     }
     if (tipo === "usb-preparar") {
-      const senha = $("dvu-senha").value;
-      const corpo = { acao: "preparar", porta: usb.porta, ssid: usb.ssid, senha, lembrar: $("dvu-lembrar").checked,
+      const senha = $("dvu-senha") ? $("dvu-senha").value : "";
+      const corpo = { acao: "preparar", porta: usb.porta, ssid: usb.ssid, senha, lembrar: !!($("dvu-lembrar") && $("dvu-lembrar").checked),
         servidor: $("dvu-servidor").value, setor: usb.setor || undefined, maquina: usb.setor ? usb.maquina : undefined,
         apelido: $("dvu-apelido").value.trim() || undefined };
       if (!corpo.porta) { Object.assign(usb, { msg: "Nenhuma placa na USB: conecte e clique em Procurar.", ok: false }); render(true); return; }
       if (!corpo.ssid) { Object.assign(usb, { msg: "Informe a rede Wi-Fi.", ok: false }); render(true); return; }
-      if (!senha && !(usb.rede.temSenha && usb.rede.ssid === corpo.ssid)) { Object.assign(usb, { msg: "Informe a senha da rede Wi-Fi.", ok: false }); render(true); return; }
+      if (!senha && !redePorSsid(corpo.ssid) && !(usb.rede.temSenha && usb.rede.ssid === corpo.ssid)) { Object.assign(usb, { msg: "Informe a senha da rede Wi-Fi.", ok: false }); render(true); return; }
       if (corpo.setor && !(corpo.maquina >= 1 && corpo.maquina <= 64)) { Object.assign(usb, { msg: "Máquina de 1 a 64.", ok: false }); render(true); return; }
       // 2.0.0-alfa.13: confere a placa antes (se ainda nao leu) e decide se grava o firmware
       if (!usb.tipo) {
@@ -1059,11 +1359,13 @@
     } catch (e) { erro("Servidor indisponível."); }
   }
 
+  let atualizandoColetivo = false;  // 2.0.0-alfa.27
   let atualizando = false;
   async function atualizar(manual) {
     if (manual) { atualizando = true; render(); }
     const dados = await buscar();
     if (dados && Array.isArray(dados.dispositivos)) { estado = dados; atualizadoEm = Date.now(); }
+    await buscarRedes();
     atualizando = false;
     render();
   }
@@ -1084,24 +1386,33 @@
 
   async function acao(tipo, id) {
     if (tipo.startsWith("usb-")) { await acaoUsb(tipo); return; }
+    if (tipo.startsWith("rw-")) { await acaoRedes(tipo, id); return; }
     if (tipo.startsWith("wifi-")) { await acaoWifi(tipo); return; }
     if (tipo.startsWith("campanha-")) { await acaoCampanha(tipo.slice(9)); return; }
     if (tipo === "recarregar") { await atualizar(true); return; }
     if (tipo === "usb-limpar") { if (usb) { usb.msg = ""; render(true); } return; }
     if (tipo === "ver") {
-      buscaLista = chamar(id); filtroLista = "todos"; ultimoHtml = ""; render(true);
+      buscaLista = chamar(id); filtroLista = "todos"; ultimoHtml = "";
+      if (N.colAba !== "lista" && N.abrirColetores) N.abrirColetores("lista");
+      render(true);
       const l = $("dv-area-filtros"); if (l) l.scrollIntoView({ behavior: "smooth", block: "start" });
       return;
     }
-    if (tipo === "filtro") { filtroLista = id || "todos"; ultimoHtml = ""; render(true); return; }
+    if (tipo === "filtro" || tipo === "filtro-limpar" || tipo === "ver-setor") {
+      filtroLista = tipo === "filtro" ? (id || "todos") : "todos";
+      buscaLista = tipo === "ver-setor" ? nomeSetor(id) : "";
+      if (N.colAba !== "lista" && N.abrirColetores) N.abrirColetores("lista");
+      ultimoHtml = ""; render(true); return;
+    }
     if (tipo === "grupos-abrir" || tipo === "grupos-fechar") {
       document.querySelectorAll("#dv-lista details.dv-grupo").forEach((g) => { g.open = tipo === "grupos-abrir"; gruposAbertos[g.dataset.grupo] = g.open; });
       ultimoHtml = ""; return;
     }
     if (tipo === "detalhes") { if (expandidos.has(id)) expandidos.delete(id); else expandidos.add(id); ultimoHtml = ""; render(true); return; }
-    if (tipo === "fw-ir") { const c = $("cfg-firmware"); if (c) c.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
+    if (tipo === "fw-ir") { if (N.abrirColetores) N.abrirColetores("firmware"); return; }
     const d = (estado?.dispositivos || []).find((x) => x.dispositivo === id);
     if (!d) return;
+    if (tipo === "rede") { trocaOutra = false; await buscarRedes(); }
     if (tipo === "adotar" || tipo === "trocar" || tipo === "renomear" || tipo === "rede") { aberto = { tipo, id }; ultimoHtml = ""; render(true); return; }
     if (tipo === "cancelar") { aberto = null; ultimoHtml = ""; render(true); return; }
     let r = null;
@@ -1122,8 +1433,8 @@
       r = await enviar({ acao: "trocar", antigo: id, novo });
       if (r) N.avisoFlutuante(`${chamar(novo)} assumiu a máquina.`);
     } else if (tipo === "confirmar-rede") {
-      const ssid = ($("dv-rede-ssid").value || "").trim(), senha = $("dv-rede-senha").value || "";
-      if (!ssid) { erro("Informe o nome da rede Wi-Fi."); return; }
+      const ssid = ssidDoForm("dv-rede"), senha = $("dv-rede-senha") ? $("dv-rede-senha").value : "";
+      if (!ssid) { erro("Escolha ou informe a rede Wi-Fi."); return; }
       if (senha && senha.length < 8) { erro("A senha do Wi-Fi tem pelo menos 8 caracteres."); return; }
       if (!confirm(`Trocar a rede de ${chamar(id)} para “${ssid}”?
 
@@ -1150,6 +1461,35 @@ Ele testa por até 3 min; se não conseguir falar com este computador pela rede 
       if (!fw || !confirm(`Atualizar ${chamar(id)} para o firmware ${fw.versao}?\n\nEle baixa pelo Wi-Fi, confere e reinicia (nenhum ciclo se perde).`)) return;
       r = await enviar({ acao: "atualizar", dispositivo: id });
       if (r) N.avisoFlutuante("Atualização pedida: começa no próximo contato do aparelho (até ~10 s).");
+    } else if (tipo === "coletivo_atualizar") {
+      if (!confirm(`Atualizar ${chamar(id)} para o firmware ${estado.firmwareColetivo}?\n\nA gravação pelo Wi-Fi leva cerca de 30 s e a leitura dos contatos pausa nesse tempo (prefira com as máquinas paradas). Os ciclos guardados e o Wi-Fi são mantidos; se o envio cair, o firmware atual continua.`)) return;
+      atualizandoColetivo = true; ultimoHtml = ""; render(true);
+      N.avisoFlutuante(`Gravando o firmware ${estado.firmwareColetivo} em ${chamar(id)}… (cerca de 30 s)`);
+      try {
+        const res = await N.postControle("/esp/firmware/embutido");
+        const dados = await res.json().catch(() => ({}));
+        if (!res.ok || !dados.ok) erro(dados.mensagem || "Não foi possível atualizar o Coletor Coletivo.");
+        else { erro(""); N.avisoFlutuante(dados.mensagem || `${chamar(id)} atualizado.`); }
+      } catch (e) { erro("Servidor indisponível."); }
+      atualizandoColetivo = false; ultimoHtml = ""; render(true); atualizar();
+      return;
+    } else if (tipo === "coletivo_reconectar" || tipo === "coletivo_reiniciar") {
+      const acaoEsp = tipo === "coletivo_reiniciar" ? "reiniciar" : "reconectar_wifi";
+      if (acaoEsp === "reiniciar" && !confirm(`Reiniciar ${chamar(id)}? Nenhum ciclo se perde.`)) return;
+      try {
+        const res = await N.postControle("/esp/acao", { acao: acaoEsp });
+        const dados = await res.json().catch(() => ({}));
+        if (!res.ok || dados.ok === false) erro(dados.mensagem || dados.erro || "O controlador não respondeu.");
+        else { erro(""); N.avisoFlutuante(dados.mensagem || (acaoEsp === "reiniciar" ? "Reiniciando: volta em alguns segundos." : "Reconectando ao Wi-Fi: volta em alguns segundos.")); }
+      } catch (e) { erro("Servidor indisponível."); }
+      return;
+    } else if (tipo === "pagina") {
+      return; // o link abre sozinho
+    } else if (tipo === "ap_abrir" || tipo === "ap_fechar") {
+      r = await enviar({ acao: tipo, dispositivo: id });
+      if (r) N.avisoFlutuante(tipo === "ap_abrir"
+        ? "Pedido enviado: a rede do coletor liga no próximo contato (até ~10 s) e fica 30 min (não fecha com alguém conectado)."
+        : "Pedido enviado: a rede do coletor desliga no próximo contato (até ~10 s).");
     } else if (tipo === "desbloquear" || tipo === "identificar" || tipo === "reiniciar") {
       if (tipo === "reiniciar" && !confirm(`Reiniciar ${chamar(id)}? Nenhum ciclo se perde.`)) return;
       r = await enviar({ acao: tipo, dispositivo: id });
@@ -1159,7 +1499,7 @@ Ele testa por até 3 min; se não conseguir falar com este computador pela rede 
   }
 
   document.addEventListener("click", async (ev) => {
-    const b = ev.target.closest("#cfg-dispositivos-corpo [data-dv], #cfg-firmware-corpo [data-dv], #cfg-coletor-novo-corpo [data-dv]");
+    const b = ev.target.closest("#cfg-dispositivos-corpo [data-dv], #cfg-firmware-corpo [data-dv], #cfg-coletor-novo-corpo [data-dv], #cfg-redes-wifi-corpo [data-dv], #col-resumo [data-dv]");
     if (!b || b.disabled || ocupado) return;
     ocupado = true;
     try { await acao(b.dataset.dv, b.dataset.id); } finally { ocupado = false; }
@@ -1184,6 +1524,10 @@ Ele testa por até 3 min; se não conseguir falar com este computador pela rede 
   }, true);
   document.addEventListener("change", (ev) => {
     if (ev.target.id === "dv-agrupar") { agruparPor = ev.target.value; ultimoHtml = ""; render(true); }
+    // 2.0.0-alfa.25: "Outra rede (digitar)…" mostra os campos de nome e senha
+    if (ev.target.id === "dvu-rede-sel" && usb) { lerCamposUsb(); usb.redeOutra = !ev.target.value; usb.ssid = ev.target.value || ""; render(true); }
+    if (ev.target.id === "dvw-rede-sel" && wifi) { wifi.redeOutra = !ev.target.value; wifi.ssid = ev.target.value || ""; render(true); }
+    if (ev.target.id === "dv-rede-sel") { trocaOutra = !ev.target.value; ultimoHtml = ""; render(true); }
     if (ev.target.id === "dv-setor") { const m = $("dv-maquina"); if (m) m.value = maquinaLivre(ev.target.value); }
     if (ev.target.id === "dvu-setor") { const m = $("dvu-maquina"); if (m && ev.target.value) m.value = maquinaLivre(ev.target.value); }
     if (ev.target.id === "dvw-setor") { const m = $("dvw-maquina"); if (m && ev.target.value) m.value = maquinaLivre(ev.target.value); }
@@ -1194,15 +1538,19 @@ Ele testa por até 3 min; se não conseguir falar com este computador pela rede 
 
   // consulta so com o cartao visivel (a aba Sistema das Configuracoes aberta)
   function visivelCartao(id) { const c = $(id); return !!(c && c.offsetParent); }
-  function visivel() { return ["cfg-dispositivos", "cfg-firmware", "cfg-coletor-novo", "cfg-setores"].some(visivelCartao); }
+  function visivel() { return ["col-grade", "cfg-setores"].some(visivelCartao); }
   function vigiar() {
     if (timer) return;
-    timer = setInterval(() => { if (visivel()) atualizar(); }, 10000);
+    // 2.0.0-alfa.29: fora da pagina, a cada 60 s (o rodape e o menu mostram quantos estao sem sinal)
+    let voltas = 0;
+    timer = setInterval(() => { voltas++; if (document.hidden) return; if (visivel() || (N.servidorOnline && voltas % 6 === 0)) atualizar(); }, 10000);
   }
 
   window.PainelDispositivos = {
     recarregar() { atualizar(); vigiar(); },
     render() { render(); },
+    get estado() { return estado; },
+    renderRodape, semSinalNoSetor, verSetor,
   };
   // o painel pode abrir direto em Configuracoes (ultima tela usada) antes de
   // este arquivo carregar: sem isto o cartao ficava em "Carregando…"

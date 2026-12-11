@@ -297,7 +297,10 @@ horário real ou no "todo o histórico".
   com colunas tipadas `txt/int/dur/pct/pp/m/mh/data/hora/datahora`),
   `htmlRelatorio`, `folhaExcel`/`gerarExcel`, `gerarPdf`.
 
-### Diagnóstico do controlador (⚙ → Diagnóstico do controlador)
+### Coletor Coletivo (⚙ → Coletores → aba Coletor Coletivo)
+
+> 2.0.0-alfa.29: a antiga tela "Diagnóstico do controlador" virou a aba Coletor
+> Coletivo da página **Coletores** (links antigos levam para ela).
 
 > Nomenclatura: na interface o equipamento de coleta (a placa ESP32) é chamado de
 > **controlador** — painel, rodapé, mensagens do servidor e textos do firmware (eventos e
@@ -467,7 +470,7 @@ Avisos abaixo do texto: ciclos **sobrescritos** no ESP32 antes de serem
 extraídos (laranja, mostrado por 7 dias) e relógio do ESP32 acertado pelo
 PC (cinza, por 24 h).
 
-**Origem dos dados** (em **⚙ Configurações → Diagnóstico do controlador → painel **Conexão****): escolhe entre **Wi-Fi (ESP32)** (padrão) e **Cabo
+**Origem dos dados** (em **⚙ → Coletores → Coletor Coletivo → painel **Conexão****): escolhe entre **Wi-Fi (ESP32)** (padrão) e **Cabo
 USB**. A escolha é gravada em `conexao.json` (`POST /conexao`) e a leitura
 reinicia na origem nova. No Wi-Fi, a sincronização **começa sozinha ao
 abrir o app**. Não é preciso clicar em nada, só conectar o notebook numa
@@ -482,7 +485,7 @@ menu — são editados direto na página (Visão geral e aba Turnos).
 |---|---|---|
 | Aparência | **Tema escuro** | Interruptor claro/escuro |
 | Aparência | **Identidade visual** | Paleta de cores do painel |
-| Conexão | **Diagnóstico do controlador** | Saúde do equipamento, RTC, rede, eventos e ações (ver acima) + painel **Conexão**: origem dos dados (Wi-Fi/USB) e link para a página de Wi-Fi do ESP32 (o painel Conexão só aparece com o app/servidor local rodando). Substitui o antigo popup "Conexão e ESP32" |
+| Conexão | **Coletores → Coletor Coletivo** | Saúde do equipamento, RTC, rede, eventos e ações (ver acima) + painel **Conexão**: origem dos dados (Wi-Fi/USB) e link para a página de Wi-Fi do ESP32 (o painel Conexão só aparece com o app/servidor local rodando). Substitui o antigo popup "Conexão e ESP32" |
 | Dados | **Importar dados** | Carregar arquivo CSV |
 | Dados | **Backup dos dados** | Baixa uma cópia bruta de todos os ciclos (CSV) |
 
@@ -619,7 +622,27 @@ Com servidor antigo, só cargas completas, como antes.
 - **Coleta**: o setor novo recebe dados dos coletores de 1 por máquina
   (firmware 4.0, fases 2 e 3). Hoje só as Enfestadeiras têm controlador.
 
-### Coletores (⚙ Configurações → Máquinas → Coletores)
+### Página Coletores (⚙ → Coletores) — 2.0.0-alfa.29
+
+Tudo sobre os coletores num lugar só, para todos os setores:
+
+- **Topo**: resumo da fábrica (coletores, com sinal, sem sinal,
+  desatualizados, novos, reservas, bloqueados — cada número filtra a lista)
+  e a saúde por setor ("Jacquard 7 de 8", "Enfestadeiras com sinal").
+- **Abas**: **Coletores** (lista, abaixo), **Coletor Coletivo** (diagnóstico,
+  origem Wi-Fi/USB, firmware por arquivo; só no computador da fábrica e com
+  um Coletor Coletivo registrado), **Gravar e cadastrar**, **Firmware**
+  (versões, ondas, Coletor Coletivo) e **Redes Wi-Fi**. Na VPS só aparecem
+  Coletores e Firmware.
+- **Rodapé**: no setor do Coletor Coletivo, a leitura dele (Ao vivo/Pausado
+  e o balão "Coletor Coletivo"); num setor de Coletores Individuais, quantos
+  coletores do setor estão com sinal (clique = lista do setor). O destaque
+  do rodapé avisa "N coletores sem sinal" no setor deles.
+- Saíram: o cartão Coletores da aba Sistema, a parte "Leitura do Coletor
+  Coletivo" da Sincronização (o cartão virou "Envio para a VPS") e os
+  cartões de coletores da aba Máquinas.
+
+### Lista de coletores (⚙ → Coletores → aba Coletores)
 
 Lista dos coletores agrupada em Novos (aguardando adoção), Em uso, Reservas
 e Bloqueados, com etiqueta (`CI-xxxxxx` / `CC-xxxxxx`), setor e máquina,

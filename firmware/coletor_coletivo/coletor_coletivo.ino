@@ -1,6 +1,19 @@
 // Controle de producao - horimetro de ATE 4 MAQUINAS no mesmo ESP32.
 // "Coletor Coletivo" (ate a 3.2.1: "Coletor Central"; pasta e sketch eram
 // controle_producao_horimetro). 3.2.2: so o nome do .bin na pagina /atualizar.
+// 3.3.0 (app 2.0.0-alfa.27): volta sozinho quando o repetidor e desligado e
+// religado. Antes: o ESP32 continuava "conectado" (e enviando para a VPS),
+// mas o notebook nao chegava mais ate ele - e a reconexao preventiva nao
+// disparava porque a VPS estava em dia; so o botao EN resolvia. Agora:
+//   - a cada 5 s ele avisa a rede (UDP broadcast "HORIMETRO-COLETIVO 1 <id>"
+//     na porta DESCOBERTA_PORTA do .env): o repetidor e o roteador voltam a
+//     saber onde ele esta, e o notebook o acha mesmo se o IP mudar;
+//   - ele ouve o aviso do painel ("PAINEL-COLETORES 1 <porta> L"; o "L" =
+//     painel lendo este controlador pelo Wi-Fi). Painel avisando que le, mas
+//     sem chegar ate ele por PAINEL_SEM_ALCANCAR_MS: o caminho esta quebrado.
+//     Recupera em degraus: reconecta o Wi-Fi -> reinicia o radio -> reinicia
+//     o ESP32 com seguranca (o mesmo que o EN, sem perder ciclo). Painel
+//     fechado ou desligado (sem aviso) nao dispara nada.
 // Placa: ESP32 DevKit V1 / NodeMCU-32S (modulo WROOM-32), alimentado por
 // fonte (5V no pino VIN ou USB). SEM display/LCD/botoes - so os 4 contatos
 // secos, o RTC, o Wi-Fi e a Serial.
@@ -134,6 +147,10 @@ const uint8_t MODO_WIFI_PADRAO = MODO_AMBAS;
 // Sem segredos.h o Arduino IDE para com "segredos.h: No such file".
 #include "segredos.h"
 #include "certificados.h" // certificado raiz da VPS (publico, versionado)
+#ifndef DESCOBERTA_PORTA
+#error "segredos.h antigo (sem DESCOBERTA_PORTA): rode  python ferramentas/gerar_segredos.py"
+#endif
+#include <WiFiUdp.h>  // 3.3.0: aviso na rede e aviso do painel
 IPAddress AP_IP; // ESP32_AP_IP do .env (segredos.h), lido no iniciarWifi
 const uint8_t AP_CANAL = 6; // com a rede da empresa ligada, o ESP32 usa o canal do roteador
 const uint8_t AP_MAX_CONEXOES = 3;
@@ -324,7 +341,7 @@ uint32_t contagemBoots = 0;
 //  - reinicio seguro se a memoria livre ficar perigosamente baixa
 //  - registro dos ultimos eventos na flash (sobrevive a reinicios)
 // ---------------------------------------------------------------------
-const char *FIRMWARE_VERSAO = "3.2.2";
+const char *FIRMWARE_VERSAO = "3.3.0";
 const unsigned long INTERVALO_REDETECTAR_RTC_MS = 30000UL;   // testa o RTC a cada 30 s
 const uint8_t FALHAS_PARA_RTC_AUSENTE = 3;                   // 3 falhas seguidas = RTC sumiu
 const unsigned long SEM_PC_PARA_RECONECTAR_MS = 15UL * 60UL * 1000UL; // 15 min sem o PC alcancar
@@ -349,6 +366,19 @@ unsigned long duracaoUltimaQuedaMs = 0; // quanto tempo durou a ultima queda (ja
 uint8_t tentativasSemSucesso = 0;
 uint32_t radioReiniciado = 0;
 uint32_t reconexoesForcadas = 0;
+// 3.3.0: aviso na rede e recuperacao do caminho (ver o cabecalho)
+const unsigned long FAROL_COLETIVO_MS = 5000UL;
+const unsigned long FAROL_PAINEL_VALIDO_MS = 60000UL;
+const unsigned long PAINEL_SEM_ALCANCAR_MS = 3UL * 60UL * 1000UL;   // entre um degrau e o proximo
+WiFiUDP udpDescoberta;
+bool udpDescobertaAberto = false;
+unsigned long udpAbertoNaConexao = 0;   // conectadoDesdeMs de quando o socket foi aberto
+unsigned long ultimoFarolColetivoMs = 0;
+unsigned long farolPainelMs = 0;        // ultimo aviso do painel (0 = nenhum)
+bool painelLendo = false;               // o ultimo aviso dizia " L"
+uint8_t degrauCaminho = 0;              // 0 = tudo bem; 1 = reconectou; 2 = reiniciou o radio
+unsigned long degrauDesdeMs = 0;
+uint32_t recuperacoesCaminho = 0;
 unsigned long ultimaReconexaoForcadaMs = 0;
 unsigned long esperaReconexaoMs = SEM_PC_PARA_RECONECTAR_MS;
 bool reconexaoPreventiva = false; // a queda/volta a seguir foi provocada por nos: nao vira evento nem conta como queda
@@ -1398,6 +1428,10 @@ void responderInfo() {
   j += radioReiniciado;
   j += F(",\"reconexoes_forcadas\":");
   j += reconexoesForcadas;
+  j += F(",\"recuperacoes_caminho\":");  // 3.3.0
+  j += recuperacoesCaminho;
+  j += F(",\"aviso_painel_s\":");
+  j += farolPainelMs ? String((millis() - farolPainelMs) / 1000UL) : String("null");
   j += F(",\"ap_ativo\":");
   j += apAtivo ? F("true") : F("false");
   j += F(",\"ap_ssid\":\"");
@@ -1730,6 +1764,67 @@ void iniciarWifi() {
   static const char *cabecalhos[] = {"X-Chave", "X-Senha"}; // o WebServer so guarda os cabecalhos pedidos
   servidor.collectHeaders(cabecalhos, 2);
   servidor.begin();
+}
+
+// 3.3.0: aviso na rede, aviso do painel e recuperacao do caminho (ver o cabecalho)
+void verificarDescoberta() {
+  if (!staAtivo || WiFi.status() != WL_CONNECTED) return;  // a reconexao normal cuida disso
+  if (!udpDescobertaAberto || udpAbertoNaConexao != conectadoDesdeMs) {  // a cada conexao nova
+    udpDescoberta.stop();
+    udpDescobertaAberto = udpDescoberta.begin(DESCOBERTA_PORTA);
+    udpAbertoNaConexao = conectadoDesdeMs;
+    if (!udpDescobertaAberto) return;
+  }
+  static const char PREFIXO[] = "PAINEL-COLETORES 1 ";
+  for (uint8_t n = 0; n < 8; n++) {
+    int tamanho = udpDescoberta.parsePacket();
+    if (tamanho <= 0) break;
+    char buf[48];
+    int lido = udpDescoberta.read(buf, sizeof(buf) - 1);
+    if (lido <= 0) continue;
+    buf[lido] = '\0';
+    if (strncmp(buf, PREFIXO, sizeof(PREFIXO) - 1) != 0) continue;
+    farolPainelMs = millis();
+    if (!farolPainelMs) farolPainelMs = 1;
+    painelLendo = strstr(buf + sizeof(PREFIXO) - 1, " L") != nullptr;
+  }
+  if (millis() - ultimoFarolColetivoMs >= FAROL_COLETIVO_MS) {
+    ultimoFarolColetivoMs = millis();
+    if (udpDescoberta.beginPacket(IPAddress(255, 255, 255, 255), DESCOBERTA_PORTA)) {
+      udpDescoberta.print(F("HORIMETRO-COLETIVO 1 "));
+      udpDescoberta.print(idDispositivo);
+      udpDescoberta.endPacket();
+    }
+  }
+  bool painelQuerLer = painelLendo && farolPainelMs && millis() - farolPainelMs < FAROL_PAINEL_VALIDO_MS;
+  if (!painelQuerLer) {
+    degrauCaminho = 0;
+    return;
+  }
+  if (degrauCaminho && ultimoContatoPcMs && (long)(ultimoContatoPcMs - degrauDesdeMs) > 0) {
+    registrarEvento(F("Painel voltou a alcancar o controlador"));
+    degrauCaminho = 0;
+  }
+  unsigned long referencia = degrauCaminho ? degrauDesdeMs : (ultimoContatoPcMs ? ultimoContatoPcMs : conectadoDesdeMs);
+  if (!degrauCaminho && ultimoContatoPcMs && conectadoDesdeMs && (long)(conectadoDesdeMs - ultimoContatoPcMs) > 0) {
+    referencia = conectadoDesdeMs;  // da ao painel o tempo de achar a conexao nova
+  }
+  if (millis() - referencia < PAINEL_SEM_ALCANCAR_MS) return;
+  degrauDesdeMs = millis();
+  recuperacoesCaminho++;
+  if (degrauCaminho == 0) {
+    registrarEvento(F("Painel no ar e lendo, mas sem alcancar o controlador ha 3 min (repetidor?) - reconectando ao Wi-Fi"));
+    degrauCaminho = 1;
+    reconexaoPreventiva = true;
+    conectarRedeEmpresa();
+  } else if (degrauCaminho == 1) {
+    degrauCaminho = 2;
+    reiniciarRadioWifi(F("painel continua sem alcancar o controlador"));
+  } else {
+    registrarEvento(F("Painel continua sem alcancar o controlador - reiniciando (como o botao EN; nenhum ciclo se perde)"));
+    reiniciarEmMs = millis() + 500;
+    if (!reiniciarEmMs) reiniciarEmMs = 1;
+  }
 }
 
 void verificarWifi() {
@@ -2069,9 +2164,12 @@ String montarSituacao() {
            (unsigned)(ESP.getMinFreeHeap() / 1024));
   linhaTabela(h, "Memória livre", texto);
   linhaTabela(h, "Firmware", String(FIRMWARE_VERSAO) + F(" &middot; compilado em " __DATE__ " " __TIME__));
-  if (radioReiniciado || reconexoesForcadas) {
-    linhaTabela(h, "Autocorreções de Wi-Fi", String(radioReiniciado) + F(" reinício(s) do rádio &middot; ") + String(reconexoesForcadas) + F(" reconexão(ões) preventiva(s)"));
+  if (radioReiniciado || reconexoesForcadas || recuperacoesCaminho) {
+    linhaTabela(h, "Autocorreções de Wi-Fi", String(radioReiniciado) + F(" reinício(s) do rádio &middot; ") + String(reconexoesForcadas) +
+                F(" reconexão(ões) preventiva(s) &middot; ") + String(recuperacoesCaminho) + F(" recuperação(ões) do caminho até o painel"));
   }
+  linhaTabela(h, "Aviso do painel", farolPainelMs ? String(F("há ")) + formatarDuracao((millis() - farolPainelMs) / 1000UL) +
+              (painelLendo ? F(" (lendo este controlador)") : F(" (sem ler este controlador)")) : String(F("nenhum desde que ligou")));
   linhaTabela(h, "Dispositivo", idDispositivo);
   if (nuvemAtiva()) {
     String sit = nuvemErro[0] ? spanCor("ruim", escaparHtml(String(nuvemErro)))
@@ -2744,6 +2842,7 @@ void loop() {
 
   verificarRtc();
   verificarWifi();
+  verificarDescoberta();  // 3.3.0
   verificarNtp();
   verificarMemoria();
   servidor.handleClient();

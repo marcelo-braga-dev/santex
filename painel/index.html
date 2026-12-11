@@ -319,6 +319,15 @@
     border: 1px solid var(--border); border-radius: 8px; background: var(--surface-sunken);
   }
   .reading-control .status-chip { border: none; background: none; box-shadow: none !important; padding: 0 8px; font-size: 11.5px; }
+  /* 2.0.0-alfa.29: no setor de Coletores Individuais o rodape mostra os coletores do setor */
+  .coleta-setor { display: none; align-items: center; gap: 7px; height: 26px; padding: 0 11px; flex: none; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-sunken); color: var(--ink-700, var(--ink-600)); font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer; }
+  .coleta-setor:hover { border-color: var(--border-strong); color: var(--ink-900); }
+  .coleta-setor .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-400); }
+  .coleta-setor.ok .dot { background: var(--good); box-shadow: 0 0 0 3px var(--good-wash); }
+  .coleta-setor.erro { color: var(--critical); border-color: color-mix(in srgb, var(--critical) 40%, var(--border)); background: var(--critical-wash); }
+  .coleta-setor.erro .dot { background: var(--critical); }
+  body.setor-individual:not(.modo-arquivo) .coleta-setor { display: inline-flex; }
+  body.setor-individual .reading-control, body.setor-individual #sync-bar { display: none !important; }
   .reading-control .btn.small { height: 20px; min-height: 0; padding: 0 9px; border-radius: 6px; font-size: 11px; line-height: 1; }
 
   /* =====================================================================
@@ -1408,6 +1417,42 @@
   .cfg-aba.ativa { background: var(--surface-raised); color: var(--accent); box-shadow: var(--shadow-sm), 0 0 0 1px var(--border-strong); }
   .cfg-aba[hidden] { display: none; }
   .cfg-grade .cfg-card.cfg-fora { display: none !important; }
+  /* 2.0.0-alfa.29: pagina Coletores */
+  .col-topo { display: flex; flex-wrap: wrap; gap: 16px 24px; align-items: center; justify-content: space-between; margin-bottom: 14px; padding: 16px 20px; border-radius: var(--radius-lg); border: 1px solid var(--border); background: radial-gradient(120% 160% at 0% 0%, color-mix(in srgb, var(--accent) 11%, var(--surface-card)), var(--surface-card) 55%); }
+  .col-titulo { display: flex; gap: 14px; align-items: center; min-width: 0; }
+  .col-titulo h2 { margin: 0; font-family: var(--font-display); font-size: 20px; }
+  .col-titulo p { margin: 2px 0 0; color: var(--ink-600); font-size: 12.5px; }
+  .col-resumo { display: flex; flex-wrap: wrap; gap: 8px; }
+  .col-kpi { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 92px; padding: 8px 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-raised); color: var(--ink-900); font: inherit; text-align: left; cursor: pointer; transition: border-color .15s ease, transform .15s ease; }
+  .col-kpi:hover { border-color: var(--border-strong); transform: translateY(-1px); }
+  .col-kpi strong { font-family: var(--font-mono); font-size: 22px; line-height: 1.1; }
+  .col-kpi span { font-size: 11.5px; color: var(--ink-600); white-space: nowrap; }
+  .col-kpi.ok strong { color: var(--good); }
+  .col-kpi.erro { border-color: color-mix(in srgb, var(--critical) 45%, var(--border)); background: var(--critical-wash); }
+  .col-kpi.erro strong { color: var(--critical); }
+  .col-kpi.aviso strong { color: var(--warning); }
+  .col-kpi.zero strong { color: var(--ink-400); }
+  .col-setores { display: flex; flex-wrap: wrap; gap: 6px; flex-basis: 100%; }
+  .col-setor { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 99px; border: 1px solid var(--border); background: var(--surface-card); font: inherit; font-size: 12px; color: var(--ink-700, var(--ink-600)); cursor: pointer; }
+  .col-setor:hover { border-color: var(--border-strong); color: var(--ink-900); }
+  .col-setor i { width: 8px; height: 8px; border-radius: 50%; background: var(--good); }
+  .col-setor.erro i { background: var(--critical); }
+  .col-setor.neutro i { background: var(--ink-400); }
+  .col-setor b { font-family: var(--font-mono); font-weight: 700; color: var(--ink-900); }
+  .col-aba-n { margin-left: 7px; padding: 1px 7px; border-radius: 99px; font-size: 11px; font-weight: 700; background: var(--surface-sunken); color: var(--ink-600); }
+  .col-aba-n:empty { display: none; }
+  .col-aba-n.erro { background: var(--critical); color: #fff; }
+  .col-aba-n.aviso { background: color-mix(in srgb, var(--warning) 22%, transparent); color: var(--warning); }
+  .col-kpi.ativo { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .dv-filtro-ativo { font-size: 12.5px; color: var(--ink-600); }
+  .dv-filtro-ativo strong { color: var(--ink-900); }
+  .col-grade { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .col-grade > .col-fora { display: none !important; }
+  #cfg-dispositivos > .cfg-card-cab { display: none; }
+  .dv-atualizar { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
+  .col-grade > [hidden] { display: none !important; }
+  .col-coletivo { display: flex; flex-direction: column; gap: 16px; }
+  .col-coletivo > .panel { margin: 0; }
   @media (max-width: 760px) { .cfg-aba { flex: 0 0 auto; padding: 0 12px; } }
   @media (max-width: 900px) { .cfg-card.cfg-largo { grid-column: auto; } }
   .cfg-card-cab { display: flex; gap: 12px; align-items: flex-start; padding: 16px 18px 12px; border-bottom: 1px solid var(--border); }
@@ -1616,12 +1661,27 @@
   .dv-gsel.ruim { color: var(--critical); background: var(--critical-wash); }
   .dv-gsel.aviso { color: var(--ink-900); background: var(--warning-wash); }
   .dv-gsel.ok { color: var(--good); background: var(--good-wash); }
-  .dv-grupo-cols, .dv-topo { display: grid; grid-template-columns: 22px minmax(140px, 1.3fr) minmax(64px, 80px) minmax(110px, 1fr) minmax(150px, 190px) minmax(120px, 170px) minmax(170px, auto); gap: 10px; align-items: center; }
+  .dv-grupo-cols, .dv-topo { display: grid; grid-template-columns: 22px minmax(130px, 1.3fr) minmax(64px, 80px) minmax(110px, 1fr) minmax(90px, 0.8fr) minmax(150px, 190px) minmax(120px, 170px) minmax(170px, auto); gap: 10px; align-items: center; }
   #dvn-barra:has(+ #dv-area-form:empty) .dv-barra { border-bottom: 0; padding-bottom: 0; margin-bottom: 0; }
   /* 2.0.0-alfa.24: troca da rede Wi-Fi */
   .dv-rede-troca { display: flex; align-items: center; gap: 6px; margin: 2px 0 6px 32px; padding: 6px 10px; border-radius: 8px; font-size: 12px; background: var(--surface-2, #f4f5f8); color: var(--ink-600); }
+  .dv-rede-propria { justify-content: space-between; flex-wrap: wrap; background: var(--accent-wash, #eaf1fd); color: var(--ink-700, #333); }
+  .dv-rede-propria code { font-size: 11.5px; padding: 0 4px; border-radius: 4px; background: rgba(0,0,0,.06); }
   .dv-rede-troca.ok { background: var(--good-wash); color: var(--good); }
   .dv-rede-troca.ruim { background: var(--critical-wash); color: var(--critical); }
+  .dv-redecol { min-width: 0; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dv-rede { font-weight: 600; color: var(--ink-800, inherit); }
+  .dv-rede-nd { color: var(--ink-400, #9aa0ab); }
+  .dv-rede-seta { color: var(--accent, #2f6fde); font-size: 11.5px; }
+  .rw-tabela { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; margin-top: 10px; }
+  .rw-linha { display: grid; grid-template-columns: minmax(140px, 1.4fr) minmax(130px, 1fr) minmax(130px, 1fr) auto; gap: 12px; align-items: center; padding: 9px 14px; border-top: 1px solid var(--border); font-size: 13px; }
+  .rw-linha:first-child { border-top: 0; }
+  .rw-cab { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-500, #6b7280); background: var(--surface-2, #f4f5f8); }
+  .rw-nome { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+  .rw-senha, .rw-uso { color: var(--ink-600); }
+  .rw-acoes { display: flex; gap: 6px; justify-content: flex-end; }
+  .rw-form { margin-top: 10px; }
+  @media (max-width: 760px) { .rw-linha { grid-template-columns: 1fr auto; } .rw-senha, .rw-uso { grid-column: 1 / -1; } .rw-cab { display: none; } }
   .dv-codigo { font-family: var(--font-mono); font-size: 12px; font-weight: 600; color: var(--ink-600); white-space: nowrap; }
   .dv-grupo-cols { padding: 6px 12px; font-size: 10px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--ink-400); border-bottom: 1px solid var(--border); }
   .dv-linha { display: flex; flex-direction: column; gap: 6px; padding: 7px 12px; border-top: 1px solid var(--border); font-size: 12.5px; }
@@ -1672,7 +1732,9 @@
   @media (max-width: 1100px) {
     .dv-grupo-cols { display: none; }
     .dv-topo { grid-template-columns: 22px 1fr auto; row-gap: 4px; }
-    .dv-topo .dv-codigo, .dv-topo .dv-onde, .dv-topo .dv-fwcol, .dv-topo .dv-contato { grid-column: 2 / -1; }
+    .dv-topo .dv-codigo, .dv-topo .dv-onde, .dv-topo .dv-redecol, .dv-topo .dv-fwcol, .dv-topo .dv-contato { grid-column: 2 / -1; }
+    .dv-topo > .dv-acoes { grid-column: 2 / -1; justify-content: flex-start; } /* 2.0.0-alfa.29: botoes dentro da linha */
+    .col-kpi { min-width: 0; flex: 1 1 88px; }
   }
   .dv-filtros { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; padding: 12px; border-radius: 11px; background: var(--surface-raised); border: 1px solid var(--border); }
   .dv-filtros-linha { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
@@ -2042,7 +2104,7 @@
      ===================================================================== */
   .span-7 { grid-column: span 7; }
   .span-5 { grid-column: span 5; }
-  body[data-view="identidade"] .filterbar, body[data-view="esp"] .filterbar, body[data-view="configuracoes"] .filterbar { display: none; }
+  body[data-view="identidade"] .filterbar, body[data-view="coletores"] .filterbar, body[data-view="configuracoes"] .filterbar { display: none; }
   /* Diagnostico do ESP32 */
   .esp-conexao { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 12px 28px; align-items: start; }
   .esp-conexao .settings-note { margin-top: 0; }
@@ -2627,7 +2689,12 @@
         <div class="menu config-menu" id="config-menu" role="menu">
           <button class="menu-item" type="button" role="menuitem" data-abrir="configuracoes">
             <span class="mi-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.8"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z" stroke="currentColor" stroke-width="1.6"/></svg></span>
-            <span>Configurações<small>Máquinas, alertas, acesso remoto e sistema</small></span>
+            <span>Configurações<small>Produção, máquinas, alertas, acesso remoto e sistema</small></span>
+          </button>
+          <button class="menu-item" type="button" role="menuitem" data-abrir="coletores">
+            <span class="mi-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><rect x="4" y="9" width="7" height="11" rx="1.6" stroke="currentColor" stroke-width="1.8"/><rect x="13" y="9" width="7" height="11" rx="1.6" stroke="currentColor" stroke-width="1.8"/><path d="M7.5 9V6.5a4.5 4.5 0 019 0V9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span>
+            <span class="mi-text">Coletores<small id="col-menu-sub">Situação, firmware e cadastro de todos os coletores</small></span>
+            <span class="mi-badge" id="col-badge-item" hidden></span>
           </button>
           <button class="menu-item" type="button" role="menuitem" data-abrir="pagina-turnos">
             <span class="mi-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><rect x="3.5" y="4.5" width="17" height="16" rx="2.5" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 9.5h17M8 2.5v4M16 2.5v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
@@ -2670,7 +2737,7 @@
           <div class="segmented nt-filtros" id="nt-filtro">
             <button class="segmented-btn active" type="button" data-nt="todas">Todas</button>
             <button class="segmented-btn" type="button" data-nt="painel">Painel</button>
-            <button class="segmented-btn" type="button" data-nt="controlador">Controlador</button>
+            <button class="segmented-btn" type="button" data-nt="controlador">Coletor Coletivo</button>
             <button class="segmented-btn" type="button" data-nt="config">Configuração</button>
           </div>
           <div class="nt-lista" id="nt-lista"></div>
@@ -3063,16 +3130,12 @@
         <div class="cfg-card-corpo" id="cfg-sis-backup-corpo"><div class="cfg-nota">Carregando…</div></div>
       </section>
       <section class="cfg-card" data-cfg="sis-sinc" data-aba="sistema" id="cfg-sis-sinc">
-        <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M20 12a8 8 0 01-14 5.3M4 12a8 8 0 0114-5.3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M18 3v4h-4M6 21v-4h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div><h3>Sincronização</h3><p>Acesso remoto (VPS) e a leitura do Coletor Coletivo</p></div></header>
+        <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M20 12a8 8 0 01-14 5.3M4 12a8 8 0 0114-5.3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M18 3v4h-4M6 21v-4h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div><h3>Envio para a VPS</h3><p>Configuração e histórico enviados ao acesso remoto</p></div></header>
         <div class="cfg-card-corpo" id="cfg-sis-sinc-corpo"><div class="cfg-nota">Carregando…</div></div>
       </section>
       <section class="cfg-card cfg-largo cfg-total" data-cfg="sis-banco" data-aba="sistema" id="cfg-sis-banco">
         <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><ellipse cx="12" cy="6" rx="8" ry="3" stroke="currentColor" stroke-width="1.8"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" stroke="currentColor" stroke-width="1.8"/></svg></span><div><h3>Banco de dados</h3><p>Quanto está guardado, por setor, e o espaço em disco</p></div></header>
         <div class="cfg-card-corpo" id="cfg-sis-banco-corpo"><div class="cfg-nota">Carregando…</div></div>
-      </section>
-      <section class="cfg-card" data-cfg="sis-coletores" data-aba="sistema" id="cfg-sis-coletores">
-        <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="6" y="6" width="12" height="12" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><div><h3>Coletores e máquinas</h3><p>Quantos aparelhos, em que situação, e o firmware disponível</p></div></header>
-        <div class="cfg-card-corpo" id="cfg-sis-coletores-corpo"><div class="cfg-nota">Carregando…</div></div>
       </section>
       <section class="cfg-card" data-cfg="dados" data-aba="sistema" id="cfg-dados">
         <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><ellipse cx="12" cy="6" rx="8" ry="3" stroke="currentColor" stroke-width="1.8"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" stroke="currentColor" stroke-width="1.8"/></svg></span><div><h3>Dados</h3><p>Importar um arquivo de ciclos, salvar uma cópia de tudo e baixar relatórios</p></div></header>
@@ -3084,23 +3147,124 @@
         <div class="cfg-card-corpo"><div class="cfg-botoes"><button class="cfg-acao" type="button" data-cfg-ir="identidade"><strong>Identidade visual</strong><small>Logo, ícone do navegador e paleta de cores</small></button><button class="cfg-acao" type="button" data-abrir-popup="modo-tv"><strong>Modo TV</strong><small>Tela cheia para o chão de fábrica (endereço com #tv abre direto)</small></button><button class="cfg-acao" type="button" id="cfg-tema"><strong>Tema escuro</strong><small id="cfg-tema-estado">—</small></button></div></div>
         
       </section>
-      <section class="cfg-card cfg-largo cfg-total" data-cfg="coletor-novo" data-aba="maquinas" id="cfg-coletor-novo">
-        <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="7" y="3" width="10" height="13" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M10 16v2.5a2 2 0 002 2h0a2 2 0 002-2V16M10 7h4M10 10.5h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><div><h3>Gravar e cadastrar coletores</h3><p>Placa nova, troca ou manutenção: grava o firmware, a rede e a chave pela USB deste computador (ou cadastra pelo Wi-Fi) e já adota na máquina</p></div></header>
-        <div class="cfg-card-corpo" id="cfg-coletor-novo-corpo"><div class="cfg-nota">Carregando…</div></div>
-      </section>
-      <section class="cfg-card cfg-largo cfg-total" data-cfg="dispositivos" data-aba="maquinas" id="cfg-dispositivos">
-        <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="4" y="9" width="7" height="11" rx="1.6" stroke="currentColor" stroke-width="1.8"/><rect x="13" y="9" width="7" height="11" rx="1.6" stroke="currentColor" stroke-width="1.8"/><path d="M7.5 9V6.5a4.5 4.5 0 019 0V9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M7.5 13v3M16.5 13v3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><div><h3>Coletores registrados</h3><p>Coletor Coletivo (várias máquinas num ESP32) e Coletores Individuais (um ESP32 por máquina): adoção, troca, sinal e alertas</p></div></header>
-        <div class="cfg-card-corpo" id="cfg-dispositivos-corpo"><div class="cfg-nota">Carregando…</div></div>
-      </section>
-      <section class="cfg-card cfg-largo cfg-total" data-cfg="firmware" data-aba="maquinas" id="cfg-firmware">
-        <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="6" y="6" width="12" height="12" rx="2" stroke="currentColor" stroke-width="1.8"/><rect x="9.5" y="9.5" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/><path d="M9 2.5V6M15 2.5V6M9 18v3.5M15 18v3.5M2.5 9H6M2.5 15H6M18 9h3.5M18 15h3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span><div><h3>Firmware dos coletores</h3><p>Versão deste computador, quantos coletores estão em dia e a atualização em ondas</p></div></header>
-        <div class="cfg-card-corpo" id="cfg-firmware-corpo"><div class="cfg-nota">Carregando…</div></div>
-      </section>
       <section class="cfg-card menu-app-remoto" data-cfg="app" data-aba="acesso" id="cfg-app">
         <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="3" y="4" width="18" height="12" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M8 20h8M12 16v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><div><h3>Aplicativo para Windows</h3><p>O Painel de Produção como programa no computador (sem precisar do navegador)</p></div></header>
         <div class="cfg-card-corpo"><div class="cfg-lista"><span>Abre direto o painel do acesso remoto, com o login guardado.</span></div></div>
         <footer class="cfg-card-acoes"><button class="btn small primary" type="button" data-abrir-popup="app-remoto">Baixar o aplicativo</button></footer>
       </section>
+    </div>
+  </section>
+
+  <!-- ===================================================================
+       VIEW: COLETORES (2.0.0-alfa.29) - tudo sobre os coletores num lugar so:
+       resumo da fabrica, lista (Individuais e Coletivo), diagnostico do
+       Coletor Coletivo, gravar/cadastrar, firmware e redes Wi-Fi
+       =================================================================== -->
+  <section class="view" id="view-coletores" data-titulo="Coletores" data-desc="Situação, firmware e cadastro de todos os coletores da fábrica">
+    <div class="col-topo">
+      <div class="col-titulo">
+        <span class="cfg-hero-ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><rect x="4" y="9" width="7" height="11" rx="1.6" stroke="currentColor" stroke-width="1.8"/><rect x="13" y="9" width="7" height="11" rx="1.6" stroke="currentColor" stroke-width="1.8"/><path d="M7.5 9V6.5a4.5 4.5 0 019 0V9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span>
+        <div><h2>Coletores</h2><p id="col-sub">Todos os coletores da fábrica, de todos os setores</p></div>
+      </div>
+      <div class="col-resumo" id="col-resumo" aria-live="polite"></div>
+    </div>
+    <div class="cfg-abas col-abas" id="col-abas" role="tablist" aria-label="Seções dos coletores">
+      <button class="cfg-aba" type="button" role="tab" data-col-aba="lista">Coletores<span class="col-aba-n" id="col-n-lista"></span></button>
+      <button class="cfg-aba" type="button" role="tab" data-col-aba="coletivo">Coletor Coletivo<span class="col-aba-n" id="col-n-coletivo"></span></button>
+      <button class="cfg-aba" type="button" role="tab" data-col-aba="gravar">Gravar e cadastrar</button>
+      <button class="cfg-aba" type="button" role="tab" data-col-aba="firmware">Firmware<span class="col-aba-n" id="col-n-firmware"></span></button>
+      <button class="cfg-aba" type="button" role="tab" data-col-aba="redes">Redes Wi-Fi</button>
+    </div>
+    <div class="col-grade" id="col-grade">
+      <section class="cfg-card col-card" data-col="gravar" id="cfg-coletor-novo">
+        <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="7" y="3" width="10" height="13" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M10 16v2.5a2 2 0 002 2h0a2 2 0 002-2V16M10 7h4M10 10.5h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><div><h3>Gravar e cadastrar coletores</h3><p>Placa nova, troca ou manutenção: grava o firmware, a rede e a chave pela USB deste computador (ou cadastra pelo Wi-Fi) e já adota na máquina</p></div></header>
+        <div class="cfg-card-corpo" id="cfg-coletor-novo-corpo"><div class="cfg-nota">Carregando…</div></div>
+      </section>
+      <section class="cfg-card col-card" data-col="lista" id="cfg-dispositivos">
+        <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="4" y="9" width="7" height="11" rx="1.6" stroke="currentColor" stroke-width="1.8"/><rect x="13" y="9" width="7" height="11" rx="1.6" stroke="currentColor" stroke-width="1.8"/><path d="M7.5 9V6.5a4.5 4.5 0 019 0V9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M7.5 13v3M16.5 13v3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><div><h3>Coletores registrados</h3><p>Coletor Coletivo (várias máquinas num ESP32) e Coletores Individuais (um ESP32 por máquina): adoção, troca, sinal e alertas</p></div></header>
+        <div class="cfg-card-corpo" id="cfg-dispositivos-corpo"><div class="cfg-nota">Carregando…</div></div>
+      </section>
+      <section class="cfg-card col-card" data-col="redes" id="cfg-redes-wifi">
+        <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M2.5 9a14 14 0 0119 0M5.5 12.5a9.5 9.5 0 0113 0M8.7 16a5 5 0 016.6 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="19.3" r="1.4" fill="currentColor"/></svg></span><div><h3>Redes Wi-Fi dos coletores</h3><p>Cadastre as redes (nome e senha) uma vez e depois só escolha: ao gravar, cadastrar ou trocar a rede de um coletor. Fica só neste computador</p></div></header>
+        <div class="cfg-card-corpo" id="cfg-redes-wifi-corpo"><div class="cfg-nota">Carregando…</div></div>
+      </section>
+      <section class="cfg-card col-card" data-col="firmware" id="cfg-firmware">
+        <header class="cfg-card-cab"><span class="cfg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="6" y="6" width="12" height="12" rx="2" stroke="currentColor" stroke-width="1.8"/><rect x="9.5" y="9.5" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/><path d="M9 2.5V6M15 2.5V6M9 18v3.5M15 18v3.5M2.5 9H6M2.5 15H6M18 9h3.5M18 15h3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span><div><h3>Firmware dos coletores</h3><p>Versão deste computador, quantos coletores estão em dia e a atualização em ondas</p></div></header>
+        <div class="cfg-card-corpo" id="cfg-firmware-corpo"><div class="cfg-nota">Carregando…</div></div>
+      </section>
+  <section class="col-coletivo" id="col-coletivo" data-col="coletivo">
+    <section class="panel">
+      <div class="panel-head">
+        <div class="panel-title-wrap">
+          <span class="panel-icon"><svg width="17" height="17" viewBox="0 0 24 24" fill="none"><rect x="6" y="6" width="12" height="12" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
+          <div>
+            <div class="panel-title">Coletor Coletivo · diagnóstico</div>
+            <div class="panel-hint" id="esp-sub">Consultando o Coletor Coletivo…</div>
+          </div>
+        </div>
+        <span class="status-chip" id="esp-chip"><span class="dot"></span><span id="esp-chip-txt">—</span></span>
+      </div>
+      <div class="panel-body">
+        <div class="esp-acoes">
+          <button class="btn small" type="button" data-esp-acao="atualizar">Atualizar agora</button>
+          <button class="btn small" type="button" data-esp-acao="redetectar_rtc">Redetectar RTC</button>
+          <button class="btn small" type="button" data-esp-acao="varrer_i2c">Varrer barramento I2C</button>
+          <button class="btn small" type="button" data-esp-acao="reconectar_wifi">Reconectar Wi-Fi</button>
+          <button class="btn small esp-perigo" type="button" data-esp-acao="reiniciar">Reiniciar</button>
+          <span class="esp-msg" id="esp-msg" role="status"></span>
+        </div>
+        <div class="esp-saude" id="esp-saude"></div>
+      </div>
+    </section>
+    <section class="panel" id="esp-conexao-panel" hidden>
+      <div class="panel-head">
+        <div class="panel-title-wrap">
+          <span class="panel-icon"><svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M5 12.5a10 10 0 0114 0M8.5 16a5 5 0 017 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="19" r="1.3" fill="currentColor"/></svg></span>
+          <div>
+            <div class="panel-title">Conexão</div>
+            <div class="panel-hint">Como o painel lê o Coletor Coletivo (Wi-Fi ou cabo USB) e o Wi-Fi dele</div>
+          </div>
+        </div>
+      </div>
+      <div class="panel-body esp-conexao">
+        <label class="config-field" for="origem-select">Origem dos dados
+        <div class="select-wrap">
+        <select class="select" id="origem-select">
+        <option value="wifi">Wi-Fi (o Coletor Coletivo guarda os ciclos e o computador baixa)</option>
+        <option value="serial">Cabo USB (leitura em tempo real)</option>
+        </select>
+        <svg class="select-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        </label>
+        <div class="settings-note">A troca vale na hora: a leitura é reiniciada na origem escolhida.</div>
+        <div class="config-field">Wi-Fi do Coletor Coletivo
+        <div><a class="btn small" id="esp-config-link" href="#" target="_blank" rel="noopener" hidden>Abrir a página do Coletor Coletivo</a></div>
+        <div class="settings-note" id="esp-config-indisponivel" style="text-transform:none;letter-spacing:normal;font-weight:400">Disponível quando o Coletor Coletivo estiver conectado pelo Wi-Fi. Também dá para acessar direto: conecte na rede Wi-Fi própria do Coletor Coletivo e abra http://192.168.4.1</div>
+        </div>
+      </div>
+    </section>
+    <section class="panel" id="esp-firmware-panel" hidden>
+      <div class="panel-head">
+        <div class="panel-title-wrap">
+          <span class="panel-icon"><svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M12 15V3M7 8l5-5 5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 15v4a2 2 0 002 2h12a2 2 0 002-2v-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
+          <div>
+            <div class="panel-title">Atualizar firmware por arquivo</div>
+            <div class="panel-hint" id="fw-atual">Firmware: —</div>
+          </div>
+        </div>
+      </div>
+      <div class="panel-body esp-conexao">
+        <label class="config-field" for="fw-arquivo">Arquivo do firmware (.bin)
+          <input type="file" id="fw-arquivo" class="input" accept=".bin" />
+        </label>
+        <div class="settings-note">Use o <strong>coletor_coletivo.ino.bin</strong> (Arduino IDE → Sketch → Exportar binário compilado), não o <em>.merged.bin</em>. Os ciclos guardados e a configuração do Wi-Fi são mantidos; se o envio cair, o firmware atual continua. Prefira atualizar com as máquinas paradas: durante a gravação (cerca de 30 s) a leitura dos contatos pausa. Só funciona neste computador.</div>
+        <div><button class="btn primary small" id="fw-enviar" type="button">Enviar e atualizar</button></div>
+        <progress id="fw-progresso" max="100" value="0" hidden style="width:100%"></progress>
+        <div class="esp-msg" id="fw-msg" role="status"></div>
+      </div>
+    </section>
+    <div class="esp-grid" id="esp-grid"></div>
+  </section>
     </div>
   </section>
 
@@ -3206,82 +3370,6 @@
 
   </section>
 
-  <!-- ===================================================================
-       VIEW: DIAGNOSTICO DO ESP32 (aberta pelo menu Configuracoes)
-       =================================================================== -->
-  <section class="view" id="view-esp" data-titulo="Diagnóstico do controlador" data-desc="Situação do equipamento de coleta">
-    <section class="panel">
-      <div class="panel-head">
-        <div class="panel-title-wrap">
-          <span class="panel-icon"><svg width="17" height="17" viewBox="0 0 24 24" fill="none"><rect x="6" y="6" width="12" height="12" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
-          <div>
-            <div class="panel-title">Diagnóstico do controlador</div>
-            <div class="panel-hint" id="esp-sub">Consultando o equipamento…</div>
-          </div>
-        </div>
-        <span class="status-chip" id="esp-chip"><span class="dot"></span><span id="esp-chip-txt">—</span></span>
-      </div>
-      <div class="panel-body">
-        <div class="esp-acoes">
-          <button class="btn small" type="button" data-esp-acao="atualizar">Atualizar agora</button>
-          <button class="btn small" type="button" data-esp-acao="redetectar_rtc">Redetectar RTC</button>
-          <button class="btn small" type="button" data-esp-acao="varrer_i2c">Varrer barramento I2C</button>
-          <button class="btn small" type="button" data-esp-acao="reconectar_wifi">Reconectar Wi-Fi</button>
-          <button class="btn small esp-perigo" type="button" data-esp-acao="reiniciar">Reiniciar controlador</button>
-          <span class="esp-msg" id="esp-msg" role="status"></span>
-        </div>
-        <div class="esp-saude" id="esp-saude"></div>
-      </div>
-    </section>
-    <section class="panel" id="esp-conexao-panel" hidden>
-      <div class="panel-head">
-        <div class="panel-title-wrap">
-          <span class="panel-icon"><svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M5 12.5a10 10 0 0114 0M8.5 16a5 5 0 017 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="19" r="1.3" fill="currentColor"/></svg></span>
-          <div>
-            <div class="panel-title">Conexão</div>
-            <div class="panel-hint">Origem dos dados (Wi-Fi ou cabo USB) e configuração do Wi-Fi do controlador</div>
-          </div>
-        </div>
-      </div>
-      <div class="panel-body esp-conexao">
-        <label class="config-field" for="origem-select">Origem dos dados
-        <div class="select-wrap">
-        <select class="select" id="origem-select">
-        <option value="wifi">Wi-Fi (o controlador guarda os ciclos e o PC baixa)</option>
-        <option value="serial">Cabo USB (leitura em tempo real)</option>
-        </select>
-        <svg class="select-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </div>
-        </label>
-        <div class="settings-note">A troca vale na hora: a leitura é reiniciada na origem escolhida.</div>
-        <div class="config-field">Wi-Fi do controlador
-        <div><a class="btn small" id="esp-config-link" href="#" target="_blank" rel="noopener" hidden>Abrir configuração do Wi-Fi do controlador</a></div>
-        <div class="settings-note" id="esp-config-indisponivel" style="text-transform:none;letter-spacing:normal;font-weight:400">Disponível quando o controlador estiver conectado pelo Wi-Fi. Também dá para acessar direto: conecte na rede Wi-Fi própria do controlador e abra http://192.168.4.1</div>
-        </div>
-      </div>
-    </section>
-    <section class="panel" id="esp-firmware-panel" hidden>
-      <div class="panel-head">
-        <div class="panel-title-wrap">
-          <span class="panel-icon"><svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M12 15V3M7 8l5-5 5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 15v4a2 2 0 002 2h12a2 2 0 002-2v-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
-          <div>
-            <div class="panel-title">Atualizar firmware</div>
-            <div class="panel-hint" id="fw-atual">Firmware do controlador: —</div>
-          </div>
-        </div>
-      </div>
-      <div class="panel-body esp-conexao">
-        <label class="config-field" for="fw-arquivo">Arquivo do firmware (.bin)
-          <input type="file" id="fw-arquivo" class="input" accept=".bin" />
-        </label>
-        <div class="settings-note">Use o <strong>coletor_coletivo.ino.bin</strong> (Arduino IDE → Sketch → Exportar binário compilado), não o <em>.merged.bin</em>. Os ciclos guardados e a configuração do Wi-Fi são mantidos; se o envio cair, o firmware atual continua. Prefira atualizar com as máquinas paradas: durante a gravação (cerca de 30 s) a leitura dos contatos pausa. Só funciona neste computador.</div>
-        <div><button class="btn primary small" id="fw-enviar" type="button">Enviar e atualizar</button></div>
-        <progress id="fw-progresso" max="100" value="0" hidden style="width:100%"></progress>
-        <div class="esp-msg" id="fw-msg" role="status"></div>
-      </div>
-    </section>
-    <div class="esp-grid" id="esp-grid"></div>
-  </section>
 
   <!-- ===================================================================
        VIEW: IDENTIDADE VISUAL (aberta pelo menu Configuracoes)
@@ -3431,6 +3519,7 @@
       <span class="status-chip" id="leitura-chip"><span class="dot"></span><span id="leitura-label">Verificando…</span></span>
       <button class="btn small" id="leitura-btn" type="button" disabled>—</button>
     </div>
+    <button class="coleta-setor" id="coleta-setor" type="button" title="Coletores deste setor — clique para ver"><span class="dot"></span><span id="coleta-setor-txt">Coletores</span></button>
     <span class="period-note" id="period-note"></span>
     <span class="period-note" id="shift-note"></span>
     <span class="dados-aviso"><span class="period-note" id="dados-note"></span><button class="aviso-x" id="dados-note-x" type="button" hidden title="Dispensar o aviso de ciclos sem data/hora (ele só volta se surgirem ciclos sem hora novos)" aria-label="Dispensar aviso de ciclos sem data/hora">×</button></span>
@@ -3441,15 +3530,15 @@
     <div class="sync-bar" id="sync-bar" hidden>
       <button class="sync-toggle" id="sync-toggle" type="button" aria-expanded="false" aria-controls="sync-pop" title="Detalhes da sincronização com o controlador">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M9 2.5V6M15 2.5V6M9 18v3.5M15 18v3.5M2.5 9H6M2.5 15H6M18 9h3.5M18 15h3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-        <span class="sb-txt">Controlador</span>
+        <span class="sb-txt">Coletor Coletivo</span>
         <span class="status-chip" id="sync-chip"><span class="dot"></span><span id="sync-label">Procurando o controlador…</span></span>
         <span class="sync-warn-dot" title="Há avisos"></span>
         <svg class="sb-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 15l6-6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
       <div class="sync-pop" id="sync-pop" role="dialog" aria-label="Sincronização com o controlador">
-        <div class="sync-pop-title">Sincronização com o controlador</div>
+        <div class="sync-pop-title">Leitura do Coletor Coletivo</div>
         <div class="sync-details" id="sync-details" aria-live="polite"></div>
-        <div class="sync-pop-foot">Origem dos dados e Wi-Fi do controlador: <button type="button" id="sync-pop-config">⚙ Configurações → Diagnóstico do controlador</button></div>
+        <div class="sync-pop-foot">Diagnóstico, origem dos dados e Wi-Fi: <button type="button" id="sync-pop-config">Coletores → Coletor Coletivo</button></div>
       </div>
     </div>
   </div>
@@ -4044,6 +4133,14 @@
   // que ja isolam por setorAtual.id). machineIds (2.0) = maquinas cadastradas
   // no setor (js/setores.js le do /config antes de trocar); o setor legado
   // sempre tem as 4 do ESP32 multi.
+  // 2.0.0-alfa.29: setor de Coletores Individuais (um por maquina) x setor do
+  // Coletor Coletivo. O rodape mostra a "Leitura" do Coletor Coletivo so no
+  // setor dele; nos outros, quantos coletores do setor estao com sinal.
+  function setorIndividual() { return setorAtual && setorAtual.tipoColeta === "unitario"; }
+  function marcarTipoSetor() {
+    document.body.classList.toggle("setor-individual", setorIndividual());
+    if (window.PainelDispositivos && window.PainelDispositivos.renderRodape) window.PainelDispositivos.renderRodape();
+  }
   function selecionarSetor(id, machineIds) {
     const setor = SETORES.find((s) => s.id === id) || SETORES[0];
     if (Array.isArray(machineIds)) {
@@ -4052,6 +4149,7 @@
     }
     if (setor.id === setorAtual.id && (!Array.isArray(machineIds) || setor.machineIds.join() === MACHINE_IDS.join())) return;
     setorAtual = setor;
+    marcarTipoSetor();
     MACHINE_IDS = setorAtual.machineIds.slice();
     // os cartoes sao por numero de maquina: os do setor anterior saem
     document.querySelectorAll("#machine-grid .machine-card").forEach((c) => c.remove());
@@ -5944,7 +6042,7 @@
       if (!estadoAoVivo || !servidorOnline) { aplicar("machine-live", ""); return; }
       if (!estadoAoVivo.rodando || !info || info.segundosSemSinal > SEGUNDOS_SEM_SINAL) {
         aplicar("machine-live is-stale", `<span class="live-dot"></span>${estadoAoVivo.rodando ? "Sem sinal" : "Pausada"}`);
-        alvo.title = estadoAoVivo.rodando ? (sincronizacao && sincronizacao.modo === "wifi" ? "Sem contato com o controlador" : "Sem sinal da máquina") : "Leitura do controlador pausada";
+        alvo.title = setorIndividual() ? "Sem contato com o coletor desta máquina" : estadoAoVivo.rodando ? (sincronizacao && sincronizacao.modo === "wifi" ? "Sem contato com o Coletor Coletivo" : "Sem sinal da máquina") : "Leitura do Coletor Coletivo pausada";
         return;
       }
       const desde = Date.parse(info.desde);
@@ -9003,7 +9101,14 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
     const agora = Date.now();
     const noTurno = usingRealTime && classificarTurnoTs(agora).idx !== FORA_DE_TURNO;
     // 2) dados sem atualizar durante o turno
-    if (noTurno && servidorOnline && estadoAoVivo) {
+    if (noTurno && servidorOnline && setorIndividual()) {
+      const sem = window.PainelDispositivos && window.PainelDispositivos.semSinalNoSetor ? window.PainelDispositivos.semSinalNoSetor(setorAtual.id) : [];
+      if (sem.length) {
+        return { nivel: "atencao", ico: "sinal", titulo: sem.length === 1 ? `${sem[0].nome} sem sinal` : `${sem.length} coletores sem sinal`, detalhe: "",
+          dica: sem.map((x) => `${x.nome} (máquina ${x.maquina}) sem sinal`).join("\n") + "\nAs máquinas desses coletores ficam sem dados até o sinal voltar",
+          acao: () => window.PainelDispositivos.verSetor(setorAtual.id) };
+      }
+    } else if (noTurno && servidorOnline && estadoAoVivo) {
       if (!estadoAoVivo.rodando) {
         return { nivel: "atencao", ico: "sinal", titulo: modoNuvem ? "Sem dados do controlador" : "Leitura pausada", detalhe: "",
           dica: modoNuvem ? "O painel não está recebendo os ciclos agora" : "Os dados não estão atualizando — clique em Ativar no rodapé",
@@ -11317,7 +11422,7 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
   // ---------------------------------------------------------------------
   ABRIR_POPUP.conexao = () => {
     renderSincronizacao();
-    mostrarView("esp", true);
+    abrirColetores("coletivo");
     const painel = $("#esp-conexao-panel");
     if (painel && !painel.hidden) setTimeout(() => painel.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
   };
@@ -11912,7 +12017,7 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
   // A view aberta fica gravada (volta nela ao reabrir o painel).
   // ---------------------------------------------------------------------
   const VIEW_KEY = "painel_view_atual";
-  const VIEWS = ["visao", "desempenho", "relatorios", "configuracoes", "turnos", "esp", "identidade"];
+  const VIEWS = ["visao", "desempenho", "relatorios", "configuracoes", "turnos", "coletores", "identidade"];
   let viewAtual = null;
 
   function renderGraficos() {
@@ -11927,12 +12032,13 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
 
   function mostrarView(nome, gravar) {
     if (nome === "registros" || nome === "analise") nome = "desempenho"; // abas antigas: graficos e tabela agora ficam em Desempenho
+    // 2.0.0-alfa.29: o "Diagnóstico do controlador" virou a aba Coletor Coletivo da página Coletores
+    if (nome === "esp") { nome = "coletores"; colAbaAtual = "coletivo"; }
     if (!VIEWS.includes(nome)) nome = "visao";
     if (viewAtual === "identidade" && nome !== "identidade") descartarIdentidade(); // saiu sem salvar: volta a paleta salva
     viewAtual = nome;
     document.body.dataset.view = nome;
     if (nome === "identidade") abrirEditorIdentidade();
-    if (nome === "esp" && typeof carregarDiagnosticoEsp === "function") carregarDiagnosticoEsp();
     document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${nome}`));
     document.querySelectorAll("#mainnav .nav-link").forEach((b) => {
       const ativo = b.dataset.view === nome;
@@ -11942,6 +12048,7 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
     const view = $(`#view-${nome}`);
     aplicarNomeEmpresa();
     if (nome === "configuracoes" && typeof renderConfiguracoesPagina === "function") renderConfiguracoesPagina();
+    if (nome === "coletores" && typeof renderPaginaColetores === "function") renderPaginaColetores();
     if (gravar) {
       try { localStorage.setItem(VIEW_KEY, nome); } catch (e) { /* localStorage indisponível */ }
       window.scrollTo({ top: 0 });
@@ -12163,14 +12270,14 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
     const add = (nivel, titulo, detalhe, recomendacao) => out.push({ nivel, titulo, detalhe, recomendacao: recomendacao || "" });
     if (!d || !d.ok) {
       const st = (d && d.status) || {};
-      add("ruim", "Comunicação com o controlador", (d && d.erro) || "Sem resposta.",
-        st.ultimo_contato ? `Último contato: ${st.ultimo_contato.replace("T", " ")}. Verifique se o controlador está ligado (LED), se a rede Wi-Fi/repetidor está no ar e, no celular, se a ${espApSsid ? `rede "${espApSsid}"` : "rede própria do controlador"} aparece perto dele.` : "Verifique a origem dos dados no painel “Conexão” abaixo.");
+      add("ruim", "Comunicação com o Coletor Coletivo", (d && d.erro) || "Sem resposta.",
+        st.ultimo_contato ? `Último contato: ${st.ultimo_contato.replace("T", " ")}. Verifique se o Coletor Coletivo está ligado (LED), se a rede Wi-Fi/repetidor está no ar e, no celular, se a ${espApSsid ? `rede "${espApSsid}"` : "rede própria do controlador"} aparece perto dele.` : "Verifique a origem dos dados no painel “Conexão” abaixo.");
       return out;
     }
     const i = d.info || {};
     if (i.ap_ssid) espApSsid = String(i.ap_ssid);
     const v2 = !!i.versao;
-    add("ok", "Comunicação com o controlador", `Respondendo em ${d.endereco}`, "");
+    add("ok", "Comunicação com o Coletor Coletivo", `Respondendo em ${d.endereco}`, "");
     if (!v2) add("alerta", "Firmware", `Firmware antigo (compilado em ${i.firmware || "?"}), sem autodiagnóstico.`, "Grave o firmware 2.0 para ter redetecção do RTC, varredura I2C, registro de eventos e autocorreção do Wi-Fi.");
     else add("ok", "Firmware", `Versão ${i.versao} · compilado em ${i.firmware}`, "");
 
@@ -12191,32 +12298,32 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
       if (i.rtc_modelo !== undefined) rec += " Alternativa (firmware 3.2): RTC DS1302 em CLK→GPIO25, DAT→GPIO26, RST→GPIO27 (3,3 V) — detectado sozinho.";
       add("ruim", "Relógio RTC", causa, rec);
     }
-    if (i.rtc && i.rtc_sem_hora_no_boot) add("alerta", "Bateria do RTC", "O RTC estava sem hora quando o controlador ligou.", "Troque a bateria CR2032 do módulo — a cada falta de energia os ciclos ficam sem hora até o PC acertar.");
+    if (i.rtc && i.rtc_sem_hora_no_boot) add("alerta", "Bateria do RTC", "O RTC estava sem hora quando o Coletor Coletivo ligou.", "Troque a bateria CR2032 do módulo — a cada falta de energia os ciclos ficam sem hora até o PC acertar.");
     if (i.rtc && i.rtc_eosc) add("alerta", "Oscilador do RTC", "Configurado para parar na bateria (EOSC).", "O firmware 2.0 corrige isso sozinho ao detectar o RTC.");
 
     // Hora
-    if (!i.hora_valida) add("ruim", "Hora do controlador", "Sem hora válida.", "O PC acerta a hora pelo Wi-Fi; o firmware 2.0 também usa a internet (NTP). Ciclos sem hora não entram nos períodos.");
+    if (!i.hora_valida) add("ruim", "Hora do Coletor Coletivo", "Sem hora válida.", "O PC acerta a hora pelo Wi-Fi; o firmware 2.0 também usa a internet (NTP). Ciclos sem hora não entram nos períodos.");
     else {
       const localAgora = Math.round(Date.now() / 1000) - new Date().getTimezoneOffset() * 60;
       const dif = i.epoch - localAgora;
-      if (Math.abs(dif) > 60) add("alerta", "Hora do controlador", `Diferente do PC em ${fmtDuration(Math.abs(dif))} (${dif > 0 ? "adiantado" : "atrasado"}).`, "O app corrige sozinho quando a diferença passa de 3 s — se persistir, verifique o relógio do PC.");
-      else add("ok", "Hora do controlador", `Certa (diferença ${dif >= 0 ? "+" : ""}${dif} s)${i.fonte_hora ? ` · fonte: ${i.fonte_hora}` : ""}`, "");
+      if (Math.abs(dif) > 60) add("alerta", "Hora do Coletor Coletivo", `Diferente do PC em ${fmtDuration(Math.abs(dif))} (${dif > 0 ? "adiantado" : "atrasado"}).`, "O app corrige sozinho quando a diferença passa de 3 s — se persistir, verifique o relógio do PC.");
+      else add("ok", "Hora do Coletor Coletivo", `Certa (diferença ${dif >= 0 ? "+" : ""}${dif} s)${i.fonte_hora ? ` · fonte: ${i.fonte_hora}` : ""}`, "");
     }
 
     // Wi-Fi
     if (i.rssi) {
       const r = i.rssi;
-      if (r < -80) add("ruim", "Sinal Wi-Fi", `${r} dBm (muito fraco)`, "Aproxime o roteador/repetidor do controlador ou use uma antena externa.");
-      else if (r < -70) add("alerta", "Sinal Wi-Fi", `${r} dBm (fraco)`, "Pode causar quedas. Se possível, melhore a posição do controlador ou do roteador.");
+      if (r < -80) add("ruim", "Sinal Wi-Fi", `${r} dBm (muito fraco)`, "Aproxime o roteador/repetidor do Coletor Coletivo ou use uma antena externa.");
+      else if (r < -70) add("alerta", "Sinal Wi-Fi", `${r} dBm (fraco)`, "Pode causar quedas. Se possível, melhore a posição do Coletor Coletivo ou do roteador.");
       else add("ok", "Sinal Wi-Fi", `${r} dBm (${r >= -60 ? "ótimo" : "bom"}) · ${i.rede_empresa || ""}`, "");
     }
     const quedas = i.quedas_wifi || 0;
     if (quedas > 0) {
       const ult = i.ultima_queda_ha_s ? `última há ${fmtSeg(i.ultima_queda_ha_s)}${i.motivo_ultima_queda && i.motivo_ultima_queda !== "-" ? ` (${i.motivo_ultima_queda})` : ""}${i.duracao_ultima_queda_s ? `, durou ${fmtSeg(i.duracao_ultima_queda_s)}` : ""}` : "";
       add(quedas >= 5 ? "alerta" : "info", "Estabilidade da rede", `${quedas} queda(s) desde que ligou${ult ? " · " + ult : ""}`,
-        quedas >= 5 ? "Muitas quedas: costuma ser repetidor/roteador instável ou sinal fraco. Ligar o controlador direto no roteador principal (ou o repetidor por cabo) resolve na maioria dos casos." : "");
+        quedas >= 5 ? "Muitas quedas: costuma ser repetidor/roteador instável ou sinal fraco. Ligar o Coletor Coletivo direto no roteador principal (ou o repetidor por cabo) resolve na maioria dos casos." : "");
     } else add("ok", "Estabilidade da rede", "Nenhuma queda desde que ligou", "");
-    if (i.radio_reiniciado || i.reconexoes_forcadas) add("info", "Autocorreção de Wi-Fi", `${i.radio_reiniciado || 0} reinício(s) do rádio · ${i.reconexoes_forcadas || 0} reconexão(ões) preventiva(s)`, "O controlador se recuperou sozinho dessas situações.");
+    if (i.radio_reiniciado || i.reconexoes_forcadas) add("info", "Autocorreção de Wi-Fi", `${i.radio_reiniciado || 0} reinício(s) do rádio · ${i.reconexoes_forcadas || 0} reconexão(ões) preventiva(s)`, "O Coletor Coletivo se recuperou sozinho dessas situações.");
 
     // Sistema
     if (i.reset_preocupante) add("ruim", "Último reinício", i.motivo_reset, /brownout|tens/i.test(i.motivo_reset || "") ? "Fonte de alimentação fraca ou mau contato: troque a fonte/cabo USB." : "Reinício por erro — veja o registro de eventos.");
@@ -12228,7 +12335,7 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
     if (!i.armazenamento) add("ruim", "Armazenamento (flash)", "Falha ao montar o armazenamento.", "Os ciclos não estão sendo guardados — regrave o firmware com o esquema de partição padrão.");
     else {
       const uso = i.capacidade ? Math.round((i.pendentes / i.capacidade) * 100) : 0;
-      add(uso > 80 ? "alerta" : "ok", "Ciclos guardados no controlador", `${i.pendentes} de ${i.capacidade} (${uso}%) ainda não extraídos`, uso > 80 ? "Quase cheio: confira se o app está conseguindo buscar os dados." : "");
+      add(uso > 80 ? "alerta" : "ok", "Ciclos guardados no Coletor Coletivo", `${i.pendentes} de ${i.capacidade} (${uso}%) ainda não extraídos`, uso > 80 ? "Quase cheio: confira se o app está conseguindo buscar os dados." : "");
     }
     return out;
   }
@@ -12240,11 +12347,11 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
     txt.textContent = d ? (d.ok ? "Online" : "Sem resposta") : "—";
     sub.textContent = d && d.ok
       ? `${d.endereco} · atualizado às ${new Date().toLocaleTimeString("pt-BR")} · atualiza sozinho a cada 10 s`
-      : "Não foi possível consultar o controlador";
+      : "Não foi possível consultar o Coletor Coletivo";
     const v2 = d && d.ok && d.info && d.info.versao;
     document.querySelectorAll("[data-esp-acao]").forEach((b) => {
       if (b.dataset.espAcao !== "atualizar") b.disabled = !v2 || espCarregando;
-      b.title = !v2 && b.dataset.espAcao !== "atualizar" ? "Disponível com o firmware 2.0 gravado no controlador" : "";
+      b.title = !v2 && b.dataset.espAcao !== "atualizar" ? "Disponível com o firmware 2.0 gravado no Coletor Coletivo" : "";
     });
     $("#esp-saude").innerHTML = espVerificacoes(d).map((c) =>
       `<div class="esp-item ${c.nivel}"><span class="esp-ico">${c.nivel === "ok" ? "✓" : c.nivel === "info" ? "i" : "!"}</span><strong>${escaparHtml(c.titulo)}</strong>` +
@@ -12256,9 +12363,9 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
     const rtcCard = espCard("Relógio (RTC)", espLinhas([
       ["RTC em uso", i.rtc ? espTag("ok", i.rtc_modelo && i.rtc_modelo !== "nenhum" ? escaparHtml(i.rtc_modelo) : "sim") : espTag("ruim", "não")],
       i.rtc_responde !== undefined && ["Responde agora (teste ao vivo)", sim(i.rtc_responde)],
-      ["Hora do controlador", escaparHtml((i.hora || "—").replace("T", " ")) + (i.hora_valida ? "" : " " + espTag("ruim", "inválida"))],
+      ["Hora do Coletor Coletivo", escaparHtml((i.hora || "—").replace("T", " ")) + (i.hora_valida ? "" : " " + espTag("ruim", "inválida"))],
       i.fonte_hora !== undefined && ["Fonte do último acerto", escaparHtml(i.fonte_hora || "—")],
-      isFinite(i.rtc_diferenca_s) && ["Diferença RTC × controlador", `${i.rtc_diferenca_s >= 0 ? "+" : ""}${i.rtc_diferenca_s} s`],
+      isFinite(i.rtc_diferenca_s) && ["Diferença RTC × Coletor Coletivo", `${i.rtc_diferenca_s >= 0 ? "+" : ""}${i.rtc_diferenca_s} s`],
       isFinite(i.rtc_temperatura) && ["Temperatura do chip", `${Number(i.rtc_temperatura).toFixed(2)} °C`],
       ["Bateria (hora ao ligar)", !i.rtc ? "—" : i.rtc_sem_hora_no_boot ? espTag("ruim", "estava sem hora: trocar bateria") : espTag("ok", "hora mantida")],
       i.rtc_osf !== undefined && i.rtc_responde && ["Oscilador (OSF)", i.rtc_osf ? espTag("alerta", "parou desde o último acerto") : espTag("ok", "ok")],
@@ -12277,7 +12384,7 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
       i.radio_reiniciado !== undefined && ["Autocorreções", `${i.radio_reiniciado} reinício(s) do rádio · ${i.reconexoes_forcadas} reconexão(ões) preventiva(s)`],
       i.ap_ativo !== undefined && ["Rede própria", i.ap_ativo ? `${escaparHtml(i.ap_ssid || "")} · ${i.ap_clientes} aparelho(s)` : "desligada"],
       ["Modo Wi-Fi", ["só rede própria", "só rede da empresa", "rede da empresa + rede própria"][i.modo_wifi] || "—"],
-      i.mac && ["MAC do controlador", escaparHtml(i.mac)]
+      i.mac && ["MAC", escaparHtml(i.mac)]
     ]));
     const uso = i.capacidade ? Math.round((i.pendentes / i.capacidade) * 100) : 0;
     const sisCard = espCard("Sistema e armazenamento", espLinhas([
@@ -12291,7 +12398,7 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
       ["Último id de ciclo", String(i.ultimo_id)],
       isFinite(i.flash_total_kb) && i.flash_total_kb > 0 && ["Flash (LittleFS)", `${i.flash_usado_kb} de ${i.flash_total_kb} KB`]
     ]));
-    const maqCard = espCard("Máquinas (no controlador)", espLinhas((i.maquinas || []).map((m) => [
+    const maqCard = espCard("Máquinas (no Coletor Coletivo)", espLinhas((i.maquinas || []).map((m) => [
       machineName(m.maquina),
       `${m.ligado ? espTag("ok", "LIGADA") : "parada"} há ${fmtSeg(m.segundos)} · ${m.ciclos} ciclos · ${fmtSeg(m.total_ligado_s)} no total`
     ])));
@@ -12322,8 +12429,8 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
   async function executarAcaoEsp(acao) {
     if (acao === "atualizar") { carregarDiagnosticoEsp(); return; }
     const confirmar = {
-      reiniciar: "Reiniciar o controlador agora? Ele fica cerca de 10 s fora do ar (os contadores das máquinas são salvos antes).",
-      reconectar_wifi: "Reconectar o Wi-Fi do controlador? Ele fica alguns segundos sem responder."
+      reiniciar: "Reiniciar o Coletor Coletivo agora? Ele fica cerca de 10 s fora do ar (os contadores das máquinas são salvos antes).",
+      reconectar_wifi: "Reconectar o Wi-Fi do Coletor Coletivo? Ele fica alguns segundos sem responder."
     }[acao];
     if (confirmar && !confirm(confirmar)) return;
     const msg = $("#esp-msg");
@@ -12351,8 +12458,8 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
     painel.hidden = modoNuvem;
     const i = espDados && espDados.ok ? espDados.info : null;
     $("#fw-atual").textContent = i
-      ? `Firmware do controlador: ${i.versao || "?"}${i.firmware ? ` · compilado em ${i.firmware}` : ""}`
-      : "Firmware do controlador: — (controlador sem responder)";
+      ? `Firmware: ${i.versao || "?"}${i.firmware ? ` · compilado em ${i.firmware}` : ""}`
+      : "Firmware: — (sem resposta)";
   }
 
   async function enviarFirmwareEsp() {
@@ -12360,7 +12467,7 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
     msg.className = "esp-msg erro";
     if (!arquivo) { msg.textContent = "Escolha o arquivo .bin do firmware."; return; }
     if (/merged|bootloader|partitions/i.test(arquivo.name)) { msg.textContent = "Use o coletor_coletivo.ino.bin (não o .merged.bin, .bootloader.bin ou .partitions.bin)."; return; }
-    if (!confirm(`Gravar "${arquivo.name}" no controlador agora?\n\nEle reinicia sozinho no fim (cerca de 30 s a 1 min). Os ciclos guardados são mantidos.`)) return;
+    if (!confirm(`Gravar "${arquivo.name}" no Coletor Coletivo agora?\n\nEle reinicia sozinho no fim (cerca de 30 s a 1 min). Os ciclos guardados são mantidos.`)) return;
     btn.disabled = true; prog.hidden = false; prog.value = 0;
     msg.className = "esp-msg"; msg.textContent = "Enviando o arquivo…";
     const r = await new Promise((resolve) => {
@@ -12383,7 +12490,7 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
     if (r.ok) { $("#fw-arquivo").value = ""; setTimeout(carregarDiagnosticoEsp, 1000); }
   }
   $("#fw-enviar").addEventListener("click", enviarFirmwareEsp);
-  ABRIR_POPUP.esp = () => mostrarView("esp", true);
+  ABRIR_POPUP.esp = () => abrirColetores("coletivo");
 
   // =====================================================================
   // PAGINA CONFIGURACOES: os popups de alerta e de acesso remoto viram
@@ -12433,6 +12540,40 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
     renderAbasCfg(b.dataset.cfgAba);
     gravarLocal(CFG_ABA_KEY, cfgAbaAtual);
   });
+  // 2.0.0-alfa.29: pagina Coletores - abas Coletores, Coletor Coletivo,
+  // Gravar e cadastrar, Firmware e Redes Wi-Fi. Aba sem secao disponivel
+  // (ex.: Gravar na VPS, Coletor Coletivo sem nenhum) some da barra.
+  var COL_ABA_KEY = "painel_col_aba";
+  var colAbaAtual = lerLocal(COL_ABA_KEY, "lista") || "lista";
+  function renderAbasCol(aba) {
+    const secoes = [...document.querySelectorAll("#col-grade > [data-col]")];
+    const disp = new Set(secoes.filter((c) => !c.hidden && !(modoNuvem && c.dataset.col === "coletivo")).map((c) => c.dataset.col));
+    const botoes = [...document.querySelectorAll("#col-abas [data-col-aba]")];
+    botoes.forEach((b) => { b.hidden = !disp.has(b.dataset.colAba); });
+    if (aba) colAbaAtual = aba;
+    if (!disp.has(colAbaAtual)) colAbaAtual = "lista";
+    botoes.forEach((b) => { const at = b.dataset.colAba === colAbaAtual; b.classList.toggle("ativa", at); b.setAttribute("aria-selected", String(at)); });
+    secoes.forEach((c) => c.classList.toggle("col-fora", c.dataset.col !== colAbaAtual));
+  }
+  function renderPaginaColetores() {
+    renderAbasCol();
+    if (window.PainelDispositivos) window.PainelDispositivos.recarregar();
+    if (colAbaAtual === "coletivo" && typeof carregarDiagnosticoEsp === "function") carregarDiagnosticoEsp();
+  }
+  function abrirColetores(aba, rolarPara) {
+    if (aba) colAbaAtual = aba;
+    if (viewAtual === "coletores") renderPaginaColetores(); else mostrarView("coletores", true);
+    if (rolarPara) setTimeout(() => { const el = document.querySelector(rolarPara); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 60);
+  }
+  document.getElementById("col-abas").addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-col-aba]");
+    if (!b) return;
+    renderAbasCol(b.dataset.colAba);
+    gravarLocal(COL_ABA_KEY, colAbaAtual);
+    if (colAbaAtual === "coletivo" && typeof carregarDiagnosticoEsp === "function") carregarDiagnosticoEsp();
+    if (window.PainelDispositivos) window.PainelDispositivos.render();
+  });
+  ABRIR_POPUP.coletores = () => abrirColetores();
   document.getElementById("aviso-backup-ver").addEventListener("click", () => irParaConfig("sis-backup"));
   function irParaConfig(cartao) {
     mostrarView("configuracoes", true);
@@ -12471,7 +12612,6 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
     renderAbasCfg();
     renderParadaLongaCfg();
     if (window.PainelSetores) window.PainelSetores.recarregar(); // 2.0: cartao Setores
-    if (window.PainelDispositivos) window.PainelDispositivos.recarregar(); // 2.0: cartao Coletores
     if (window.PainelSistema) window.PainelSistema.atualizar(); // 2.0.0-alfa.8: aba Sistema
     // 2.0.0-alfa.3: maquinas e meta ficam na aba Setores e maquinas (js/setores.js)
     const lt = $("#cfg-turnos-lista");
@@ -12633,7 +12773,7 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
   })();
 
   ABRIR_POPUP["pagina-turnos"] = () => mostrarView("turnos", true); // pagina Turnos (antes era item do menu superior)
-  setInterval(() => { if (!document.hidden && viewAtual === "esp") carregarDiagnosticoEsp(); }, 10000);
+  setInterval(() => { if (!document.hidden && viewAtual === "coletores" && colAbaAtual === "coletivo") carregarDiagnosticoEsp(); }, 10000);
 
 
   // Detalhes do ESP32 (barra de status): abre/fecha ao clicar; fecha
@@ -12717,6 +12857,7 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
   TELA_CARREGANDO.interfacePronta();
   sincronizarConfigComServidor();
 
+  marcarTipoSetor();
   // 2.0: o que os modulos de js/ (fora deste arquivo) podem usar do painel.
   window.PainelNucleo = {
     SETOR_LEGADO,
@@ -12725,6 +12866,8 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
     get podeEditar() { return podeEditar; },
     get modoNuvem() { return modoNuvem; },
     get servidorOnline() { return servidorOnline; },
+    get colAba() { return viewAtual === "coletores" ? colAbaAtual : ""; },
+    abrirColetores, renderAbasCol,
     CONTROLE_URL, definirSetores, selecionarSetor, postControle, cabecalhosControle,
     escaparHtml, avisoFlutuante, lerLocal, gravarLocal, META_PCT_PADRAO,
     recarregarConfig: sincronizarConfigComServidor,

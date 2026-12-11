@@ -50,6 +50,9 @@ PROVISIONAR_SRC = os.path.join(RAIZ_PROJETO, "ferramentas", "provisionar_coletor
 WIFI_WINDOWS_SRC = os.path.join(RAIZ_PROJETO, "ferramentas", "wifi_windows.py")  # 2.0: cadastro do coletor pelo Wi-Fi
 CAMPANHA_SRC = os.path.join(RAIZ_PROJETO, "ferramentas", "campanha_ota.py")  # 2.0.0-alfa.10: atualizacao em ondas
 FIRMWARE_COLETOR_SRC = os.path.join(RAIZ_PROJETO, "ferramentas", "firmware_coletor.py")  # 2.0.0-alfa.13: firmware embutido
+REDES_WIFI_SRC = os.path.join(RAIZ_PROJETO, "ferramentas", "redes_wifi.py")  # 2.0.0-alfa.25: cadastro das redes Wi-Fi
+DESCOBERTA_SRC = os.path.join(RAIZ_PROJETO, "ferramentas", "descoberta.py")  # 2.0.0-alfa.27: farol e reapontar dos coletores
+COLETORES_NUVEM_SRC = os.path.join(RAIZ_PROJETO, "ferramentas", "coletores_nuvem.py")  # 2.0.0-alfa.30: caminho duplo
 
 # 2.0.0-alfa.13: o firmware do Coletor Individual vai DENTRO do .exe - ao abrir,
 # o app instala sozinho a versao nova (ninguem precisa enviar o .bin) e o
@@ -72,6 +75,13 @@ if _FW["versao"] != compilar_firmware.versao_do_ino():
                      "rode python ferramentas/compilar_firmware.py")
 print(f"Firmware do Coletor Individual embutido: {_FW['versao']}")
 ARQUIVOS_FIRMWARE = [caminho for _endereco, caminho in firmware_coletor.arquivos_usb(compilar_firmware.BUILD)]
+# 2.0.0-alfa.27: firmware do Coletor Coletivo (o painel atualiza pelo Wi-Fi com um clique)
+if compilar_firmware.achar_arduino_cli():
+    compilar_firmware.compilar_coletivo()
+_FW_COLETIVO = firmware_coletor.coletivo_embutido()
+if not _FW_COLETIVO:
+    raise SystemExit("ERRO: falta o firmware do Coletor Coletivo compilado: rode python ferramentas/compilar_firmware.py --coletivo")
+print(f"Firmware do Coletor Coletivo embutido: {_FW_COLETIVO['versao']}")
 # Chave das acoes no ESP32 (gerada por ferramentas/gerar_segredos.py a partir
 # do .env) - o firmware gravado precisa ter a mesma.
 SEGREDOS_APP = os.path.join(DIR_BASE, "segredos_app.json")
@@ -119,7 +129,11 @@ ARGS = [
     f"--add-data={WIFI_WINDOWS_SRC}{SEP}ferramentas",
     f"--add-data={CAMPANHA_SRC}{SEP}ferramentas",
     f"--add-data={FIRMWARE_COLETOR_SRC}{SEP}ferramentas",
+    f"--add-data={REDES_WIFI_SRC}{SEP}ferramentas",
+    f"--add-data={DESCOBERTA_SRC}{SEP}ferramentas",
+    f"--add-data={COLETORES_NUVEM_SRC}{SEP}ferramentas",
     *[f"--add-data={arq}{SEP}firmware_coletor" for arq in ARQUIVOS_FIRMWARE],
+    f"--add-data={_FW_COLETIVO['caminho']}{SEP}firmware_coletivo",
     # 2.0.0-alfa.13: gravador de firmware pela USB (provisionar_coletor.py, carregado como arquivo solto)
     "--hidden-import=esptool",
     "--collect-submodules=esptool",
@@ -153,6 +167,8 @@ ARGS = [
     "--hidden-import=hashlib",
     # setores.py (2.0): nome do setor -> identificador sem acento
     "--hidden-import=unicodedata",
+    "--hidden-import=ipaddress",  # 2.0.0-alfa.27: descoberta.py (redes /24 dos coletores)
+    "--hidden-import=concurrent.futures",  # 2.0.0-alfa.27: varredura da rede local em paralelo
     # anuncio http://painel.local (anuncio_rede.py): o zeroconf tem modulos
     # compilados carregados dinamicamente - inclui todos para nao faltar nada
     "--collect-submodules=zeroconf",

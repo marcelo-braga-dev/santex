@@ -97,10 +97,50 @@ def compilar(forcar=False, log=print):
     return meta
 
 
+SKETCH_COLETIVO = os.path.join(RAIZ, "firmware", "coletor_coletivo")
+INO_COLETIVO = os.path.join(SKETCH_COLETIVO, "coletor_coletivo.ino")
+
+
+def versao_do_ino_coletivo():
+    with open(INO_COLETIVO, encoding="utf-8") as arq:
+        achou = re.search(r'FIRMWARE_VERSAO = "([^"]+)"', arq.read())
+    return achou.group(1) if achou else None
+
+
+def compilar_coletivo(forcar=False, log=print):
+    """2.0.0-alfa.27: o firmware do Coletor Coletivo, embutido no .exe para o
+    painel atualizar pelo Wi-Fi com um clique. Devolve a meta ou None."""
+    if versao_do_ino_coletivo() != firmware_coletor.VERSAO_COLETIVO:
+        raise SystemExit(f"ERRO: VERSAO_COLETIVO ({firmware_coletor.VERSAO_COLETIVO}) em ferramentas/firmware_coletor.py "
+                         f"não é a do coletor_coletivo.ino ({versao_do_ino_coletivo()})")
+    if not forcar and firmware_coletor.coletivo_embutido():
+        log(f"Firmware do Coletor Coletivo {firmware_coletor.VERSAO_COLETIVO} já compilado")
+        return firmware_coletor.coletivo_embutido()
+    cli = achar_arduino_cli()
+    if not cli:
+        raise SystemExit("ERRO: arduino-cli não encontrado (instale o Arduino IDE ou ponha o arduino-cli no PATH)")
+    if not os.path.isfile(os.path.join(SKETCH_COLETIVO, "segredos.h")):
+        raise SystemExit("ERRO: falta firmware/coletor_coletivo/segredos.h - rode: python ferramentas/gerar_segredos.py")
+    log(f"Compilando o firmware do Coletor Coletivo {firmware_coletor.VERSAO_COLETIVO}…")
+    r = subprocess.run([cli, "compile", "--fqbn", FQBN, "--export-binaries", SKETCH_COLETIVO], capture_output=True, text=True,
+                       encoding="utf-8", errors="replace")
+    if r.returncode != 0:
+        raise SystemExit("ERRO na compilação do Coletor Coletivo:\n" + (r.stderr or r.stdout)[-3000:])
+    meta = firmware_coletor.coletivo_embutido()
+    if not meta:
+        raise SystemExit("ERRO: a compilação do Coletor Coletivo terminou, mas o .bin não tem a versão esperada")
+    log(f"Pronto: firmware do Coletor Coletivo {meta['versao']}")
+    return meta
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
     p.add_argument("--forcar", action="store_true", help="compila mesmo se a versão não mudou")
-    compilar(p.parse_args(argv).forcar)
+    p.add_argument("--coletivo", action="store_true", help="2.0.0-alfa.27: compila também o firmware do Coletor Coletivo")
+    args = p.parse_args(argv)
+    compilar(args.forcar)
+    if args.coletivo:
+        compilar_coletivo(args.forcar)
 
 
 if __name__ == "__main__":

@@ -76,11 +76,12 @@ _chave_api = {"valor": None}
 # Rede (2.0.0-alfa.8): nomes e IP vem do .env (gerar_segredos.py grava em
 # segredos_app.json -> "rede"). O padrao abaixo so vale sem esse arquivo
 # (VPS, testes) e e o mesmo que gerar_segredos.py poe no .env.
-REDE_PADRAO = {"painel_nome_rede": "painel", "esp32_nome_rede": "horimetro", "esp32_ap_ip": "192.168.4.1"}
+REDE_PADRAO = {"painel_nome_rede": "painel", "esp32_nome_rede": "horimetro", "esp32_ap_ip": "192.168.4.1",
+               "coletor_descoberta_porta": "47808"}
 
 
 def rede_app():
-    """{"painel_nome_rede", "esp32_nome_rede", "esp32_ap_ip"} do .env."""
+    """{"painel_nome_rede", "esp32_nome_rede", "esp32_ap_ip", "coletor_descoberta_porta"} do .env."""
     rede = dict(REDE_PADRAO)
     try:
         with open(ARQUIVO_CHAVE_APP, "r", encoding="utf-8") as arquivo:
@@ -320,7 +321,33 @@ def saude_do_info(info):
         saude["bssid"] = bssid[:17]
     if "hora_valida" in info:
         saude["hora_valida"] = bool(info.get("hora_valida"))
+    # 2.0.0-alfa.27: os mesmos campos do Coletor Individual (rede, IP, canal,
+    # tempo ligado, motivo do reinicio, memoria) - a lista mostra igual
+    for chave, destino in (("rede_empresa", "rede"), ("ip_empresa", "ip"), ("motivo_reset", "reset")):
+        valor = str(info.get(chave) or "").strip()
+        if valor:
+            saude[destino] = valor[:64]
+    for chave, destino in (("canal", "canal"), ("ligado_ha_s", "uptime_s"), ("radio_reiniciado", "radio_reiniciado"),
+                           ("reconexoes_forcadas", "reconexoes_forcadas"), ("recuperacoes_caminho", "recuperacoes_caminho")):
+        valor = info.get(chave)
+        if isinstance(valor, int) and not isinstance(valor, bool) and valor >= 0:
+            saude[destino] = valor
+    try:
+        pendentes, capacidade = int(info.get("pendentes")), int(info.get("capacidade"))
+        if capacidade > 0 and pendentes >= 0:
+            saude["flash_uso_pct"] = min(100, pendentes * 100 // capacidade)
+    except (TypeError, ValueError):
+        pass
+    compilado = str(info.get("firmware") or "").strip()
+    if compilado and compilado != versao_do_coletivo(info):
+        saude["firmware_compilado"] = compilado[:32]
     return saude
+
+
+def versao_do_coletivo(info):
+    """2.0.0-alfa.27: a versao do firmware do Coletor Coletivo ("3.3.0", campo
+    "versao" do /info); firmware antigo sem ela: a data de compilacao."""
+    return str(info.get("versao") or info.get("firmware") or "").strip() or None
 
 
 def _baixar_ciclos(cliente, banco, setor, info, log):
@@ -348,6 +375,11 @@ def _baixar_ciclos(cliente, banco, setor, info, log):
     return desde, novos, max(0, perdidos)
 
 
+# 2.0.0-alfa.27: () -> IP de onde veio o ultimo aviso do Coletor Coletivo
+# (firmware 3.3.0), ou None. Definido pelo servidor (descoberta.OuvinteColetivo).
+anuncio_coletivo = None
+
+
 class _Enderecos:
     """Enderecos candidatos do ESP32, com o ultimo que funcionou na frente."""
 
@@ -371,6 +403,12 @@ class _Enderecos:
 
     def procurar(self, parar_evento=None):
         """(cliente, info) do primeiro endereco que responder, ou None."""
+        try:
+            anunciado = anuncio_coletivo() if anuncio_coletivo else None
+        except Exception:  # noqa: BLE001 - o aviso so ajuda; nunca atrapalha a leitura
+            anunciado = None
+        if anunciado and (not self.lista or self.lista[0] != anunciado):
+            self.adicionar(anunciado, na_frente=True)  # onde ele esta agora (pode ter trocado de IP)
         for endereco in list(self.lista):
             if parar_evento is not None and parar_evento.is_set():
                 return None
@@ -457,7 +495,7 @@ def monitorar(enderecos=(), banco=None, setor=SETOR_PADRAO, parar_evento=None, l
             _gravar_estado_ao_vivo(banco, setor, info)
             # 2.0.0-alfa.3: contato registrado a CADA leitura (antes, so com
             # ciclo novo - o cadastro acusava "sem sinal" com o ESP32 no ar)
-            registrar_multi_seguro(banco, info["dispositivo"], setor, info.get("firmware"),
+            registrar_multi_seguro(banco, info["dispositivo"], setor, versao_do_coletivo(info),
                                    endereco.split(":")[0], saude_do_info(info))
 
             ultimo_id = int(info["ultimo_id"])

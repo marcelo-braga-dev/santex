@@ -261,6 +261,38 @@ class TesteHistoricoPorSetor(unittest.TestCase):
         with urllib.request.urlopen(req, timeout=5) as r:
             return json.loads(r.read())["total"]
 
+    def test_coletor_individual_direto_na_vps(self):
+        """2.0.0-alfa.30: o notebook manda o cadastro (com a chave do aparelho) e o
+        Coletor Individual grava direto na VPS, com a resposta assinada."""
+        import time
+        import receptor_push as rp
+        ident, chave = "esp-24A1B2C3D4F1", rp.chave_do_aparelho("mestra-de-teste-0123456789abcdef", "esp-24A1B2C3D4F1")
+        cadastro = {"versao": 1, "coletores": [{"dispositivo": ident, "situacao": "ativo", "setor": "tecelagem", "maquina": 5,
+                                                "apelido": "TEAR 5", "adotado_em": "2026-12-01T08:00:00", "base_origem": 0,
+                                                "atribuicoes": [{"setor": "tecelagem", "maquina": 5, "de": "2026-12-01T08:00:00", "ate": None}],
+                                                "contato_ha_s": 3, "chaves": [chave]}]}
+        req = urllib.request.Request(self.base + "/api/nuvem/coletores", method="POST", data=json.dumps(cadastro).encode(),
+                                     headers={"Content-Type": "application/json", "X-Chave-Nuvem": self.chave})
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            self.assertEqual(json.loads(resp.read())["comChave"], 1)
+        corpo = json.dumps({"v": 2, "dispositivo": ident, "firmware": "4.0.0-alfa.10", "perfil": "unitario", "seq": 1,
+                            "ciclos": [[1, 1, 1, "2026-12-11 07:00:00", "2026-12-11 07:00:40", 40.0, ""]],
+                            "estado": [], "saude": {"rssi": -60}}).encode()
+        ts = str(int(time.time()))
+        req = urllib.request.Request(self.base + "/api/v2/coletor", method="POST", data=corpo,
+                                     headers={"Content-Type": "application/json", "X-Ts": ts, "X-Assinatura": rp.assinar(chave, ts, corpo)})
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            r = json.loads(resp.read())
+        self.assertEqual((r["adotado"], r["ack_ate"], r["gravados"], r["comando"]), (True, 1, 1, None))
+        self.assertEqual(r["srv_assinatura"], rp.assinatura_servidor(chave, ts, ident))  # o coletor confere quem respondeu
+        self.assertEqual(self.total_na_vps("tecelagem"), 1)
+        # assinatura errada: recusada (e conta so para este aparelho)
+        req = urllib.request.Request(self.base + "/api/v2/coletor", method="POST", data=corpo,
+                                     headers={"Content-Type": "application/json", "X-Ts": ts, "X-Assinatura": "0" * 64})
+        with self.assertRaises(urllib.error.HTTPError) as erro:
+            urllib.request.urlopen(req, timeout=5)
+        self.assertEqual(erro.exception.code, 401)
+
     def test_historico_e_ao_vivo_de_cada_setor(self):
         local = tempfile.mkdtemp(dir=TMP)
         with open(os.path.join(local, "nuvem.json"), "w", encoding="utf-8") as f:
@@ -300,12 +332,20 @@ class TesteHistoricoPorSetor(unittest.TestCase):
         with self.assertRaises(urllib.error.HTTPError) as erro:
             urllib.request.urlopen(req, timeout=5)
         self.assertEqual(erro.exception.code, 400)
-        # 2.0 (fase 2): os coletores so falam com o servidor local - a VPS nao tem a rota
+        # 2.0.0-alfa.30: a VPS tambem recebe os Coletores Individuais (caminho duplo),
+        # mas so os do cadastro mandado pelo notebook: desconhecido -> "desconhecido",
+        # nada gravado; pedido sem aparelho -> 400
         req = urllib.request.Request(self.base + "/api/v2/coletor", method="POST", data=b"{}",
                                      headers={"Content-Type": "application/json"})
         with self.assertRaises(urllib.error.HTTPError) as erro:
             urllib.request.urlopen(req, timeout=5)
-        self.assertEqual(erro.exception.code, 404)
+        self.assertEqual(erro.exception.code, 400)
+        corpo = json.dumps({"v": 2, "dispositivo": "esp-24A1B2C3D4E9", "ciclos": [[1, 1, 1, "x", "y", 1.0, ""]]}).encode()
+        req = urllib.request.Request(self.base + "/api/v2/coletor", method="POST", data=corpo,
+                                     headers={"Content-Type": "application/json", "X-Ts": "1", "X-Assinatura": "0" * 64})
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            r = json.loads(resp.read().decode())
+        self.assertEqual((r["desconhecido"], r["ack_ate"], r["comando"]), (True, 0, None))
 
 
 class TesteRotasSetores(unittest.TestCase):

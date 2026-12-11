@@ -82,17 +82,35 @@ def assinar(chave, ts, corpo):
     return hmac.new(chave.encode("utf-8"), str(ts).encode("utf-8") + b"." + corpo, hashlib.sha256).hexdigest()
 
 
+def assinatura_servidor(chave, ts, dispositivo):
+    """2.0.0-alfa.27: "srv_assinatura" da resposta = HMAC(chave do aparelho,
+    X-Ts."servidor|<id>"). O firmware 4.0.0-alfa.9 so aceita um endereco que
+    ele mesmo achou (farol, mDNS) se a resposta trouxer isto - prova de que e o
+    painel desta fabrica (so ele tem a chave)."""
+    return assinar(chave, str(ts), f"servidor|{dispositivo}".encode("utf-8"))
+
+
 def chave_que_assinou(cabecalhos, corpo, mestra, dispositivo, chave_guardada=None):
     """2.0.0-alfa.24: a chave com que o aparelho assinou este pedido (a propria
     aprovada ou a derivada da mestra) - a troca de rede e cifrada com ela."""
     ts = str(cabecalhos.get("X-Ts") or "")
     recebida = str(cabecalhos.get("X-Assinatura") or "").strip().lower()
-    candidatas = [chave_guardada(dispositivo)] if chave_guardada else []
-    candidatas.append(chave_do_aparelho(mestra, dispositivo))
+    candidatas = _chaves_guardadas(chave_guardada, dispositivo)
+    if mestra:
+        candidatas.append(chave_do_aparelho(mestra, dispositivo))
     for c in candidatas:
         if c and hmac.compare_digest(assinar(c, ts, corpo), recebida):
             return c
     return None
+
+
+def _chaves_guardadas(chave_guardada, dispositivo):
+    """chave_guardada(id) devolve uma chave, uma lista delas (VPS, 2.0.0-alfa.30) ou None."""
+    if not chave_guardada:
+        return []
+    valor = chave_guardada(dispositivo)
+    lista = valor if isinstance(valor, (list, tuple)) else [valor]
+    return [c for c in lista if isinstance(c, str) and c]
 
 
 def montar_troca_rede(chave, ssid, senha, ts=None):
@@ -119,7 +137,7 @@ def autenticar(cabecalhos, corpo, mestra, agora=None, chave_guardada=None):
     (2.0.0-alfa.8): a chave aprovada de um aparelho cadastrado sem USB (que
     ele mesmo criou) - quando houver, vale no lugar da derivada da mestra."""
     agora = time.time() if agora is None else agora
-    if not mestra:
+    if not mestra and not chave_guardada:  # VPS (2.0.0-alfa.30): sem mestra, so as chaves mandadas pelo notebook
         raise ErroColetor(503, "coletores desligados (sem COLETOR_CHAVE_MESTRA)")
     if len(corpo) > MAX_CORPO:
         raise ErroColetor(413, "corpo grande demais")
@@ -142,14 +160,13 @@ def autenticar(cabecalhos, corpo, mestra, agora=None, chave_guardada=None):
     # regravado pela USB depois de ter chave propria (ou com uma chave
     # pendente forjada por alguem na rede e aprovada por engano) nunca fica
     # trancado para fora - a derivada e tao secreta quanto a mestra.
-    candidatas = [chave_do_aparelho(mestra, dispositivo)]
-    propria = chave_guardada(dispositivo) if chave_guardada else None
-    if propria:
-        candidatas.insert(0, propria)
+    candidatas = _chaves_guardadas(chave_guardada, dispositivo) + ([chave_do_aparelho(mestra, dispositivo)] if mestra else [])
     if not any(hmac.compare_digest(assinar(c, ts, corpo), recebida) for c in candidatas):
         raise ErroColetor(401, "assinatura")
     if abs(agora - ts) > JANELA_TS_S:  # assinado, mas velho/adiantado: devolve a hora certa
-        raise ErroColetor(401, "relogio", hora=int(agora))
+        erro = ErroColetor(401, "relogio", hora=int(agora))
+        erro.dispositivo = dispositivo  # 2.0.0-alfa.27: a resposta vai assinada (srv_assinatura)
+        raise erro
     return dados, dispositivo
 
 
@@ -192,14 +209,19 @@ def _texto_hora(valor):
         return None
 
 
-def processar(banco, dados, dispositivo, ip="", chave=None):
+def processar(banco, dados, dispositivo, ip="", chave=None, nuvem=False):
     """Aplica um pedido ja autenticado. Devolve (status HTTP, resposta).
-    chave (2.0.0-alfa.24): a que assinou o pedido - cifra a troca de rede."""
+    chave (2.0.0-alfa.24): a que assinou o pedido - cifra a troca de rede.
+    nuvem (2.0.0-alfa.30): pedido recebido na VPS - so coletores do cadastro
+    mandado pelo notebook (coletores_nuvem), sem criar aparelho, sem comando
+    nem troca de rede, e a base dos ids e a do notebook."""
     perfil = dados.get("perfil") if dados.get("perfil") in dispositivos.PERFIS else (
         "unitario" if dispositivo.startswith("esp-") else "multi")
     saude = dict(dados["saude"]) if isinstance(dados.get("saude"), dict) else {}
     if "hora_valida" in dados:  # alerta "relogio invalido" (bateria do RTC)
         saude["hora_valida"] = bool(dados["hora_valida"])
+    if nuvem:
+        return _processar_na_vps(banco, dados, dispositivo, ip, saude)
     d = dispositivos.registrar_contato(banco, dispositivo, perfil, dados.get("firmware"), ip, saude)
     if d is None:
         return 429, {"ok": False, "erro": "limite de aparelhos novos"}
@@ -218,8 +240,36 @@ def processar(banco, dados, dispositivo, ip="", chave=None):
             resposta_base["comando"] = None
     if d["situacao"] != "ativo" or not d["setor"] or (d["perfil"] == "unitario" and not d["maquina"]):
         return 200, {**resposta_base, "adotado": False, "ack_ate": 0}
+    return _gravar_lote(banco, d, dados, resposta_base)
 
+
+def _processar_na_vps(banco, dados, dispositivo, ip, saude):
+    d = banco.obter_dispositivo(dispositivo)
+    resposta_base = {"ok": True, "hora": int(time.time()), "config": {"rev": 0, **CONFIG_PADRAO}, "comando": None, "nuvem": True}
+    if d is None or d["perfil"] != "unitario" or d["situacao"] == dispositivos.ARQUIVADO:
+        # nao veio no cadastro do notebook: o coletor nao segura a memoria por causa da VPS
+        return 200, {**resposta_base, "adotado": False, "ack_ate": 0, "desconhecido": True}
+    if d["situacao"] == "bloqueado":
+        return 403, {"ok": False, "erro": "bloqueado"}
+    dispositivos.anotar_rssi(dispositivo, saude.get("rssi"))
+    banco.atualizar_contato(dispositivo, "unitario", dispositivos._agora(),
+                            str(dados["firmware"])[:20] if dados.get("firmware") else d.get("firmware"),
+                            str(ip)[:45] if ip else d.get("ip"),
+                            saude.get("rssi") if isinstance(saude.get("rssi"), int) else d.get("rssi"),
+                            str(saude["bssid"])[:17] if saude.get("bssid") else d.get("bssid"),
+                            {k: v for k, v in saude.items() if isinstance(v, (int, float, str, bool))} or d.get("saude") or {})
+    if d["situacao"] != "ativo" or not d["setor"] or not d["maquina"]:
+        return 200, {**resposta_base, "adotado": False, "ack_ate": 0}
+    return _gravar_lote(banco, d, dados, resposta_base, banco.base_origem(dispositivo))
+
+
+def _gravar_lote(banco, d, dados, resposta_base, base=None):
+    """Grava os ciclos e o estado ao vivo de um aparelho adotado; devolve
+    (status, resposta) com o ack. base: deslocamento dos ids do Coletor
+    Individual - None = o notebook calcula (reinicio da numeracao); a VPS
+    passa a que veio do notebook."""
     unitario = d["perfil"] == "unitario"
+    dispositivo = d["dispositivo"]
 
     def maquina_de(canal):
         if unitario:
@@ -248,7 +298,10 @@ def processar(banco, dados, dispositivo, ip="", chave=None):
         maior = max(maior, origem_id)
     ignorados = len(ciclos) - len(validos)
 
-    base = _base_dos_ids(banco, d, dados, validos) if unitario else 0
+    if not unitario:
+        base = 0
+    elif base is None:
+        base = _base_dos_ids(banco, d, dados, validos)  # reinicio da numeracao: so o notebook decide
     atribuicoes = None
     gravados = 0
     for origem_id, maquina, ciclo, inicio, fim, duracao, obs in validos:

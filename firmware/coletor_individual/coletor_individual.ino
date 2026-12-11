@@ -62,6 +62,32 @@
 //     ele aparece no painel "aguardando aprovacao" - adotar = aprovar.
 // "*.local" no servidor e resolvido por mDNS (o painel anuncia painel.local).
 //
+// 4.0.0-alfa.9 (acha o servidor sozinho): o computador da fabrica pode mudar
+// de IP (DHCP do roteador) e o coletor nao pode depender disso. Depois de
+// FALHAS_PROCURAR envios sem resposta do servidor, o coletor experimenta, um
+// por vez: (1) o "farol" - o painel avisa a rede a cada 5 s por UDP
+// (broadcast "PAINEL-COLETORES 1 <porta>" na porta DESCOBERTA_PORTA do .env);
+// (2) o nome do painel (SERVIDOR_PADRAO, ex. painel.local) perguntado de novo
+// pelo mDNS; (3) o servidor configurado. Um endereco que nao foi configurado
+// por alguem so vale se a resposta trouxer "srv_assinatura" =
+// HMAC(chave do aparelho, X-Ts."servidor|<id>") - so o painel desta fabrica
+// tem a chave; sem ela nada da resposta e usado (nem ack, nem hora, nem
+// comando). O endereco achado fica gravado (NVS "srvok") e vale ate falhar.
+//
+// 4.0.0-alfa.10 (caminho duplo - docs/plano-comunicacao-redundante.md): alem
+// do servidor local, o coletor envia os mesmos pedidos assinados DIRETO para a
+// VPS (NUVEM_URL do .env, POST <NUVEM_URL>/api/v2/coletor, por HTTPS conferido
+// pelo certificado raiz em certificados.h - nunca em modo inseguro). Com o
+// computador da fabrica desligado, quem acessa de fora continua vendo os
+// dados. Uma tarefa propria (tarefaNuvem): uma VPS lenta ou fora nunca atrasa
+// o envio ao servidor local. Cada servidor tem o seu cursor: "apagado" (ack do
+// servidor local, como antes) e "nuvem" (ack da VPS); cada um recebe a partir
+// do seu. A memoria e um anel: a VPS atrasada nunca impede gravar ciclos (o
+// computador da fabrica repassa o historico a VPS de qualquer forma). O ack
+// da VPS so vale com a resposta assinada (srv_assinatura). "desconhecido" =
+// o computador da fabrica ainda nao mandou o cadastro deste coletor a VPS:
+// tenta de novo em 5 min. NUVEM_URL vazia = so o servidor local (como antes).
+//
 // Sem watchdog customizado, de proposito (instavel no nucleo 3.3.12 - ver
 // docs/firmware.md "Watchdog: removido de proposito").
 // =====================================================================
@@ -69,7 +95,14 @@
 #if !__has_include("segredos.h")
 #error "Falta segredos.h: rode  python ferramentas/gerar_segredos.py  (gera a partir do .env)"
 #endif
-#include "segredos.h" // SERVIDOR_PADRAO (PAINEL_NOME_REDE do .env)
+#include "segredos.h" // SERVIDOR_PADRAO (PAINEL_NOME_REDE do .env), DESCOBERTA_PORTA e NUVEM_URL
+#ifndef SEGREDOS_NUVEM
+#error "segredos.h antigo (sem NUVEM_URL): rode  python ferramentas/gerar_segredos.py"
+#endif
+#include "certificados.h" // certificado raiz da VPS (publico, o mesmo do Coletor Coletivo)
+#ifndef DESCOBERTA_PORTA
+#error "segredos.h antigo (sem DESCOBERTA_PORTA): rode  python ferramentas/gerar_segredos.py"
+#endif
 #include <Preferences.h>
 #include <Wire.h>
 #include <LittleFS.h>
@@ -77,6 +110,7 @@
 #include <WebServer.h>
 #include <HTTPClient.h>
 #include <ESPmDNS.h>
+#include <WiFiUdp.h>
 #include <esp_system.h>
 #include <esp_timer.h>
 #include <time.h>
@@ -85,8 +119,9 @@
 #include "mbedtls/sha256.h"
 #include <Update.h>
 #include "esp_ota_ops.h"
+#include <NetworkClientSecure.h>  // 4.0.0-alfa.10: envio direto a VPS
 
-const char *FIRMWARE_VERSAO = "4.0.0-alfa.7";
+const char *FIRMWARE_VERSAO = "4.0.0-alfa.10";
 
 // ---- pinos ----
 const uint8_t PINO_ENTRADA = 4;  // GPIO 4 (D4) - 01/12/2026: era 16 (ver o cabecalho)
@@ -109,6 +144,7 @@ const unsigned long ESPERA_MIN_MS = 2000UL;
 const unsigned long ESPERA_MAX_MS = 60000UL;
 const unsigned long TENTAR_WIFI_MS = 15000UL;
 const unsigned long AP_SEM_REDE_MS = 3UL * 60UL * 1000UL;   // 3 min sem a rede dedicada -> rede de socorro (4.0.0-alfa.7; era 10)
+const unsigned long AP_PAINEL_MS = 30UL * 60UL * 1000UL;    // 4.0.0-alfa.8: rede propria aberta pelo painel (diagnostico)
 const unsigned long AP_DURACAO_MS = 15UL * 60UL * 1000UL;   // a rede de socorro desliga sozinha (sem ninguem nela)
 const unsigned long BOTAO_AP_MS = 5000UL;
 const int RSSI_TROCAR_AP = -75;
@@ -193,6 +229,10 @@ volatile uint32_t apagadoAte = 0;  // ja confirmado pelo servidor (ack) e libera
 volatile bool wifiOk = false;
 volatile bool apAtivo = false;
 volatile bool pedidoAp = false;
+// 4.0.0-alfa.8: o painel abre/fecha a rede propria (comandos "ap_abrir"/"ap_fechar")
+volatile bool pedidoApPainel = false;
+volatile bool pedidoFecharAp = false;
+unsigned long apPainelAte = 0;  // 0 = nao foi o painel que abriu (ou o prazo acabou)
 volatile uint32_t quedasWifi = 0;
 volatile int8_t adotado = -1;  // -1 = ainda sem resposta; 0 = nao adotado; 1 = adotado
 volatile unsigned long ultimoEnvioOkMs = 0;
@@ -229,6 +269,36 @@ volatile bool chavePropria = false;   // a chave foi criada aqui (cadastro pelo 
 volatile bool chaveAprovada = true;   // false = esperando aprovacao no painel
 IPAddress ipServidorLocal;            // servidor "*.local" resolvido por mDNS
 String hostServidorLocal;
+// 4.0.0-alfa.9: achar o servidor sozinho (ver o cabecalho)
+const uint8_t FALHAS_PROCURAR = 3;               // envios sem resposta antes de procurar
+const unsigned long FAROL_VALIDO_MS = 60000UL;   // farol mais velho que isso nao vale
+
+// 4.0.0-alfa.10: caminho duplo (envio direto a VPS) - ver o cabecalho
+const unsigned long NUVEM_INTERVALO_MS = 10000UL;       // em dia: confere a cada 10 s
+const unsigned long NUVEM_ESPERA_MAX_MS = 120000UL;     // falhando: espera dobra ate 2 min
+const unsigned long NUVEM_DESCONHECIDO_MS = 300000UL;   // VPS ainda sem o cadastro deste coletor: 5 min
+volatile uint32_t nuvemAte = 0;                // ultimo id confirmado pela VPS (NVS "nuvem")
+volatile unsigned long nuvemUltimoOkMs = 0;    // ultimo envio aceito pela VPS (0 = nenhum desde o boot)
+volatile uint32_t nuvemEnviosOk = 0, nuvemFalhas = 0;
+volatile bool nuvemDesconhecido = false;
+char nuvemErro[96] = "";
+uint32_t seqNuvem = 0;
+TaskHandle_t tarefaNuvemHandle = nullptr;
+NetworkClientSecure *nuvemCliente = nullptr;
+HTTPClient *nuvemHttp = nullptr;
+bool nuvemAtiva() { return NUVEM_URL[0] != '\0'; }
+WiFiUDP udpFarol;
+bool udpFarolAberto = false;
+IPAddress farolIp;
+uint16_t farolPorta = 0;
+unsigned long farolMs = 0;   // 0 = nenhum farol ouvido
+String srvAchado;            // "http://ip[:porta]" achado e confirmado (NVS "srvok"); "" = o configurado
+String srvTeste;             // candidato em teste no proximo envio
+char origemAchado[8] = "";   // "farol" | "mdns"
+char origemTeste[8] = "";
+uint8_t falhasServidor = 0;  // envios sem resposta do servidor (zera no envio aceito)
+uint8_t candidatoVez = 0;    // revezamento: farol -> mDNS -> configurado
+uint32_t servidorTrocas = 0;
 uint32_t seqEnvio = 0;
 uint8_t resets1h = 0;
 
@@ -435,7 +505,7 @@ void corrigirCiclosSemHora() {
     uint32_t ligadoAgora = (uint32_t)segundosLigadoEsp();
     uint16_t boot = (uint16_t)(contagemBoots & 0xFFFF);
     uint32_t ultimo = ultimoIdCiclo;
-    for (uint32_t id = max(primeiroIdNoBuffer(ultimo), apagadoAte + 1); id <= ultimo && id != 0; id++) {
+    for (uint32_t id = max(primeiroIdNoBuffer(ultimo), menorCursor() + 1); id <= ultimo && id != 0; id++) {
       RegistroCiclo r;
       if (!lerRegistroDaFlash(f, id, r)) continue;
       if (!(r.flags & FLAG_HORA_RELATIVA) || r.reservado != boot || r.inicioEpoch > ligadoAgora) continue;
@@ -589,6 +659,11 @@ void carregarConfig() {
   cfgServidor = prefs.getString("servidor", SERVIDOR_PADRAO);
   cfgChave = prefs.getString("chave", "");
   cfgApSenha = prefs.getString("apsenha", "");
+  // 4.0.0-alfa.9: o servidor achado sozinho so vale para o servidor configurado
+  // de quando foi achado (preparar de novo ou trocar o servidor o descarta)
+  srvAchado = prefs.getString("srvcfg", "") == cfgServidor ? prefs.getString("srvok", "") : String("");
+  if (srvAchado == cfgServidor || !srvAchado.startsWith("http://")) srvAchado = "";
+  if (srvAchado.length()) strlcpy(origemAchado, prefs.getString("srvorg", "").c_str(), sizeof(origemAchado));
   cfgIntervaloS = constrain(prefs.getUShort("intv", 10), 5, 60);
   cfgDebounceMs = constrain(prefs.getUShort("deb", 1000), 100, 10000);
   chavePropria = prefs.getBool("chloc", false);
@@ -637,7 +712,13 @@ void iniciarArmazenamento() {
     }
   }
   apagadoAte = min(prefs.getUInt("apagado", 0), (uint32_t)ultimoIdCiclo);
+  // 4.0.0-alfa.10: sem cursor da VPS gravado (vindo da alfa.9), comeca do ack
+  // local - o que o servidor local ja tem, ele repassa a VPS pelo historico
+  nuvemAte = prefs.isKey("nuvem") ? min(prefs.getUInt("nuvem", 0), (uint32_t)ultimoIdCiclo) : apagadoAte;
 }
+
+// 4.0.0-alfa.10: o mais atrasado dos dois servidores (VPS desligada = so o local)
+uint32_t menorCursor() { return nuvemAtiva() ? min((uint32_t)apagadoAte, (uint32_t)nuvemAte) : (uint32_t)apagadoAte; }
 
 // Reinicios na ultima hora (alerta "reinicios" do servidor): guarda a hora
 // dos ultimos boots. Boot sem hora valida nao entra na conta.
@@ -709,7 +790,10 @@ void ligarAp(const char *motivo) {
   }
 }
 
+bool apPeloPainel() { return apPainelAte && (long)(apPainelAte - millis()) > 0; }
+
 void desligarAp() {
+  apPainelAte = 0;
   WiFi.softAPdisconnect(true);
   WiFi.mode(WIFI_STA);
   apAtivo = false;
@@ -746,6 +830,8 @@ void gerenciarWifi() {
       MDNS.end();
       MDNS.begin(etiqueta.c_str());  // necessario para resolver "painel.local"
       hostServidorLocal = "";
+      udpFarol.stop();  // 4.0.0-alfa.9: escuta o farol do painel
+      udpFarolAberto = udpFarol.begin(DESCOBERTA_PORTA);
       Serial.print(F("# Conectado a rede dedicada - IP "));
       Serial.print(WiFi.localIP());
       Serial.print(F(", AP "));
@@ -788,7 +874,19 @@ void gerenciarWifi() {
     pedidoAp = false;
     ligarAp("botao");
   }
-  if (apAtivo && cfgSsid.length() && millis() - apLigadoEm >= AP_DURACAO_MS && WiFi.softAPgetStationNum() == 0 &&
+  if (pedidoApPainel) {  // 4.0.0-alfa.8: aberta pelo painel por 30 min (nao fecha com alguem conectado)
+    pedidoApPainel = false;
+    ligarAp("painel");
+    apPainelAte = millis() + AP_PAINEL_MS;
+    if (!apPainelAte) apPainelAte = 1;
+  }
+  if (pedidoFecharAp) {
+    pedidoFecharAp = false;
+    apPainelAte = 0;
+    if (apAtivo && wifiOk) desligarAp();  // sem a rede dedicada ela e a de socorro: fica
+  }
+  if (apPainelAte && !apPeloPainel()) apPainelAte = 0;
+  if (apAtivo && !apPainelAte && cfgSsid.length() && millis() - apLigadoEm >= AP_DURACAO_MS && WiFi.softAPgetStationNum() == 0 &&
       (wifiOk || millis() - semRedeDesde < AP_SEM_REDE_MS)) {
     desligarAp();
   }
@@ -799,8 +897,15 @@ void gerenciarWifi() {
 // =====================================================================
 // O endereco do servidor para o HTTPClient: "http://painel.local" vira
 // "http://<ip>" pelo mDNS (o HTTPClient nao resolve .local sozinho).
+// 4.0.0-alfa.9: o candidato em teste, o achado sozinho ou o configurado
+String baseServidor() {
+  if (srvTeste.length()) return srvTeste;
+  if (srvAchado.length()) return srvAchado;
+  return cfgServidor;
+}
+
 String urlServidor(const char *caminho) {
-  String base = cfgServidor;
+  String base = baseServidor();
   int ini = base.indexOf("://");
   int fim = base.indexOf('/', ini + 3);
   String host = base.substring(ini + 3, fim < 0 ? base.length() : fim);
@@ -879,6 +984,8 @@ void anotarRede(const char *resultado, const String &ssid) {
 }
 
 // 4.0.0-alfa.7: pedido de troca de rede na resposta do servidor
+void iniciarTesteRede(const String &ssid, const String &senha, const char *origem);
+
 void receberRede(const String &resposta) {
   if (redeTesteDesde) return;  // ja testando uma
   String ts = jsonTexto(resposta, "rede_ts"), ssidHex = jsonTexto(resposta, "rede_ssid");
@@ -907,18 +1014,41 @@ void receberRede(const String &resposta) {
     anotarRede("ok", ssid);  // ja era essa
     return;
   }
+  iniciarTesteRede(ssid, senha, "painel");
+}
+
+// Comeca o teste de uma rede nova (so na memoria: um reinicio no meio volta
+// para a antiga). Roda na tarefa de rede (cfgSsid/cfgSenha sao dela).
+void iniciarTesteRede(const String &ssid, const String &senha, const char *origem) {
   redeAntigaSsid = cfgSsid;
   redeAntigaSenha = cfgSenha;
-  cfgSsid = ssid;  // so na memoria: um reinicio no meio do teste volta para a antiga
+  cfgSsid = ssid;
   cfgSenha = senha;
   redeTesteDesde = millis() | 1;
   redeTesteConectou = false;
   anotarRede("testando", ssid);
-  Serial.print(F("# Troca de rede pedida pelo painel: testando \""));
+  Serial.print(F("# Troca de rede pedida ("));
+  Serial.print(origem);
+  Serial.print(F("): testando \""));
   Serial.print(ssid);
   Serial.println(F("\" por ate 3 min"));
   WiFi.disconnect(false, false);
   ultimaTentativaWifi = millis() - TENTAR_WIFI_MS;  // tenta ja
+}
+
+// 4.0.0-alfa.8: troca pedida pela pagina do coletor (servidor web, outra
+// tarefa): os dados passam por aqui e a tarefa de rede comeca o teste.
+volatile bool pedidoRedePagina = false;
+char ssidPagina[33] = "";
+char senhaPagina[64] = "";
+
+void verificarPedidoRedePagina() {
+  if (!pedidoRedePagina) return;
+  String ssid = ssidPagina, senha = senhaPagina;
+  memset(senhaPagina, 0, sizeof(senhaPagina));
+  pedidoRedePagina = false;
+  if (redeTesteDesde || (ssid == cfgSsid && senha == cfgSenha)) return;
+  iniciarTesteRede(ssid, senha, "pagina do coletor");
 }
 
 // Envio aceito pela rede nova: grava.
@@ -1046,6 +1176,44 @@ String saudeJson() {
     j += '"';
   }
   if (otaVoltou) j += F(",\"ota_voltou\":true");
+  // 4.0.0-alfa.10: caminho direto para a VPS
+  if (nuvemAtiva()) {
+    j += F(",\"nuvem_ok_s\":");
+    j += nuvemUltimoOkMs ? String((millis() - nuvemUltimoOkMs) / 1000UL) : String("null");
+    j += F(",\"nuvem_pendentes\":");
+    j += (unsigned long)(ultimoIdCiclo - nuvemAte);
+    j += F(",\"nuvem_erro\":\"");
+    j += escaparJson(nuvemErro);
+    j += '"';
+    if (nuvemDesconhecido) j += F(",\"nuvem_desconhecido\":true");
+  } else {
+    j += F(",\"nuvem\":\"desligada\"");
+  }
+  // 4.0.0-alfa.9: o servidor em uso e como foi achado
+  j += F(",\"servidor\":\"");
+  j += escaparJson(baseServidor());
+  j += F("\",\"servidor_origem\":\"");
+  if (srvTeste.length()) j += F("teste");
+  else if (srvAchado.length()) j += origemAchado;
+  else j += F("configurado");
+  j += F("\",\"servidor_trocas\":");
+  j += servidorTrocas;
+  j += F(",\"farol_s\":");
+  j += farolMs ? String((millis() - farolMs) / 1000UL) : String("null");
+  j += F(",\"ap\":");  // 4.0.0-alfa.8: rede propria (socorro ou aberta pelo painel)
+  j += apAtivo ? F("true") : F("false");
+  if (apAtivo) {
+    j += F(",\"ap_nome\":\"COLETOR-");
+    j += etiqueta.substring(3);
+    j += F("\",\"ap_ip\":\"");
+    j += WiFi.softAPIP().toString();
+    j += F("\",\"ap_conectados\":");
+    j += WiFi.softAPgetStationNum();
+    j += F(",\"ap_painel\":");
+    j += apPainelAte ? F("true") : F("false");
+    j += F(",\"ap_resta_s\":");
+    j += apPainelAte ? (unsigned long)((apPainelAte - millis()) / 1000UL) : 0UL;
+  }
   j += '}';
   return j;
 }
@@ -1087,9 +1255,10 @@ void vigiarOtaPendente() {
 }
 
 // Monta o corpo do envio. Devolve o ultimo id incluido (ou examinado).
-uint32_t montarCorpo(String &corpo, bool &aguardandoHora) {
+uint32_t montarCorpo(String &corpo, bool &aguardandoHora, bool paraNuvem = false) {
   uint32_t ultimo = ultimoIdCiclo;
-  uint32_t inicio = max(primeiroIdNoBuffer(ultimo), (uint32_t)apagadoAte + 1);
+  uint32_t cursor = paraNuvem ? (uint32_t)nuvemAte : (uint32_t)apagadoAte;  // 4.0.0-alfa.10: cada servidor do seu
+  uint32_t inicio = max(primeiroIdNoBuffer(ultimo), cursor + 1);
   uint32_t lidoAte = inicio - 1;
   aguardandoHora = false;
   corpo = F("{\"v\":2,\"dispositivo\":\"");
@@ -1097,7 +1266,7 @@ uint32_t montarCorpo(String &corpo, bool &aguardandoHora) {
   corpo += F("\",\"firmware\":\"");
   corpo += FIRMWARE_VERSAO;
   corpo += F("\",\"perfil\":\"unitario\",\"seq\":");
-  corpo += ++seqEnvio;
+  corpo += paraNuvem ? ++seqNuvem : ++seqEnvio;
   corpo += F(",\"hora\":");
   corpo += agoraUtc();
   corpo += F(",\"hora_valida\":");
@@ -1147,7 +1316,7 @@ uint32_t montarCorpo(String &corpo, bool &aguardandoHora) {
   corpo += F(",\"primeiro_id\":");
   corpo += inicio;
   corpo += F(",\"apagado_ate\":");
-  corpo += apagadoAte;
+  corpo += cursor;
   corpo += F(",\"saude\":");
   corpo += saudeJson();
   corpo += '}';
@@ -1267,7 +1436,126 @@ void aplicarComando(const String &comando) {
   } else if (comando == "reiniciar") {
     Serial.println(F("# Comando do painel: reiniciar"));
     reiniciarEmMs = millis() + 1500;
+  } else if (comando == "ap_abrir") {
+    Serial.println(F("# Comando do painel: abrir a rede propria (30 min)"));
+    pedidoApPainel = true;
+  } else if (comando == "ap_fechar") {
+    Serial.println(F("# Comando do painel: fechar a rede propria"));
+    pedidoFecharAp = true;
   }
+}
+
+// =====================================================================
+// 4.0.0-alfa.9: achar o servidor sozinho (ver o cabecalho)
+// =====================================================================
+// Le os avisos do painel que chegaram (guarda o mais novo).
+void ouvirFarol() {
+  if (!udpFarolAberto) return;
+  static const char PREFIXO[] = "PAINEL-COLETORES 1 ";
+  for (uint8_t n = 0; n < 16; n++) {
+    int tamanho = udpFarol.parsePacket();
+    if (tamanho <= 0) return;
+    char buf[48];
+    int lido = udpFarol.read(buf, sizeof(buf) - 1);
+    if (lido <= 0) continue;
+    buf[lido] = '\0';
+    if (strncmp(buf, PREFIXO, sizeof(PREFIXO) - 1) != 0) continue;
+    long porta = atol(buf + sizeof(PREFIXO) - 1);
+    if (porta < 1 || porta > 65535) continue;
+    farolIp = udpFarol.remoteIP();
+    farolPorta = (uint16_t)porta;
+    farolMs = millis();
+    if (!farolMs) farolMs = 1;
+  }
+}
+
+String urlDoIp(const IPAddress &ip, uint16_t porta) {
+  String u = String("http://") + ip.toString();
+  if (porta != 80) {
+    u += ':';
+    u += porta;
+  }
+  return u;
+}
+
+// Escolhe o proximo endereco a experimentar (srvTeste). Nada novo: fica onde esta.
+void procurarServidor() {
+  ipServidorLocal = IPAddress();  // um "*.local" configurado e perguntado de novo
+  String atual = baseServidor();
+  for (uint8_t tentativa = 0; tentativa < 3; tentativa++) {
+    uint8_t vez = candidatoVez++ % 3;
+    String candidato;
+    const char *origem = "";
+    if (vez == 0) {
+      if (farolMs && millis() - farolMs < FAROL_VALIDO_MS) {
+        candidato = urlDoIp(farolIp, farolPorta);
+        origem = "farol";
+      }
+    } else if (vez == 1) {
+      String nome = String(SERVIDOR_PADRAO);
+      int ini = nome.indexOf("://");
+      nome = nome.substring(ini < 0 ? 0 : ini + 3);
+      int fim = nome.indexOf('/');
+      if (fim >= 0) nome = nome.substring(0, fim);
+      int dp = nome.indexOf(':');
+      if (dp >= 0) nome = nome.substring(0, dp);
+      if (nome.endsWith(".local")) {
+        IPAddress ip = MDNS.queryHost(nome.substring(0, nome.length() - 6), 2000);
+        if (ip != IPAddress()) {
+          candidato = urlDoIp(ip, 80);
+          origem = "mdns";
+        }
+      }
+    } else if (srvAchado.length()) {
+      candidato = cfgServidor;  // volta a experimentar o configurado
+      origem = "config";
+    }
+    if (candidato.length() && candidato != atual) {
+      srvTeste = candidato;
+      strlcpy(origemTeste, origem, sizeof(origemTeste));
+      Serial.print(F("# Servidor sem resposta - experimentando "));
+      Serial.print(candidato);
+      Serial.print(F(" ("));
+      Serial.print(origem);
+      Serial.println(')');
+      return;
+    }
+  }
+}
+
+// O painel desta fabrica assina a resposta com a chave do aparelho.
+bool servidorAssinou(const String &resposta, const String &ts) {
+  String recebida = jsonTexto(resposta, "srv_assinatura");
+  recebida.toLowerCase();
+  return recebida.length() == 64 && iguaisSemPressa(recebida, hmacHex(cfgChave, ts, String("servidor|") + idDispositivo));
+}
+
+// Envio aceito: o candidato em teste passa a valer (e fica gravado).
+void servidorConfirmado(Preferences &p) {
+  falhasServidor = 0;
+  if (!srvTeste.length()) return;
+  if (srvTeste == cfgServidor) {
+    srvAchado = "";
+    origemAchado[0] = '\0';
+    p.remove("srvok");
+  } else {
+    srvAchado = srvTeste;
+    strlcpy(origemAchado, origemTeste, sizeof(origemAchado));
+    p.putString("srvok", srvAchado);
+    p.putString("srvcfg", cfgServidor);
+    p.putString("srvorg", origemAchado);
+  }
+  servidorTrocas = servidorTrocas + 1;
+  Serial.print(F("# Servidor confirmado: "));
+  Serial.println(srvTeste);
+  srvTeste = "";
+}
+
+// Envio sem resposta do servidor (ou de quem nao provou ser ele).
+void servidorFalhou() {
+  srvTeste = "";  // o candidato nao serviu: o proximo e outro
+  if (falhasServidor < 255) falhasServidor++;
+  if (falhasServidor >= FALHAS_PROCURAR) procurarServidor();
 }
 
 // Um envio. 1 = enviado e ha mais na fila; 0 = em dia; 2 = repetir ja
@@ -1278,9 +1566,12 @@ int enviarLote(Preferences &p, WiFiClient &cliente, HTTPClient &http) {
   uint32_t lidoAte = montarCorpo(corpo, aguardandoHora);
   String ts = String(agoraUtc());
   String assinatura = hmacHex(cfgChave, ts, corpo);
+  // 4.0.0-alfa.9: endereco que ninguem configurou precisa da assinatura do painel
+  bool exigirAssinatura = baseServidor() != cfgServidor;
 
   if (!http.begin(cliente, urlServidor("/api/v2/coletor"))) {
     anotarErro("endereco do servidor invalido");
+    servidorFalhou();
     return -1;
   }
   http.addHeader(F("Content-Type"), F("application/json"));
@@ -1290,9 +1581,20 @@ int enviarLote(Preferences &p, WiFiClient &cliente, HTTPClient &http) {
   String resposta = codigo > 0 ? http.getString() : String("");
   http.end();
 
+  if (exigirAssinatura && codigo > 0 && !servidorAssinou(resposta, ts)) {
+    // respondeu, mas nao e o painel desta fabrica: nada da resposta vale
+    enviosFalhos = enviosFalhos + 1;
+    falhasSeguidas++;
+    snprintf(erroEnvio, sizeof(erroEnvio), "%s nao e o painel (sem assinatura)", baseServidor().c_str());
+    cliente.stop();
+    servidorFalhou();
+    return -1;
+  }
+
   long hora = 0;
   if (codigo == 200) {
     long ack = 0;
+    servidorConfirmado(p);  // 4.0.0-alfa.9
     confirmarRede(p);  // 4.0.0-alfa.7: envio aceito pela rede em teste
     bool ehAdotado = jsonVerdadeiro(resposta, "adotado");
     adotado = ehAdotado ? 1 : 0;
@@ -1343,8 +1645,11 @@ int enviarLote(Preferences &p, WiFiClient &cliente, HTTPClient &http) {
   if (codigo == 401 && erro == "relogio" && jsonNumero(resposta, "hora", hora) && hora > 1700000000L) {
     definirHora((uint32_t)((int64_t)hora + FUSO_HORARIO_S), "servidor (relogio fora)");
     falhasSeguidas = 0;
+    falhasServidor = 0;  // e o painel (o candidato em teste continua para o reenvio)
     return 2;
   }
+  if (codigo <= 0 || codigo == 404) servidorFalhou();  // 4.0.0-alfa.9: ninguem (ou outra coisa) nesse endereco
+  else falhasServidor = 0;
   if (codigo == 401 && chavePropria) {  // a aprovacao foi desfeita no painel: pede de novo
     chaveAprovada = false;
     p.putBool("chapr", false);
@@ -1386,6 +1691,7 @@ int pedirCadastro(Preferences &p, WiFiClient &cliente, HTTPClient &http) {
   corpo += F("\"}");
   if (!http.begin(cliente, urlServidor("/api/v2/coletor/cadastro"))) {
     anotarErro("endereco do servidor invalido");
+    servidorFalhou();
     return -1;
   }
   http.addHeader(F("Content-Type"), F("application/json"));
@@ -1396,6 +1702,7 @@ int pedirCadastro(Preferences &p, WiFiClient &cliente, HTTPClient &http) {
     if (codigo == 404) anotarErro("servidor antigo: sem cadastro pelo celular (atualize o aplicativo)");
     else if (codigo > 0) snprintf(erroEnvio, sizeof(erroEnvio), "cadastro: servidor respondeu HTTP %d", codigo);
     else snprintf(erroEnvio, sizeof(erroEnvio), "cadastro: sem resposta do servidor (%s)", HTTPClient::errorToString(codigo).c_str());
+    if (codigo <= 0 || codigo == 404) servidorFalhou();
     cliente.stop();
     return -1;
   }
@@ -1423,8 +1730,10 @@ void tarefaRede(void *) {
   http.setTimeout(8000);
   unsigned long recuo = ESPERA_MIN_MS;
   for (;;) {
-    verificarTesteRede();  // 4.0.0-alfa.7
+    verificarTesteRede();
+    verificarPedidoRedePagina();  // 4.0.0-alfa.7
     gerenciarWifi();
+    ouvirFarol();  // 4.0.0-alfa.9
     if (!wifiOk || !redeConfigurada()) {
       ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));
       continue;
@@ -1456,6 +1765,121 @@ void tarefaRede(void *) {
       ulTaskNotifyTake(pdTRUE, 0);
     }
   }
+}
+
+// =====================================================================
+// 4.0.0-alfa.10: envio direto para a VPS (caminho duplo) - ver o cabecalho
+// =====================================================================
+// Um POST pela conexao guardada (keep-alive: sem um handshake TLS a cada envio).
+int postarNuvem(const String &corpo, const String &ts, const String &assinatura, String &resposta) {
+  if (!nuvemCliente) {
+    nuvemCliente = new NetworkClientSecure();
+    nuvemCliente->setCACert(NUVEM_CA);
+    nuvemCliente->setTimeout(15);  // segundos
+  }
+  if (!nuvemHttp) {
+    nuvemHttp = new HTTPClient();
+    nuvemHttp->setReuse(true);
+    nuvemHttp->setConnectTimeout(10000);
+    nuvemHttp->setTimeout(15000);
+  }
+  if (!nuvemHttp->begin(*nuvemCliente, String(NUVEM_URL) + F("/api/v2/coletor"))) return HTTPC_ERROR_CONNECTION_REFUSED;
+  nuvemHttp->addHeader(F("Content-Type"), F("application/json"));
+  nuvemHttp->addHeader(F("X-Ts"), ts);
+  nuvemHttp->addHeader(F("X-Assinatura"), assinatura);
+  int codigo = nuvemHttp->POST(corpo);
+  resposta = codigo > 0 ? nuvemHttp->getString() : String("");
+  nuvemHttp->end();
+  return codigo;
+}
+
+// 1 = enviado e ha mais; 0 = em dia; 3 = VPS ainda sem o cadastro; -1 = falhou.
+int enviarLoteNuvem(Preferences &p) {
+  bool aguardandoHora = false;
+  String corpo, resposta;
+  uint32_t lidoAte = montarCorpo(corpo, aguardandoHora, true);
+  String ts = String(agoraUtc());
+  int codigo = postarNuvem(corpo, ts, hmacHex(cfgChave, ts, corpo), resposta);
+  if (codigo == 200 && jsonVerdadeiro(resposta, "desconhecido")) {
+    // sem assinatura de proposito (a VPS nao tem a chave deste coletor ainda): nada muda
+    nuvemDesconhecido = true;
+    strlcpy(nuvemErro, "a VPS ainda nao recebeu o cadastro deste coletor", sizeof(nuvemErro));
+    return 3;
+  }
+  if (codigo > 0 && !servidorAssinou(resposta, ts)) {
+    nuvemFalhas = nuvemFalhas + 1;
+    if (codigo == 200) strlcpy(nuvemErro, "resposta da VPS sem assinatura valida", sizeof(nuvemErro));
+    else if (codigo == 401) strlcpy(nuvemErro, "a VPS recusou a chave deste coletor", sizeof(nuvemErro));
+    else if (codigo == 403) strlcpy(nuvemErro, "bloqueado na VPS", sizeof(nuvemErro));
+    else if (codigo == 429) strlcpy(nuvemErro, "a VPS pediu para esperar (429)", sizeof(nuvemErro));
+    else snprintf(nuvemErro, sizeof(nuvemErro), "VPS respondeu HTTP %d", codigo);
+    nuvemCliente->stop();
+    return -1;
+  }
+  long hora = 0;
+  if (codigo == 401 && jsonTexto(resposta, "erro") == "relogio" && jsonNumero(resposta, "hora", hora) && hora > 1700000000L) {
+    if (!horaValida) definirHora((uint32_t)((int64_t)hora + FUSO_HORARIO_S), "VPS (relogio fora)");
+    strlcpy(nuvemErro, "relogio fora (acertando)", sizeof(nuvemErro));
+    return -1;
+  }
+  if (codigo != 200) {
+    nuvemFalhas = nuvemFalhas + 1;
+    if (codigo > 0) snprintf(nuvemErro, sizeof(nuvemErro), "VPS respondeu HTTP %d", codigo);
+    else snprintf(nuvemErro, sizeof(nuvemErro), "sem resposta da VPS (%s)", HTTPClient::errorToString(codigo).c_str());
+    nuvemCliente->stop();
+    return -1;
+  }
+  nuvemDesconhecido = false;
+  // servidor local fora e sem hora ainda: a da VPS serve
+  if (!horaValida && jsonNumero(resposta, "hora", hora) && hora > 1700000000L) definirHora((uint32_t)((int64_t)hora + FUSO_HORARIO_S), "VPS");
+  long ack = 0;
+  bool ehAdotado = jsonVerdadeiro(resposta, "adotado");
+  if (ehAdotado && jsonNumero(resposta, "ack_ate", ack) && ack > 0) {
+    uint32_t novo = min((uint32_t)ack, (uint32_t)ultimoIdCiclo);
+    if (novo > nuvemAte) {
+      nuvemAte = novo;
+      p.putUInt("nuvem", novo);
+    }
+  }
+  nuvemUltimoOkMs = millis();
+  nuvemEnviosOk = nuvemEnviosOk + 1;
+  nuvemErro[0] = '\0';
+  if (!ehAdotado) {
+    strlcpy(nuvemErro, "nao adotado na VPS (reserva?)", sizeof(nuvemErro));
+    return 0;
+  }
+  if (aguardandoHora) return 0;
+  return lidoAte < ultimoIdCiclo ? 1 : 0;
+}
+
+void tarefaNuvem(void *) {
+  Preferences p;
+  p.begin("coletor", false);  // handle proprio desta tarefa (a NVS e segura entre tarefas)
+  unsigned long espera = 15000UL, recuo = NUVEM_INTERVALO_MS;
+  for (;;) {
+    vTaskDelay(pdMS_TO_TICKS(espera));
+    // so com a rede (com internet) e o aparelho com a chave aprovada
+    if (!wifiOk || !redeConfigurada() || !provisionado() || !chaveAprovada || cfgChave.length() != 64 || ESP.getFreeHeap() < 60000) {
+      espera = NUVEM_INTERVALO_MS;
+      continue;
+    }
+    int r = enviarLoteNuvem(p);
+    if (r == 1) espera = 300UL;
+    else if (r == 0) { recuo = NUVEM_INTERVALO_MS; espera = NUVEM_INTERVALO_MS; }
+    else if (r == 3) espera = NUVEM_DESCONHECIDO_MS;
+    else { espera = recuo + esp_random() % 2000; recuo = min(recuo * 2, NUVEM_ESPERA_MAX_MS); }
+  }
+}
+
+void iniciarNuvem() {
+  if (!nuvemAtiva()) {
+    Serial.println(F("# Envio direto a VPS desligado (NUVEM_URL vazia no .env)"));
+    return;
+  }
+  Serial.print(F("# Caminho duplo: tambem envia direto a "));
+  Serial.println(NUVEM_URL);
+  // 12 KB de pilha (HTTPS), prioridade baixa, nucleo 0 (a leitura do rele roda no loop, nucleo 1)
+  xTaskCreatePinnedToCore(tarefaNuvem, "nuvem", 12288, nullptr, 1, &tarefaNuvemHandle, 0);
 }
 
 // =====================================================================
@@ -1554,7 +1978,9 @@ void responderPagina() {
                "<title>Coletor Individual</title><style>body{font-family:system-ui,sans-serif;margin:16px;max-width:560px;color:#222}"
                "th{text-align:left;padding:4px 12px 4px 0;color:#555;font-weight:500}td{padding:4px 0}"
                "input{width:100%;padding:8px;margin:4px 0 10px;box-sizing:border-box}button{padding:10px 18px}"
-               ".ok{color:#1a7f37}.ruim{color:#b42318}</style><h2>Coletor Individual ");
+               ".ok{color:#1a7f37}.ruim{color:#b42318}</style>");
+  if (!pedidoPelaRedeDeSocorro()) h += F("<meta http-equiv=refresh content=10>");  // na de socorro: nao apaga o formulario
+  h += F("<h2>Coletor Individual ");
   h += etiqueta;
   h += F("</h2><table>");
   linha(h, "Aparelho", idDispositivo);
@@ -1568,16 +1994,62 @@ void responderPagina() {
   linha(h, "Último envio", ultimoEnvioOkMs ? String((millis() - ultimoEnvioOkMs) / 1000UL) + F(" s atrás") : String(F("nenhum")));
   if (erroEnvio[0]) linha(h, "Aviso", String(F("<span class=ruim>")) + escaparHtml(erroEnvio) + F("</span>"));
   linha(h, "Guardados", String(ultimoIdCiclo - apagadoAte) + F(" ciclo(s) ainda não confirmados"));
+  if (nuvemAtiva()) {  // 4.0.0-alfa.10
+    String vps = nuvemUltimoOkMs ? String(F("ok há ")) + String((millis() - nuvemUltimoOkMs) / 1000UL) + F(" s") : String(F("ainda sem envio"));
+    vps += String(F(" · ")) + String(ultimoIdCiclo - nuvemAte) + F(" na fila");
+    if (nuvemErro[0]) vps += String(F(" · ")) + nuvemErro;
+    linha(h, "Envio direto à VPS", escaparHtml(vps));
+  }
   linha(h, "Relógio", String(hora) + (horaValida ? "" : " (sem hora)") + (rtcPresente ? " · DS3231" : " · sem RTC"));
   linha(h, "Chave", !provisionado() ? String(F("<span class=ruim>sem chave</span>"))
                      : (chaveAprovada ? String(F("<span class=ok>ok</span>")) : String(F("<span class=ruim>aguardando aprovação no painel</span>"))));
   h += F("</table>");
-  if (pedidoPelaRedeDeSocorro()) {
-    h += F("<h3>Configurar a rede</h3><form method=post action=/config><label>Rede Wi-Fi (SSID)<input name=ssid value=\"");
+  // 4.0.0-alfa.8: diagnostico (para achar problema sem cabo)
+  h += F("<h3>Diagnóstico</h3><table>");
+  if (wifiOk) {
+    int rssi = WiFi.RSSI();
+    linha(h, "Sinal", String(rssi) + F(" dBm (") + (rssi >= -60 ? F("<span class=ok>bom</span>") : rssi >= -72 ? F("razoável") : F("<span class=ruim>fraco</span>")) +
+                          F(") · canal ") + WiFi.channel());
+  }
+  linha(h, "MAC", WiFi.macAddress());
+  linha(h, "Rede própria", apAtivo ? String(F("ligada · COLETOR-")) + etiqueta.substring(3) + F(" · ") + WiFi.softAPgetStationNum() + F(" conectado(s)") +
+                                         (apPainelAte ? String(F(" · aberta pelo painel, fecha em ")) + ((apPainelAte - millis()) / 60000UL + 1) + F(" min") : String(""))
+                                   : String(F("desligada")));
+  unsigned long ligadoS = (unsigned long)segundosLigadoEsp();
+  linha(h, "Ligado há", String(ligadoS / 86400UL) + F(" d ") + (ligadoS / 3600UL) % 24 + F(" h ") + (ligadoS / 60UL) % 60 + F(" min"));
+  linha(h, "Último reinício", String(codigoReset(motivoReset)) + F(" · ") + resets1h + F(" na última hora · ") + contagemBoots + F(" no total"));
+  linha(h, "Quedas do Wi-Fi", String(quedasWifi));
+  linha(h, "Envios", String(enviosOk) + F(" aceitos · ") + enviosFalhos + F(" falharam"));
+  linha(h, "Ciclos", String(contadorCiclos) + F(" contados · último nº ") + ultimoIdCiclo);
+  linha(h, "Memória dos ciclos", String((unsigned)((ultimoIdCiclo - apagadoAte) * 100UL / CAPACIDADE_REGISTROS)) + F("% usada"));
+  linha(h, "Memória livre", String(ESP.getFreeHeap() / 1024UL) + F(" KB"));
+  linha(h, "Leitura", String(F("envio a cada ")) + cfgIntervaloS + F(" s · filtro de ") + cfgDebounceMs + F(" ms · entrada GPIO 4"));
+  if (resultadoRede[0]) linha(h, "Troca de rede", String(resultadoRede) + F(" · ") + escaparHtml(resultadoRedeSsid));
+  if (resultadoOta[0]) linha(h, "Atualização", escaparHtml(resultadoOta));
+  h += F("</table><p style='color:#666;font-size:13px'><a href=/info>dados completos (JSON)</a>");
+  if (!pedidoPelaRedeDeSocorro()) h += F(" · esta página se atualiza a cada 10 s");
+  h += F("</p>");
+  // 4.0.0-alfa.8: configuracao tambem pelo IP na rede da fabrica, com a senha do equipamento
+  bool viaAp = pedidoPelaRedeDeSocorro();
+  String campoSenhaEquip = viaAp ? String("") : String(F("<label>Senha do equipamento <small>(a mesma da rede COLETOR-")) + etiqueta.substring(3) +
+                                                   F(")</small><input name=senha_equip type=password required></label>");
+  {
+    h += F("<h3>Configuração</h3><form method=post action=/config><label>Rede Wi-Fi (SSID)<input name=ssid maxlength=32 value=\"");
     h += escaparHtml(cfgSsid);
-    h += F("\"></label><label>Senha (em branco = manter)<input name=senha type=password></label><label>Servidor<input name=servidor value=\"");
+    h += F("\"></label><label>Senha da rede (em branco = manter)<input name=senha type=password maxlength=63></label><label>Servidor<input name=servidor value=\"");
     h += escaparHtml(cfgServidor);
-    h += F("\"></label><button>Salvar e reiniciar</button></form><p style='color:#666'>Servidor: deixe <b>");
+    h += F("\"></label>");
+    h += campoSenhaEquip;
+    h += F("<button>Salvar</button></form><p style='color:#666;font-size:13px'>Trocando a rede: o coletor testa a nova por até 3 min e só fica nela se "
+           "conseguir falar com o servidor; senão volta sozinho para a atual. Trocando o servidor: grava e reinicia.</p>");
+    h += F("<h3>Ações</h3><form method=post action=/acao style='display:flex;flex-wrap:wrap;gap:8px;align-items:end'>");
+    h += campoSenhaEquip.length() ? String(F("<div style='flex-basis:100%'>")) + campoSenhaEquip + F("</div>") : String("");
+    h += F("<button name=acao value=identificar>Piscar o LED (30 s)</button><button name=acao value=reiniciar>Reiniciar</button>");
+    if (apAtivo && wifiOk) h += F("<button name=acao value=fechar_ap>Fechar a rede própria</button>");
+    h += F("</form>");
+  }
+  if (viaAp) {
+    h += F("<p style='color:#666'>Servidor: deixe <b>");
     h += SERVIDOR_PADRAO;
     h += F("</b> (o painel da fábrica é achado sozinho). Sem a chave do painel, o aparelho pede cadastro e aparece em "
            "Configurações → Máquinas → Coletores como <b>aguardando aprovação</b>: confira a etiqueta e adote.</p>");
@@ -1585,23 +2057,99 @@ void responderPagina() {
   servidorWeb.send(200, F("text/html; charset=utf-8"), h);
 }
 
-void responderConfig() {
-  if (!pedidoPelaRedeDeSocorro()) {
-    servidorWeb.send(403, F("text/plain; charset=utf-8"), F("Configuração só pela rede de socorro do aparelho."));
-    return;
+// 4.0.0-alfa.8: pela rede propria basta estar conectado; pelo IP na rede da
+// fabrica pede a senha do equipamento (a da rede propria). 5 erros: 1 min parado.
+uint8_t senhasErradas = 0;
+unsigned long bloqueioSenhaAte = 0;
+
+void responderTexto(int codigo, const String &msg) {
+  String h = F("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
+               "<body style='font-family:system-ui,sans-serif;margin:16px;max-width:560px'><p>");
+  h += msg;
+  h += F("</p><p><a href=/>voltar</a></p>");
+  servidorWeb.send(codigo, F("text/html; charset=utf-8"), h);
+}
+
+bool autorizadoNaPagina() {
+  if (pedidoPelaRedeDeSocorro()) return true;
+  if (bloqueioSenhaAte && (long)(bloqueioSenhaAte - millis()) > 0) {
+    responderTexto(429, F("Muitas senhas erradas: espere 1 minuto."));
+    return false;
   }
+  bloqueioSenhaAte = 0;
+  String esperada = cfgApSenha.length() >= 8 ? cfgApSenha : String("coletor-") + etiqueta.substring(3);
+  if (iguaisSemPressa(servidorWeb.arg("senha_equip"), esperada)) {
+    senhasErradas = 0;
+    return true;
+  }
+  if (++senhasErradas >= 5) {
+    senhasErradas = 0;
+    bloqueioSenhaAte = millis() + 60000UL;
+    if (!bloqueioSenhaAte) bloqueioSenhaAte = 1;
+  }
+  responderTexto(403, F("Senha do equipamento errada (é a mesma da rede COLETOR-xxxxxx)."));
+  return false;
+}
+
+void responderConfig() {
+  if (!autorizadoNaPagina()) return;
   String ssid = servidorWeb.arg("ssid"), senha = servidorWeb.arg("senha"), srv = servidorWeb.arg("servidor");
   ssid.trim();
   srv.trim();
   if (!ssid.length() || ssid.length() > 32 || senha.length() > 63 || !srv.startsWith("http://")) {
-    servidorWeb.send(400, F("text/plain; charset=utf-8"), F("Dados inválidos (rede até 32 caracteres; servidor começando com http://)."));
+    responderTexto(400, F("Dados inválidos (rede até 32 caracteres; servidor começando com http://)."));
     return;
   }
-  prefs.putString("ssid", ssid);
-  if (senha.length()) prefs.putString("senha", senha);
-  prefs.putString("servidor", srv);
-  servidorWeb.send(200, F("text/html; charset=utf-8"), F("<meta charset=utf-8><p>Salvo. Reiniciando...</p>"));
-  reiniciarEmMs = millis() + 1500;
+  if (senha.length() && senha.length() < 8) {
+    responderTexto(400, F("A senha do Wi-Fi tem de 8 a 63 caracteres (em branco = manter a atual)."));
+    return;
+  }
+  bool mudaServidor = srv != cfgServidor;
+  String senhaFinal = senha.length() ? senha : cfgSenha;
+  bool mudaRede = ssid != cfgSsid || senhaFinal != cfgSenha;
+  // sem rede configurada, ou trocando o servidor: grava e reinicia (como antes)
+  if (!cfgSsid.length() || !provisionado() || mudaServidor) {
+    prefs.putString("ssid", ssid);
+    if (senha.length()) prefs.putString("senha", senha);
+    prefs.putString("servidor", srv);
+    responderTexto(200, F("Salvo. Reiniciando..."));
+    reiniciarEmMs = millis() + 1500;
+    return;
+  }
+  if (!mudaRede) {
+    responderTexto(200, F("Nada mudou."));
+    return;
+  }
+  if (redeTesteDesde || pedidoRedePagina) {
+    responderTexto(409, F("Já está testando uma rede nova: espere o resultado (até 3 min)."));
+    return;
+  }
+  strlcpy(ssidPagina, ssid.c_str(), sizeof(ssidPagina));
+  strlcpy(senhaPagina, senhaFinal.c_str(), sizeof(senhaPagina));
+  pedidoRedePagina = true;
+  String msg = F("Testando a rede <b>");
+  msg += escaparHtml(ssid);
+  msg += F("</b> por até 3 min. Se o coletor não conseguir falar com o servidor por ela, volta sozinho para <b>");
+  msg += escaparHtml(cfgSsid);
+  msg += F("</b>. Esta página pode parar de responder durante o teste; o resultado aparece no painel.");
+  responderTexto(200, msg);
+}
+
+void responderAcao() {
+  if (!autorizadoNaPagina()) return;
+  String acao = servidorWeb.arg("acao");
+  if (acao == "identificar") {
+    identificarAte = millis() + IDENTIFICAR_MS;
+    responderTexto(200, F("LED piscando por 30 s."));
+  } else if (acao == "reiniciar") {
+    responderTexto(200, F("Reiniciando... (nenhum ciclo se perde)"));
+    reiniciarEmMs = millis() + 1500;
+  } else if (acao == "fechar_ap") {
+    pedidoFecharAp = true;
+    responderTexto(200, F("A rede própria vai desligar (quem estiver nela cai)."));
+  } else {
+    responderTexto(400, F("Ação inválida."));
+  }
 }
 
 bool hex64(const String &s);
@@ -1647,6 +2195,7 @@ void iniciarServidorWeb() {
   servidorWeb.on("/", HTTP_GET, responderPagina);
   servidorWeb.on("/info", HTTP_GET, []() { servidorWeb.send(200, F("application/json"), infoJson()); });
   servidorWeb.on("/config", HTTP_POST, responderConfig);
+  servidorWeb.on("/acao", HTTP_POST, responderAcao);
   servidorWeb.on("/provisionar", HTTP_POST, responderProvisionar);
   servidorWeb.onNotFound([]() { servidorWeb.send(404, F("text/plain"), F("nao encontrado")); });
   servidorWeb.begin();
@@ -1790,6 +2339,7 @@ void setup() {
   iniciarServidorWeb();
   if (!provisionado()) Serial.println(F("# Aparelho NAO provisionado: rode ferramentas/provisionar_coletor.py com ele na USB"));
   xTaskCreatePinnedToCore(tarefaRede, "rede", 10240, nullptr, 1, &tarefaRedeHandle, 0);
+  iniciarNuvem();  // 4.0.0-alfa.10: caminho duplo
 }
 
 void loop() {

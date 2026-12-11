@@ -1,5 +1,242 @@
 # Histórico de versões
 
+## 2.0.0-alfa.30 — caminho duplo: os Coletores Individuais enviam ao notebook e direto à VPS (app 2.0.0-alfa.30 · firmware Individual 4.0.0-alfa.10)
+
+Antes, se o computador da fábrica desligasse, a VPS e quem acessa de fora
+ficavam sem os dados dos Coletores Individuais. Nada se perdia (os ciclos
+esperavam na memória do coletor), mas não havia dado na VPS. Agora eles têm
+dois caminhos, como o Coletor Coletivo já tinha. Plano em
+`docs/plano-comunicacao-redundante.md`.
+
+- **Notebook → VPS: cadastro dos coletores** (`ferramentas/coletores_nuvem.py`,
+  `POST /api/nuvem/coletores`):
+  - leva situação, setor, máquina, nome, atribuições, base dos ids e o último
+    contato ("há N s"; fusos diferentes não atrapalham);
+  - leva a **chave de cada aparelho ativo**, nunca a chave mestra;
+  - vai a cada 60 s quando muda e a cada 10 min mesmo sem mudança; com VPS
+    antiga (404), tenta de novo em 30 min.
+- **A VPS recebe `/api/v2/coletor`:**
+  - só de coletores desse cadastro; desconhecido → "desconhecido", e nada é
+    gravado;
+  - sem adoção, sem comando, sem troca de rede, sem campanha de
+    atualização;
+  - resposta assinada;
+  - bloqueio por tentativas conta **por aparelho**, porque todos os
+    coletores da fábrica chegam pelo mesmo IP público.
+- **Sem duplicar:** a VPS usa a base dos ids do notebook. O mesmo ciclo tem a
+  mesma chave nos dois lados, e o histórico que o notebook repassa não
+  duplica o que chegou direto.
+- **Firmware 4.0.0-alfa.10:**
+  - envio direto à VPS por HTTPS, conferido pelo certificado raiz, numa
+    tarefa própria;
+  - cursor próprio da VPS; o ack da VPS só vale com a resposta assinada;
+  - `NUVEM_URL` vai no `segredos.h` do Individual (`gerar_segredos.py`);
+  - o certificado raiz foi copiado para `firmware/coletor_individual/`;
+  - ocupa 92% da partição.
+- **Painel:** detalhes de cada coletor mostram "VPS direto: ok há N s · N na
+  fila" (ou o erro).
+- **Atenção:** a VPS só recebe direto depois do deploy da 2.0 (regra do
+  projeto). Até lá os coletores na alfa.10 recebem "404" da VPS e seguem
+  normalmente pelo notebook.
+
+Testes: 239 (novo `test_coletores_nuvem.py` e o teste da VPS de verdade em
+`test_setores.py`).
+
+## 2.0.0-alfa.29 — página Coletores: tudo dos coletores num lugar só (app 2.0.0-alfa.29 · firmwares sem mudança)
+
+O painel ainda estava montado em volta do Coletor Coletivo das
+Enfestadeiras. Agora ele trata vários setores e vários coletores. Plano em
+`docs/plano-painel-coletores.md`.
+
+- **Página nova "Coletores"** (menu ⚙ → Coletores):
+  - **topo** com o resumo da fábrica (coletores, com sinal, sem sinal,
+    desatualizados, novos…; cada número filtra a lista) e a saúde por setor;
+  - **abas**: Coletores (lista), Coletor Coletivo, Gravar e cadastrar,
+    Firmware e Redes Wi-Fi, com contadores nas abas e no menu;
+  - a antiga tela **"Diagnóstico do controlador" virou a aba Coletor
+    Coletivo** (links e a última tela gravada levam para ela).
+- **Sem repetição:**
+  - saíram das Configurações os 4 cartões de coletores (aba Máquinas) e o
+    cartão Coletores da aba Sistema;
+  - o cartão Sincronização virou **"Envio para a VPS"**, sem a leitura do
+    Coletor Coletivo (está na aba dele);
+  - a fileira de filtros da lista saiu (o resumo do topo é o filtro);
+  - os avisos de "sem sinal" viram **uma linha só**, com "Mostrar só eles";
+  - o atalho "Diagnóstico do Coletor Coletivo" e o resumo do firmware saíram
+    da barra da lista (são abas).
+- **Rodapé por setor:**
+  - no setor do Coletor Coletivo, continua a leitura (Ao vivo/Pausado e o
+    balão, agora chamado "Coletor Coletivo");
+  - num setor de Coletores Individuais, mostra **quantos coletores do setor
+    estão com sinal** (clique = lista do setor);
+  - o destaque avisa **"N coletores sem sinal"** em vez de "Leitura pausada".
+- O Coletor Coletivo sem nome aparece como **"Coletor Coletivo"**, e os textos
+  da aba dele deixam de dizer "controlador".
+- Em tela estreita, os botões de cada coletor ficam dentro da linha.
+- O filtro "Controlador" das Notificações virou "Coletor Coletivo".
+
+Testes: 227 (novo `test_painel_coletores.py`: seções da página, nada de
+coletor sobrando nas Configurações, ids usados pelo JS existem).
+
+## 2.0.0-alfa.28 — Coletor Coletivo com as mesmas informações e ações dos individuais (app 2.0.0-alfa.28 · firmwares sem mudança)
+
+- **Reapontar mais robusto.** No 1º uso da alfa.27, só 2 dos 8 coletores
+  foram reapontados. O roteador também tinha trocado o IP deles, e na
+  varredura da rede o painel esperava só 0,8 s pela resposta. Atrás do
+  repetidor eles demoram mais.
+  - Agora espera 2,5 s, com 64 consultas ao mesmo tempo.
+  - Quem não é achado entra na próxima volta; antes esperava 10 min.
+  - A varredura pode rodar a cada 3 min (era 10).
+- **Coletor Coletivo em "Coletores registrados", igual aos individuais:**
+  - mostra versão de verdade (`3.3.0`, do campo `versao`), selo em dia ✓ ou
+    desatualizado ⚠, rede Wi-Fi, IP, memória, tempo ligado, motivo do último
+    reinício, quedas do Wi-Fi, autocorreções e data de compilação;
+  - **Atualizar** com um clique. O firmware do Coletor Coletivo vem dentro do
+    app (`firmware_coletor.VERSAO_COLETIVO`, `coletivo_embutido`,
+    `POST /esp/firmware/embutido`) e grava pelo Wi-Fi;
+  - Mais → **Reconectar o Wi-Fi**, **Reiniciar**, **Abrir a página do
+    coletor ↗**, **Diagnóstico completo** e **Dar um nome**;
+  - o card "Firmware dos coletores" mostra o Coletor Coletivo à vista, com
+    selo e "Atualizar para 3.3.0";
+  - o card "Redes Wi-Fi" passa a contar o Coletor Coletivo na rede dele.
+- **Sinal · contato:** sem o texto "sem sinal". Só o ícone e há quanto tempo.
+- `compilar_firmware.py --coletivo` compila também o firmware do Coletor
+  Coletivo. O `exe_fabrica.py` embute os dois.
+- **Não foram para o Coletor Coletivo:**
+  - trocar a rede pelo painel: o firmware 3.x não testa a rede nova nem volta
+    sozinho; continua pela página do controlador;
+  - identificar pelo LED, trocar, liberar e bloquear: não se aplicam a um
+    aparelho de 4 máquinas.
+
+Testes: 221.
+
+## 2.0.0-alfa.27 — coletores voltam sozinhos quando o IP muda ou o repetidor religa (app 2.0.0-alfa.27 · Coletor Individual 4.0.0-alfa.9 · Coletor Coletivo 3.3.0 · programa remoto sem mudança)
+
+**Por quê:** em 11/12/2026 o roteador deu outro IP ao notebook (era
+`192.168.15.4`, virou `192.168.15.19`). Os 8 Coletores Individuais tinham sido
+gravados com `http://192.168.15.4` e pararam de chegar ao painel às 16:45 de
+10/12. Ninguém precisa mais reservar IP no roteador.
+
+- **Farol do painel** (`ferramentas/descoberta.py`): a cada 5 s o computador da
+  fábrica avisa a rede por UDP broadcast (`PAINEL-COLETORES 1 <porta>`, porta
+  `COLETOR_DESCOBERTA_PORTA` do `.env`, padrão 47808).
+  - Só o painel de produção, na porta 80. Nunca a VPS nem um servidor de teste.
+- **Coletor Individual 4.0.0-alfa.9 acha o servidor sozinho:** depois de 3
+  envios sem resposta, experimenta, um por vez: o IP do farol, o
+  `painel.local` perguntado de novo pelo mDNS e o servidor configurado.
+  - Um endereço que ninguém configurou só vale se a resposta trouxer
+    `srv_assinatura` (HMAC com a chave do coletor). Sem ela, nada da resposta
+    é usado: nem ack, nem hora, nem comando. Um aviso falso não leva os ciclos.
+  - O endereço achado fica gravado e vale até falhar. Preparar o coletor de novo
+    ou trocar o servidor descarta esse endereço.
+  - A saúde informa `servidor`, `servidor_origem` (configurado, farol, mdns),
+    `servidor_trocas` e `farol_s`. A linha do coletor mostra quando o servidor
+    foi achado sozinho.
+- **Respostas assinadas:** `POST /api/v2/coletor` devolve `srv_assinatura`,
+  também no 401 "relogio".
+- **Reapontar automático** dos coletores 4.0.0-alfa.8, que ainda não ouvem o
+  farol, e rede de segurança para os mais novos. A cada minuto, o painel procura
+  os coletores adotados calados há mais de 3 min. Acha cada um pelo último IP
+  ou varrendo a rede /24, no máximo a cada 10 min, e confere pelo `GET /info`
+  que é ele mesmo. Se o servidor configurado nele não responde, troca pelo IP
+  deste computador (`POST /config` com a senha do equipamento).
+  - Nunca mexe num coletor que aponta para um servidor vivo (outro computador
+    ou teste).
+  - Espera 2 min depois de abrir o app e tenta no máximo uma vez a cada 10 min
+    por coletor. Fica na auditoria e no app.log.
+- **Gravar coletor:** `http://painel.local` vem primeiro na lista de
+  servidores, marcado "recomendado: nome na rede". Os IPs aparecem como "IP
+  deste computador".
+- **Coletor Coletivo 3.3.0 se recupera sozinho quando o repetidor religa.**
+  Antes ele continuava "conectado" e enviando para a VPS, mas o notebook não
+  chegava mais até ele. A reconexão preventiva não disparava porque a VPS
+  estava em dia, e só o botão EN resolvia.
+  - A cada 5 s ele avisa a rede (`HORIMETRO-COLETIVO 1 <id>`). O repetidor e o
+    roteador voltam a saber onde ele está, e o notebook passa a experimentar
+    primeiro o IP do aviso (`OuvinteColetivo` → `monitor_wifi.anuncio_coletivo`).
+  - Ele ouve o farol do painel. O `" L"` no fim significa "painel lendo o
+    Coletor Coletivo pelo Wi-Fi". Se o painel lê e não chega até ele por 3 min,
+    ele recupera em degraus, a cada 3 min: reconecta o Wi-Fi, reinicia o rádio
+    e reinicia com segurança (como o EN, sem perder ciclo).
+  - Painel fechado, desligado ou lendo pela USB não dispara nada.
+  - `/info`: `recuperacoes_caminho`, `aviso_painel_s`. A página mostra "Aviso do
+    painel" e as recuperações.
+- `.env`: chave nova `COLETOR_DESCOBERTA_PORTA`, que o `gerar_segredos.py`
+  acrescenta sozinho. Ela vai para os dois `segredos.h` (`#define
+  DESCOBERTA_PORTA`) e para o `segredos_app.json`.
+
+**Para os coletores que já estão na fábrica:**
+- Os 4.0.0-alfa.8 são reapontados sozinhos pelo app alfa.27, uns 2 a 3 min
+  depois de abri-lo. Depois, a campanha de atualização leva todos para a
+  4.0.0-alfa.9.
+- O Coletor Coletivo precisa receber o 3.3.0 uma vez, pelo Wi-Fi, no painel.
+
+Testes: 217.
+
+## 2.0.0-alfa.26 — abrir a rede do coletor e a página de diagnóstico (app 2.0.0-alfa.26 · Coletor Individual 4.0.0-alfa.8 · programa remoto sem mudança)
+
+- **Abrir a rede do coletor pelo painel:** Mais → **Abrir a rede do coletor
+  (30 min)** / **Fechar a rede do coletor**.
+  - Comandos `ap_abrir` e `ap_fechar`, entregues no próximo contato.
+  - A rede `COLETOR-xxxxxx` fica ligada 30 min e não fecha enquanto alguém
+    estiver conectado nela.
+  - "Fechar" só desliga com a rede da fábrica ok. Sem ela, a rede própria é a
+    de socorro e continua ligada.
+  - Precisa do firmware 4.0.0-alfa.8.
+- **Na linha do coletor:** com a rede própria ligada, uma faixa mostra o
+  nome, a senha (só no computador da fábrica), o endereço da página, quando
+  ela fecha e quantos estão conectados.
+- **Abrir a página do coletor ↗** (Mais): abre a página interna pelo IP do
+  coletor na rede da fábrica, sem precisar da rede própria. Vale para todo
+  firmware 4.0.
+- **Firmware 4.0.0-alfa.8:** a página interna ganha a seção
+  **Diagnóstico**:
+  - sinal (dBm, qualidade, canal), MAC e estado da rede própria;
+  - tempo ligado, motivo do último reinício e reinícios na última hora e no
+    total;
+  - quedas do Wi-Fi, envios aceitos e falhos, ciclos contados, memória dos
+    ciclos e memória livre;
+  - intervalo de envio, filtro e entrada, e resultados da troca de rede e da
+    atualização.
+
+  A página se atualiza a cada 10 s, menos na rede de socorro, para não apagar
+  o formulário.
+- **Configuração na página do coletor**, como no Coletor Coletivo: rede,
+  senha e servidor, e as ações piscar o LED, reiniciar e fechar a rede
+  própria (`POST /config` e `/acao`).
+  - Pela rede própria basta estar conectado. Pelo IP na rede da fábrica é
+    preciso a **senha do equipamento** (a mesma da rede `COLETOR-…`);
+    5 senhas erradas bloqueiam por 1 min.
+  - **Trocar a rede pela página usa o mesmo teste** de 3 min com volta
+    automática da troca pelo painel.
+  - Trocar o servidor (ou configurar uma placa sem rede) grava e reinicia,
+    como antes. A saúde passa a informar `ap`, `ap_nome`, `ap_ip`,
+  `ap_conectados`, `ap_painel` e `ap_resta_s`.
+
+Testes: 199.
+
+## 2.0.0-alfa.25 — cadastro de redes Wi-Fi e coluna da rede (app 2.0.0-alfa.25 · firmware sem mudança · programa remoto sem mudança)
+
+- **Novo card "Redes Wi-Fi dos coletores"** (Configurações → Máquinas):
+  cadastrar, editar e remover redes (nome e senha) e ver quantos coletores
+  usam cada uma.
+- As redes ficam só neste computador (`ferramentas/redes_wifi.py`, tabela de
+  segredos do banco) e nunca vão para a VPS. O painel nunca recebe as senhas,
+  só o nome e se a rede tem senha.
+- A rede guardada pelas versões anteriores ("lembrar a rede") entra no
+  cadastro sozinha.
+- **Escolha numa lista** ao gravar pela USB, ao cadastrar pelo Wi-Fi e em
+  "Trocar a rede Wi-Fi". A senha guardada é lida no servidor
+  (`_senha_da_rede`). "Outra rede (digitar)…" continua disponível e pode
+  guardar a rede digitada no cadastro.
+- **Coluna "Rede Wi-Fi"** em "Coletores registrados": a rede que cada coletor
+  informa (firmware 4.0.0-alfa.7 ou mais nova; "—" nos anteriores e no
+  Coletor Coletivo). Durante uma troca aparece "→ rede nova".
+- Rotas `GET/POST /redes-wifi`, só no computador da fábrica (403 na VPS e
+  em outros computadores).
+
+Testes: 198.
+
 ## 2.0.0-alfa.24 — trocar a rede Wi-Fi do coletor pelo painel (app 2.0.0-alfa.24 · Coletor Individual 4.0.0-alfa.7 · programa remoto sem mudança)
 
 **Pelo painel do notebook, um coletor por vez:** Mais → **Trocar a rede

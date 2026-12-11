@@ -43,6 +43,36 @@ NOMES_ARDUINO = {ARQ_APP: "coletor_individual.ino.bin", ARQ_BOOT: "coletor_indiv
 
 _ETAPAS = {"alfa": 0, "alpha": 0, "beta": 1, "rc": 2}
 
+# 2.0.0-alfa.27: versao atual do firmware do Coletor Coletivo
+# (firmware/coletor_coletivo/coletor_coletivo.ino, FIRMWARE_VERSAO - o teste
+# confere que as duas andam juntas). O painel marca o Coletivo "em dia" ou
+# "desatualizado" como faz com os Coletores Individuais.
+VERSAO_COLETIVO = "3.3.0"
+ARQ_COLETIVO = "coletor_coletivo.ino.bin"  # so o programa: o Coletivo atualiza pelo Wi-Fi (POST /atualizar)
+
+
+def pasta_coletivo_embutida():
+    """Onde esta o firmware do Coletor Coletivo que veio com o app: dentro do
+    .exe ou, pelo codigo-fonte, a saida do arduino-cli (--export-binaries)."""
+    if getattr(sys, "frozen", False):
+        return os.path.join(getattr(sys, "_MEIPASS", os.path.dirname(sys.executable)), "firmware_coletivo")
+    return os.path.join(RAIZ, "firmware", "coletor_coletivo", "build", "esp32.esp32.esp32")
+
+
+def coletivo_embutido(pasta=None):
+    """{"caminho", "versao", "tamanho"} do firmware do Coletor Coletivo que veio
+    com o app (2.0.0-alfa.27), ou None. Vale so se o .bin tiver a versao
+    VERSAO_COLETIVO dentro (um .bin velho no build/ nunca e oferecido)."""
+    caminho = os.path.join(pasta or pasta_coletivo_embutida(), ARQ_COLETIVO)
+    try:
+        with open(caminho, "rb") as arquivo:
+            dados = arquivo.read()
+    except OSError:
+        return None
+    if b"\x00" + VERSAO_COLETIVO.encode() + b"\x00" not in dados:
+        return None
+    return {"caminho": caminho, "versao": VERSAO_COLETIVO, "tamanho": len(dados)}
+
 
 def chave_versao(versao):
     """"4.0.0-alfa.6" -> (4, 0, 0, 0, 6); "4.0.0" (final) > qualquer alfa/beta/rc

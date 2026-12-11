@@ -4,7 +4,8 @@
  *
  * GET /sistema a cada 30 s enquanto a aba esta na tela: versao e ha quanto
  * tempo o servidor esta no ar, backup, sincronizacao com a VPS e leitura do
- * Coletor Coletivo, banco de dados (por setor) e espaco em disco, coletores.
+ * Coletor Coletivo, banco de dados (por setor) e espaco em disco. (Os coletores
+ * ficam na pagina Coletores desde a 2.0.0-alfa.29.)
  * So leitura - nada aqui altera dados. Caminhos de pastas e o nome do
  * computador so vem quando o painel e aberto no proprio computador da fabrica.
  */
@@ -135,17 +136,14 @@
     } else {
       const h = s.historico || {};
       const nuvem = !s.servidor ? selo("Não configurado", "neutro") : s.erro ? selo("Com erro", "erro") : selo("Enviando", "ok");
-      html = `<div class="sis-sub">Acesso remoto (VPS)</div><div class="sis-topo">${nuvem}${s.servidor ? `<span class="sis-mono">${esc(s.servidor)}</span>` : ""}</div>`;
+      html = `<div class="sis-topo">${nuvem}${s.servidor ? `<span class="sis-mono">${esc(s.servidor)}</span>` : ""}</div>`;
       if (s.erro) html += `<div class="sis-erro">${esc(s.erro)}</div>`;
       html += `<div class="cfg-lista">` +
         linha("Último envio da configuração", s.ultimoEnvio ? `${quando(s.ultimoEnvio)} <small>${haQuanto(s.ultimoEnvio)}</small>` : "—") +
         linha("Último envio do histórico", h.ultimo_envio ? `${quando(h.ultimo_envio)} <small>${haQuanto(h.ultimo_envio)}</small>` : "—") +
         linha("Ciclos esperando envio", h.pendentes === null || h.pendentes === undefined ? "—" : numero(h.pendentes), h.pendentes > 0 ? "sis-atencao" : "") +
         (typeof h.total_nuvem === "number" ? linha("Ciclos na VPS", numero(h.total_nuvem)) : "") + `</div>`;
-      const l = s.leitura || {};
-      html += `<div class="sis-sub">Leitura do Coletor Coletivo</div><div class="cfg-lista">` +
-        linha("Situação", l.rodando ? selo("Lendo", "ok") : selo("Pausada", "neutro")) +
-        linha("Origem", l.modo === "wifi" ? "Wi-Fi" : l.modo === "serial" ? "Cabo USB" : esc(l.modo || "—")) + `</div>`;
+      // 2.0.0-alfa.29: a leitura do Coletor Coletivo fica na pagina Coletores (aba Coletor Coletivo)
     }
     alvo.innerHTML = html;
   }
@@ -172,25 +170,9 @@
     alvo.innerHTML = `<div class="sis-kpis">${kpis}</div>${tabela}${pasta}`;
   }
 
-  function renderColetores(r) {
-    const alvo = $("cfg-sis-coletores-corpo");
-    if (!alvo) return;
-    const c = r.coletores || {}, st = r.setores || {};
-    const chips = [
-      ["Em uso", c.ativo, "ok"], ["Novos", c.novo, c.novo ? "aviso" : "neutro"], ["Reserva", c.reserva, "neutro"],
-      ["Bloqueados", c.bloqueado, "neutro"], ["Sem sinal", c.semSinal, c.semSinal ? "erro" : "neutro"],
-    ].map(([k, v, t]) => `<div class="sis-cont ${t}"><strong>${numero(v || 0)}</strong><span>${k}</span></div>`).join("");
-    alvo.innerHTML = `<div class="sis-conts">${chips}</div><div class="cfg-lista">` +
-      linha("Coletores", `${numero(c.total)} <small>(${numero(c.individuais)} individuais · ${numero(c.coletivos)} ${c.coletivos === 1 ? "coletivo" : "coletivos"})</small>`) +
-      linha("Setores", `${numero(st.ativos)} ativos de ${numero(st.total)}`) +
-      linha("Máquinas cadastradas", numero(st.maquinas)) +
-      (r.app && r.app.modo !== "nuvem" ? linha("Firmware para atualizar pelo Wi-Fi", c.firmwareDisponivel ? `<span class="sis-mono">${esc(c.firmwareDisponivel)}</span>` : "nenhum enviado") : "") +
-      `</div>`;
-  }
-
   async function atualizar() {
     if (!N.servidorOnline && ultimo === null) {
-      ["cfg-sis-backup-corpo", "cfg-sis-sinc-corpo", "cfg-sis-banco-corpo", "cfg-sis-coletores-corpo"].forEach((id) => {
+      ["cfg-sis-backup-corpo", "cfg-sis-sinc-corpo", "cfg-sis-banco-corpo"].forEach((id) => {
         const el = $(id); if (el) el.innerHTML = `<div class="cfg-nota">Disponível com o aplicativo do painel aberto.</div>`;
       });
     }
@@ -201,7 +183,7 @@
     } catch (e) { r = null; }
     if (!r) return;
     ultimo = r;
-    renderSobre(r); renderBackup(r); renderSinc(r); renderBanco(r); renderColetores(r);
+    renderSobre(r); renderBackup(r); renderSinc(r); renderBanco(r);
   }
 
   function visivel() { const c = $("cfg-sis-banco"); return !!(c && c.offsetParent); }

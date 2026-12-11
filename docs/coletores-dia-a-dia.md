@@ -16,7 +16,7 @@ memória de cada placa, no preparo. Por isso:
   "Enviar outro firmware (.bin)" continua existindo só para casos especiais.
 - **O painel grava a placa pela USB.** Ele usa o `esptool`, o mesmo gravador
   do Arduino IDE, empacotado no `.exe`.
-- **Cada coletor mostra a versão dele** na lista (Máquinas → Coletores):
+- **Cada coletor mostra a versão dele** na lista (menu ⚙ → **Coletores**):
   `firmware 4.0.0-alfa.6 ✓` (em dia) ou `desatualizado`. A barra mostra o
   firmware do computador e quantos coletores estão desatualizados.
 
@@ -24,12 +24,15 @@ memória de cada placa, no preparo. Por isso:
 
 | Tarefa | Como |
 |---|---|
-| **Placa nova na malha** | Máquinas → Gravar e cadastrar coletores → **+ Gravar coletor pela USB** → ligue a placa na USB → escolha setor e máquina → **Preparar coletor**. O painel confere a placa, grava o firmware (placa de fábrica: é apagada antes, ~30 s), grava a rede, o servidor, a chave e a hora e adota na máquina. Cole a etiqueta (CI-xxxxxx) na placa e instale. |
+| **Placa nova na malha** | ⚙ → Coletores → **Gravar e cadastrar** → **+ Gravar coletor pela USB** → ligue a placa na USB → escolha setor e máquina → **Preparar coletor**. O painel confere a placa, grava o firmware (placa de fábrica: é apagada antes, ~30 s), grava a rede, o servidor, a chave e a hora e adota na máquina. Cole a etiqueta (CI-xxxxxx) na placa e instale. |
 | **Trocar um coletor com defeito** | O mesmo de cima, com a placa reserva (ou nova) e a máquina do coletor com defeito: o painel pergunta "Substituir?". O antigo vira **reserva** e o histórico da máquina fica. (Sem placa na USB: "Mais → Trocar de aparelho" no coletor.) |
 | **Manutenção na bancada** (placa travada, firmware antigo, rede errada) | Ligue a placa na USB e clique em **Preparar coletor**. Se o firmware estiver desatualizado, ele é gravado **sem apagar**: os ciclos guardados na placa e a configuração ficam. |
 | **Atualizar todos** | Quando chega um `.exe` novo com firmware novo, a barra mostra "N desatualizados" e o botão **Atualizar todos em ondas (N)**: primeiro 2 coletores (os de reserva e os novos antes); se eles voltarem bem em 10 min, ondas de 10. A campanha para sozinha se algum falhar. Nenhum ciclo se perde. |
 | **Atualizar um só** | O botão **Atualizar → versão** no coletor (pelo Wi-Fi). |
 | **Trocar a rede Wi-Fi de um coletor** (firmware 4.0.0-alfa.7 ou mais nova) | No coletor: Mais → **Trocar a rede Wi-Fi** → rede e senha novas → **Enviar a rede nova**. Só no notebook da fábrica. O coletor testa a rede nova por até 3 min e só fica nela se conseguir falar com este computador por ela. Senão, volta sozinho para a antiga e a linha dele mostra o motivo (senha errada ou fora de alcance; ou conectou mas não alcançou este computador). A senha vai cifrada e assinada com a chave do coletor e nunca é guardada no painel. Troque **um** primeiro e confira. |
+| **Cadastrar as redes Wi-Fi** | ⚙ → Coletores → **Redes Wi-Fi** → **+ Cadastrar rede** (nome e senha). Depois é só escolher a rede na lista ao gravar, cadastrar ou trocar a rede de um coletor. As senhas ficam só neste computador. A coluna **Rede Wi-Fi** de "Coletores registrados" mostra a rede de cada coletor (firmware 4.0.0-alfa.7 ou mais nova). |
+| **O computador da fábrica mudou de IP** | Nada a fazer. O painel avisa a rede onde está a cada 5 s e o coletor (4.0.0-alfa.9) acha o servidor sozinho. Os 4.0.0-alfa.8 são reapontados pelo painel uns 2 a 3 min depois de abri-lo (app.log: "Coletor … reapontado"). Ao gravar, prefira `http://painel.local` (recomendado). |
+| **Ver o diagnóstico de um coletor** | Mais → **Abrir a página do coletor ↗**: abre a página interna pelo IP na rede da fábrica (sinal, reinícios, envios, memória, relógio). Perto da máquina, pelo celular: Mais → **Abrir a rede do coletor (30 min)** (firmware 4.0.0-alfa.8). A linha do coletor mostra a rede `COLETOR-xxxxxx`, a senha e o endereço da página; conecte-se nela e abra o endereço. Ela fecha sozinha depois de 30 min, ou antes, em **Fechar**. Não fecha enquanto alguém estiver conectado. A página também tem a **Configuração** (rede, senha, servidor) e as **Ações** (piscar o LED, reiniciar, fechar a rede própria). Pelo IP da fábrica ela pede a senha do equipamento, a mesma da rede `COLETOR-…`. Trocar a rede por ali também testa por 3 min e volta sozinho se falhar. |
 | **Achar a placa na máquina** | **Identificar**: o LED pisca por 30 s. |
 | **Placa perdida ou estranha** | Mais → **Bloquear** (o servidor recusa tudo dela). |
 

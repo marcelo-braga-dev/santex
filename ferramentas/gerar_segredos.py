@@ -62,7 +62,13 @@ CHAVES_REDE = {
     "ESP32_AP_IP": ("192.168.4.1", "IP do Coletor Coletivo na rede propria dele"),
     "NTP_SERVIDOR_1": ("a.st1.ntp.br", "Servidor de hora (NTP) principal do Coletor Coletivo"),
     "NTP_SERVIDOR_2": ("pool.ntp.org", "Servidor de hora (NTP) reserva do Coletor Coletivo"),
+    # 2.0.0-alfa.27: o painel avisa a rede (UDP broadcast) onde esta; o Coletor
+    # Individual escuta e acha o servidor sozinho quando o IP do computador muda
+    "COLETOR_DESCOBERTA_PORTA": ("47808", "Porta UDP do aviso do painel para os Coletores Individuais (o painel avisa onde esta)"),
 }
+# fora da lista de textos do segredos.h do Coletor Coletivo: o nome do painel
+# nao vai para ele e a porta do aviso vai como numero (#define)
+CHAVES_REDE_SO_INDIVIDUAL = ("PAINEL_NOME_REDE", "COLETOR_DESCOBERTA_PORTA")
 
 
 def ler_env(caminho):
@@ -128,6 +134,9 @@ def main():
     partes_ip = valores["ESP32_AP_IP"].split(".")
     if len(partes_ip) != 4 or not all(p.isdigit() and 0 <= int(p) <= 255 for p in partes_ip):
         sys.exit("ERRO: ESP32_AP_IP invalido (use o formato 192.168.4.1).")
+    porta_desc = valores["COLETOR_DESCOBERTA_PORTA"]
+    if not porta_desc.isdigit() or not 1024 <= int(porta_desc) <= 65535:
+        sys.exit("ERRO: COLETOR_DESCOBERTA_PORTA invalida (numero de 1024 a 65535).")
     url = valores.get("NUVEM_URL", "").strip().rstrip("/")
     if url and not url.startswith("https://"):
         sys.exit("ERRO: NUVEM_URL precisa comecar com https:// (o ESP32 so envia por HTTPS).")
@@ -144,9 +153,12 @@ def main():
         "",
     ]
     comentarios_rede = {chave: comentario for chave, (_, comentario) in CHAVES_REDE.items()
-                        if chave != "PAINEL_NOME_REDE"}
+                        if chave not in CHAVES_REDE_SO_INDIVIDUAL}
     for chave, comentario in {**CHAVES, **CHAVES_NUVEM, **comentarios_rede}.items():
         linhas += [f"// {comentario}", f"const char *{chave} = {literal_c(valores[chave])};", ""]
+    # 2.0.0-alfa.27 (firmware 3.3.0): o Coletor Coletivo avisa a rede onde esta e ouve o aviso do painel
+    linhas += [f"// {CHAVES_REDE['COLETOR_DESCOBERTA_PORTA'][1]}",
+               f"#define DESCOBERTA_PORTA {int(valores['COLETOR_DESCOBERTA_PORTA'])}", ""]
     with open(ARQ_SAIDA, "w", encoding="utf-8", newline="\n") as arquivo:
         arquivo.write("\n".join(linhas))
     # Coletor Individual: nao leva senha nem chave (recebe tudo no
@@ -158,6 +170,14 @@ def main():
             "",
             "// Servidor padrao (PAINEL_NOME_REDE do .env) - o painel grava o certo ao preparar o coletor",
             f"const char *SERVIDOR_PADRAO = {literal_c('http://' + valores['PAINEL_NOME_REDE'] + '.local')};",
+            "",
+            "// Porta UDP do aviso do painel (COLETOR_DESCOBERTA_PORTA do .env) - acha o servidor sozinho",
+            f"#define DESCOBERTA_PORTA {int(valores['COLETOR_DESCOBERTA_PORTA'])}",
+            "",
+            "// 4.0.0-alfa.10 (caminho duplo): VPS para o envio direto (NUVEM_URL do .env; vazia = so o servidor local).",
+            "// Sem chave da VPS: o coletor se identifica pela chave do aparelho, que a VPS recebe do computador da fabrica.",
+            "#define SEGREDOS_NUVEM 1",
+            f"const char *NUVEM_URL = {literal_c(valores['NUVEM_URL'])};",
             ""]))
     with open(ARQ_SAIDA_APP, "w", encoding="utf-8") as arquivo:
         # ap_senha (1.7.4): o notebook atualiza o firmware do ESP32 pelo painel
@@ -167,7 +187,8 @@ def main():
                    "coletor_chave_mestra": valores["COLETOR_CHAVE_MESTRA"],
                    "rede": {"painel_nome_rede": valores["PAINEL_NOME_REDE"],
                             "esp32_nome_rede": valores["ESP32_NOME_REDE"],
-                            "esp32_ap_ip": valores["ESP32_AP_IP"]}}, arquivo)
+                            "esp32_ap_ip": valores["ESP32_AP_IP"],
+                            "coletor_descoberta_porta": valores["COLETOR_DESCOBERTA_PORTA"]}}, arquivo)
     print(f"OK: {os.path.relpath(ARQ_SAIDA, RAIZ)}, {os.path.relpath(ARQ_SAIDA_COLETOR, RAIZ)} e "
           f"{os.path.relpath(ARQ_SAIDA_APP, RAIZ)} atualizados a partir do .env.")
     print("Grave o firmware E gere o .exe de novo (gerar/gerar.bat) - os dois usam as mesmas chaves.")

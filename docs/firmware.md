@@ -175,7 +175,8 @@ Conecte o notebook na rede `HORIMETRO_SANTEX` e abra **http://192.168.4.1**
   com falha ou quase cheio, sem rede da empresa (com o motivo: rede não
   encontrada, senha errada...), sinal fraco, **conectado ao Wi-Fi mas o
   PC não acessa há mais de 15 min** (repetidor religado sem repassar a
-  rede — aperte EN/RESET) e reinício por brownout/watchdog/erro. Sem
+  rede — desde o 3.3.0 o controlador se recupera sozinho quando o painel
+  está no ar e lendo; ver "Aviso na rede e recuperação do caminho") e reinício por brownout/watchdog/erro. Sem
   problemas, mostra "Tudo funcionando normalmente";
 - **Relógio (RTC DS3231)**: hora atual, se o chip responde no I2C, a hora
   lida do chip agora (e a diferença para a hora interna), temperatura do
@@ -229,7 +230,7 @@ Para testar no navegador: `http://192.168.4.1/info` (rede própria) ou `http://<
 ## Autodiagnóstico e autocorreção (firmware 2.0)
 
 Objetivo: precisar de menos intervenção manual no ESP32. Tudo aparece no painel em
-**⚙ → Diagnóstico do controlador** (na interface o ESP32 é chamado de "controlador") (e na página `http://<ip do ESP32>`).
+**⚙ → Coletores → aba Coletor Coletivo** (e na página `http://<ip do ESP32>`).
 
 | Recurso | Como funciona |
 |---|---|
@@ -240,6 +241,7 @@ Objetivo: precisar de menos intervenção manual no ESP32. Tudo aparece no paine
 | **Motivo das quedas de Wi-Fi** | Cada queda registra o motivo (sinal perdido, rede não encontrada, senha recusada…) e quanto tempo durou. |
 | **Reinício do rádio Wi-Fi** | Se não reconectar em ~5 min (5 tentativas), desliga e religa o rádio Wi-Fi (sem reiniciar o ESP32). |
 | **Reconexão preventiva** | Conectado, mas o PC não alcança o ESP32 há 15 min (associação "presa" no repetidor): reconecta. Se o PC continuar sem contato (ex.: desligado à noite), repete com intervalo crescente (15 min, 30, 60, até 2 h). Só a primeira de cada período vira evento. |
+| **Recuperação do caminho (3.3.0)** | A cada 5 s o controlador avisa a rede (UDP `HORIMETRO-COLETIVO 1 <id>`, porta `COLETOR_DESCOBERTA_PORTA`) e ouve o aviso do painel (`PAINEL-COLETORES 1 <porta> L`). Painel avisando que está lendo, mas sem chegar até ele há 3 min: reconecta o Wi-Fi; mais 3 min: reinicia o rádio; mais 3 min: reinicia com segurança (como o EN). Painel fechado/desligado não dispara nada. O notebook experimenta primeiro o IP de onde veio o aviso. |
 | **Proteção de memória** | Memória livre abaixo de 16 KB: reinicia de forma segura (salva o estado das máquinas antes). |
 | **Registro de eventos** | Últimos 30 eventos em `/eventos.bin` na flash (sobrevive a reinícios): boot e motivo, quedas/voltas de rede, RTC encontrado/perdido, acertos de hora, autocorreções, ações pedidas pelo painel. |
 
@@ -258,6 +260,24 @@ Gravação: Arduino IDE, placa **ESP32 Dev Module**, esquema de partição padr�
 ~84% da área de programa). A versão anterior fica em `firmware/_backup/coletor_coletivo_v1.ino`.
 
 ## Firmware 4.0 — Coletor Individual (versão 2.0 do sistema — alfa)
+
+> **4.0.0-alfa.10 — caminho duplo** (`docs/plano-comunicacao-redundante.md`):
+> - o coletor envia o mesmo pedido assinado ao servidor local **e** direto à
+>   VPS (`<NUVEM_URL>/api/v2/coletor`). A VPS é conferida pelo certificado
+>   raiz de `certificados.h` (o mesmo do Coletor Coletivo; nunca em modo
+>   inseguro);
+> - o envio à VPS roda numa tarefa própria (`tarefaNuvem`, 12 KB de pilha,
+>   núcleo 0): uma VPS lenta nunca atrasa o envio local;
+> - cada servidor tem o seu cursor: `apagado` (ack local) e `nuvem` (ack da
+>   VPS, só com `srv_assinatura` válida). A memória é um anel: a VPS
+>   atrasada nunca impede gravar ciclos;
+> - vindo da alfa.9, o cursor da VPS começa do ack local (o que a VPS ainda
+>   não tem, o notebook repassa pelo histórico);
+> - "desconhecido" (o notebook ainda não mandou o cadastro à VPS) = tenta de
+>   novo em 5 min;
+> - a saúde ganha `nuvem_ok_s`, `nuvem_pendentes`, `nuvem_erro` e
+>   `nuvem_desconhecido`; a página local mostra "Envio direto à VPS";
+> - `NUVEM_URL` vazia = só o servidor local. Ocupa 92% da partição.
 
 **Nomes**: *Coletor Coletivo* = um ESP32 com várias máquinas ligadas por fio
 (firmware 3.2, Enfestadeiras); *Coletor Individual* = um ESP32 em cada
@@ -281,7 +301,7 @@ Código: **`firmware/coletor_individual/coletor_individual.ino`**
 
 Passo a passo de um coletor novo: gravar o firmware (USB, uma vez, pelo
 Arduino IDE) → com a placa ainda na USB do computador da fábrica, no painel:
-Configurações → Máquinas → Gravar e cadastrar coletores → **"+ Gravar coletor pela USB"** (rede,
+⚙ → Coletores → Gravar e cadastrar → **"+ Gravar coletor pela USB"** (rede,
 servidor e máquina; já sai adotado) → desconectar e instalar na máquina. O
 terminal (`python ferramentas/provisionar_coletor.py`) continua valendo.
 
@@ -335,7 +355,7 @@ ainda é gravado pela USB):
    `build/esp32.esp32.esp32/` do sketch sai o
    `coletor_coletivo.ino.bin` (use esse, **não** o `.merged.bin`).
 2. **Mais simples (app 1.7.4+)**: no painel do computador da fábrica, aba
-   **Diagnóstico do controlador → Atualizar firmware**, escolha o `.bin` e
+   **⚙ → Coletores → Coletor Coletivo → Atualizar** (o firmware vem no app; por arquivo: Atualizar firmware por arquivo), escolha o `.bin` e
    clique em **Enviar e atualizar** — o app usa a senha do equipamento
    embutida e mostra a versão antes → depois. Ou, sem o app: no notebook (ou
    celular) conectado à rede da empresa/repetidor, abra
