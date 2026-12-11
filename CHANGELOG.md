@@ -32,10 +32,17 @@ Arduino IDE.
   "Retirar do setor (reserva)", "Remover da lista".
 - **Aba do Coletor Coletivo ligada a um coletor**:
   - com vários, escolhe-se qual;
-  - a aba mostra o nome dele;
+  - a aba se chama sempre "Coletor Coletivo" (vale para qualquer setor); o
+    coletor escolhido aparece dentro dela;
   - "Diagnóstico completo" na linha do coletor abre a aba já nele.
 - **Cartão Firmware**: um bloco por tipo, cada um com versão, quantos em dia,
   atualizar e "Enviar .bin". O `.bin` do Coletivo agora também é enviado ali.
+- **Visão geral: setores no topo do "Rendimento por máquina"**:
+  - os cartões dos setores (antes na seção "Fábrica", mais abaixo) ficam no
+    lugar das etiquetas Todas/Rodando/Parada/Sem sinal, que saíram;
+  - clicar num cartão abre as máquinas do setor, junto com o seletor de
+    setores: trocar o setor por um ou pelo outro destaca o mesmo cartão;
+  - "Por linha" e "Ordem" continuam à direita.
 - **Sigla do firmware junto da versão**: **CI** (Coletor Individual) ou **CC**
   (Coletor Coletivo) em todas as tabelas e cartões (lista de coletores,
   firmware, gravação pela USB, diagnóstico do Coletivo). Só o número

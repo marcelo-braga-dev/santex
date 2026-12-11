@@ -1538,8 +1538,6 @@
     const lista = (multi || []).filter((d) => d.situacao !== "arquivado");
     if (!lista.find((d) => d.dispositivo === coletivoSel)) coletivoSel = (lista.find((d) => d.situacao === "ativo") || lista[0] || {}).dispositivo || null;
     const sel = lista.find((d) => d.dispositivo === coletivoSel);
-    const aba = document.querySelector('#col-abas [data-col-aba="coletivo"]');
-    if (aba && aba.firstChild) aba.firstChild.textContent = sel && sel.apelido ? sel.apelido : "Coletor Coletivo";
     const chips = lista.length > 1 ? `<div class="col-coletivo-chips" role="tablist" aria-label="Coletores Coletivos">${lista.map((d) =>
       `<button type="button" class="col-setor${d.dispositivo === coletivoSel ? " on" : ""}${d.semSinal ? " erro" : ""}" data-dv="sel-coletivo" data-id="${esc(d.dispositivo)}">` +
       `<i></i>${esc(nomeColetor(d))} <b>${esc(d.situacao === "ativo" ? nomeSetor(d.setor) : d.situacao)}</b></button>`).join("")}</div>` : "";
