@@ -48,7 +48,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from caminhos import dir_backup, dir_base_bundle, dir_dados_usuario
 
-APP_VERSAO = "2.0.0"
+APP_VERSAO = "2.1.0"
 MODO_NUVEM = os.environ.get("PAINEL_MODO", "").strip().lower() == "nuvem"
 # porta padrao da web: http://painel.local (sem ":porta"); na VPS fica atras do Caddy
 PORTA_SERVIDOR = int(os.environ.get("PAINEL_PORTA") or (8080 if MODO_NUVEM else 80))
@@ -325,7 +325,21 @@ def _situacao_usb(porta_servidor=PORTA_SERVIDOR):
             "rede": {"ssid": rede.get("ssid", ""), "temSenha": bool(rede.get("senha"))},
             "redes": redes_wifi.publica(banco),
             "leituraPeloCabo": _leitura_pelo_cabo(), "temChaveMestra": bool(receptor_push.chave_mestra()),
-            "firmware": _firmware_coletor()}
+            "firmware": _firmware_coletor(), "firmwareColetivo": _firmware_coletivo()}
+
+
+def _firmware_coletivo():
+    """2.1.0: o firmware do Coletor Coletivo que veio com o app ({versao,
+    tamanho, usb}) ou None - gravado pela USB e atualizado pelo Wi-Fi."""
+    meta = firmware_coletor.coletivo_embutido()
+    return {k: meta[k] for k in ("versao", "tamanho", "usb")} if meta else None
+
+
+def _setor_de_coletivo(slug):
+    """2.1.0: setor lido por Coletor Coletivo (tipo de coleta "multi"):
+    "rodando" depende da leitura dele. Antes: so o setor legado."""
+    s = banco.obter_setor(slug)
+    return bool(s and s.get("tipoColeta") == "multi") if s else slug == SETOR_PADRAO
 
 
 def _cadastrar_maquina_do_aparelho(d, origem, autor):
@@ -474,7 +488,7 @@ def _resumo_fabrica(agora=None):
     for s in banco.listar_setores(incluir_inativos=False):
         slug = s["setor"]
         maquinas = [int(n) for n in banco.obter_maquinas(slug)]
-        if slug == SETOR_PADRAO:
+        if _setor_de_coletivo(slug):
             rodando = nuvem.status_nuvem(dir_dados_usuario())["rodando"] if MODO_NUVEM else esta_rodando()
         else:
             rodando = True
@@ -954,17 +968,21 @@ class Handler(BaseHTTPRequestHandler):
                                   "semSinalS": dispositivos.SEM_SINAL_S, "podeAlterar": not MODO_NUVEM,
                                   "firmwareColetor": None if MODO_NUVEM else _firmware_coletor(),
                                   "firmwareColetivo": firmware_coletor.VERSAO_COLETIVO,
+                                  "firmwareColetivoInfo": None if MODO_NUVEM else _firmware_coletivo(),  # 2.1.0
                                   # 2.0.0-alfa.27: o .bin do Coletor Coletivo que veio com o app (atualizar com um clique)
                                   "firmwareColetivoEmbutido": bool(not MODO_NUVEM and _eh_este_computador(self.client_address[0])
                                                                    and firmware_coletor.coletivo_embutido()),
                                   "firmwareEmbutido": None if MODO_NUVEM else _firmware_embutido(),
                                   "campanha": None if MODO_NUVEM else campanha_ota.situacao(banco, banco.listar_dispositivos()),
                                   "esteComputador": _eh_este_computador(self.client_address[0]),
+                                  # 2.1.0: aviso "coletor em outra rede" (so para este computador)
+                                  "ipsLocais": (provisionar_coletor.enderecos_deste_computador()
+                                                if not MODO_NUVEM and _eh_este_computador(self.client_address[0]) else []),
                                   # 2.0.0-alfa.26: senha da rede propria dos coletores (so para este computador)
                                   "senhaRedePropria": (_senha_rede_propria() if not MODO_NUVEM and _eh_este_computador(self.client_address[0])
                                                        else None)})
         elif url.path == "/ao-vivo":
-            if setor == SETOR_PADRAO:  # o setor do Coletor Coletivo: depende da leitura dele (ou do envio direto a VPS)
+            if _setor_de_coletivo(setor):  # setor de Coletor Coletivo: depende da leitura dele (ou do envio direto a VPS)
                 rodando = nuvem.status_nuvem(dir_dados_usuario())["rodando"] if MODO_NUVEM else esta_rodando()
             else:
                 # 2.0.0-alfa.4: setor de Coletores Individuais - cada aparelho envia
@@ -1765,6 +1783,9 @@ class Handler(BaseHTTPRequestHandler):
             if corpo.get("acao") != "preparar":
                 self._responder_json({"ok": False, "erro": "Ação inválida."}, status=400)
                 return
+            if corpo.get("firmware") == "coletivo":  # 2.1.0: o Coletor Coletivo tambem pela USB
+                self._preparar_coletivo_usb(corpo, porta, origem, autor)
+                return
             ssid = str(corpo.get("ssid") or "").strip()
             senha = _senha_da_rede(ssid, str(corpo.get("senha") or ""))  # vazia: a do cadastro de redes
             servidor = str(corpo.get("servidor") or "").strip().rstrip("/")
@@ -1775,9 +1796,11 @@ class Handler(BaseHTTPRequestHandler):
                     self._responder_json({"ok": False, "erro": "Este computador não tem o firmware completo para gravar pela USB "
                                           "(ele vem com o app; pelo código-fonte: python ferramentas/compilar_firmware.py)."}, status=400)
                     return
-                if corpo.get("apagar") and provisionar_coletor.reconhecer_placa(porta)["tipo"] == "coletivo":
-                    self._responder_json({"ok": False, "erro": "Essa placa é o Coletor Coletivo: ela não pode ser apagada por aqui."},
-                                         status=409)
+                if corpo.get("apagar") and provisionar_coletor.reconhecer_placa(porta)["tipo"] == "coletivo" \
+                        and not corpo.get("trocarTipo"):
+                    # 2.1.0: virar Individual so com a confirmacao de trocar o tipo (apaga os ciclos da placa)
+                    self._responder_json({"ok": False, "erro": "Essa placa é um Coletor Coletivo: para transformá-la em Coletor "
+                                          "Individual, confirme a troca de tipo (a memória da placa é apagada)."}, status=409)
                     return
             st = provisionar_coletor.preparar_pela_usb(
                 porta, receptor_push.chave_mestra(), ssid, senha, servidor, ap_senha=provisionar_coletor.senha_ap(),
@@ -1787,6 +1810,56 @@ class Handler(BaseHTTPRequestHandler):
             self._responder_json({"ok": False, "erro": str(erro)[:1].upper() + str(erro)[1:]}, status=400)
             return
         self._concluir_preparo(corpo, st, ssid, senha, origem, autor)
+
+    def _preparar_coletivo_usb(self, corpo, porta, origem, autor):
+        """2.1.0: grava (se pedido) o firmware do Coletor Coletivo, a hora e
+        a rede pela USB e o instala no setor (os outros Coletivos viram reserva)."""
+        ssid = str(corpo.get("ssid") or "").strip()
+        senha = _senha_da_rede(ssid, str(corpo.get("senha") or ""))
+        gravar = None
+        if corpo.get("gravar"):
+            gravar = firmware_coletor.arquivos_usb_coletivo()
+            if not gravar:
+                self._responder_json({"ok": False, "erro": "Este computador não tem o firmware do Coletor Coletivo completo para "
+                                      "gravar pela USB (ele vem com o app; pelo código-fonte: python ferramentas/compilar_firmware.py "
+                                      "--coletivo)."}, status=400)
+                return
+            if corpo.get("apagar") and provisionar_coletor.reconhecer_placa(porta)["tipo"] == "individual" \
+                    and not corpo.get("trocarTipo"):
+                self._responder_json({"ok": False, "erro": "Essa placa é um Coletor Individual: para transformá-la em Coletor "
+                                      "Coletivo, confirme a troca de tipo (a memória da placa é apagada)."}, status=409)
+                return
+        setor = str(corpo.get("setor") or "").strip()
+        if setor and not banco.obter_setor(setor):
+            self._responder_json({"ok": False, "erro": "Setor não encontrado."}, status=400)
+            return
+        try:
+            st = provisionar_coletor.preparar_coletivo_pela_usb(
+                porta, ssid, senha, gravar=gravar, apagar=bool(corpo.get("apagar")),
+                registro=os.path.join(dir_dados_usuario(), "coletores_provisionados.csv"))
+        except provisionar_coletor.ErroProvisionamento as erro:
+            self._responder_json({"ok": False, "erro": str(erro)[:1].upper() + str(erro)[1:]}, status=400)
+            return
+        if corpo.get("lembrar"):
+            try:
+                redes_wifi.lembrar(banco, ssid, senha)
+            except redes_wifi.ErroRede:
+                pass
+        d = dispositivos.registrar_contato(banco, st["dispositivo"], "multi", st.get("firmware"))
+        aviso, reservas = "", []
+        try:
+            apelido = str(corpo.get("apelido") or "").strip()
+            if apelido:
+                d = dispositivos.renomear(banco, st["dispositivo"], apelido, autor)
+            if setor:
+                d, reservas = dispositivos.instalar_coletivo(banco, st["dispositivo"], setor, autor)
+        except dispositivos.ErroDispositivo as erro:
+            aviso = f"Coletor Coletivo preparado, mas não foi instalado no setor: {erro}"
+        if reservas:
+            aviso = (f"{len(reservas)} Coletor(es) Coletivo(s) que estava(m) em uso virou(aram) reserva (o histórico fica): "
+                     "o painel lê um Coletor Coletivo por vez.")
+        self._responder_json({"ok": True, "aparelho": st, "dispositivo": d, "aviso": aviso, "reservas": reservas,
+                              "dispositivos": dispositivos.lista_para_painel(banco), "configRev": nuvem.versao_config()})
 
     def _concluir_preparo(self, corpo, st, ssid, senha, origem, autor):
         """Depois de gravar rede/servidor/chave na placa (pela USB ou pelo

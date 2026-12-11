@@ -421,27 +421,142 @@ def progresso():
     return dict(_estado_usb)
 
 
-def _parece_coletivo(porta, segundos=3.0, recebido=None):
-    """Escuta (sem enviar nada) a abertura da placa a 9600: o Coletor Coletivo
-    se apresenta com "Controle de producao - horimetro". Nunca se manda
-    comando a ele por aqui (o "X" dele apaga os ciclos)."""
+def _abrir_coletivo(porta):
     import serial
     try:
-        ser = _abrir_reiniciando(porta, BAUD_COLETIVO, 0.3)
+        return _abrir_reiniciando(porta, BAUD_COLETIVO, 0.3)
     except serial.SerialException:
         raise ErroProvisionamento(f"não consegui abrir a {porta}: a placa está conectada (cabo de dados)? Feche o monitor "
                                   "serial do Arduino IDE, se estiver aberto.") from None
+
+
+def _esperar_banner(ser, segundos, recebido=None):
+    fim = time.monotonic() + segundos
+    while time.monotonic() < fim:
+        linha = ser.readline()
+        if recebido is not None and linha:
+            recebido.append(linha)
+        if ASSINATURA_COLETIVO in linha.decode("ascii", errors="replace").lower():
+            return True
+    return False
+
+
+# 2.1.0: SO estes comandos sao mandados ao Coletivo (o "X" dele apaga os
+# ciclos e o "W" volta o Wi-Fi de fabrica - nunca saem daqui)
+COMANDOS_COLETIVO = ("STATUS", "S", "WIFI", "T")
+
+
+def _status_coletivo(ser, segundos=8.0):
+    """Situacao do Coletivo pela Serial: "STATUS" (3.4.0+, JSON) ou, no 3.3.0
+    e anteriores, o diagnostico "S" (firmware e dispositivo). None se nada
+    veio. O setup da placa demora alguns segundos: repete o pedido."""
+    fim = time.monotonic() + segundos
+    diag = {}
+    proximo = 0.0
+    tentativas = 0
+    while time.monotonic() < fim:
+        if time.monotonic() >= proximo:
+            ser.write(b"STATUS\n" if tentativas % 2 == 0 else b"S\n")
+            ser.flush()
+            tentativas += 1
+            proximo = time.monotonic() + 1.5
+        texto = ser.readline().decode("utf-8", errors="replace").strip()
+        if texto.startswith("# STATUS {"):
+            try:
+                st = json.loads(texto[len("# STATUS "):])
+            except ValueError:
+                continue
+            if isinstance(st, dict) and st.get("dispositivo"):
+                return st
+        achou = re.match(r"# Firmware: (\S+)", texto)
+        if achou:
+            diag["firmware"] = achou.group(1)
+        achou = re.match(r"# Dispositivo: (\S+)", texto)
+        if achou:
+            diag["dispositivo"] = achou.group(1)
+        if diag.get("firmware") and diag.get("dispositivo"):
+            return {**diag, "tipo": "coletivo"}
+    return None
+
+
+def _parece_coletivo(porta, segundos=3.0, recebido=None):
+    """Escuta a abertura da placa a 9600: o Coletor Coletivo se apresenta com
+    "Controle de producao - horimetro". Devolve None (nao e o Coletivo) ou a
+    situacao dele (2.1.0: {"dispositivo", "firmware", ...}; {} se nao
+    respondeu ao STATUS). So manda COMANDOS_COLETIVO."""
+    ser = _abrir_coletivo(porta)
     try:
-        fim = time.monotonic() + segundos
-        while time.monotonic() < fim:
-            linha = ser.readline()
-            if recebido is not None and linha:
-                recebido.append(linha)
-            if ASSINATURA_COLETIVO in linha.decode("ascii", errors="replace").lower():
-                return True
-        return False
+        if not _esperar_banner(ser, segundos, recebido):
+            return None
+        return _status_coletivo(ser) or {}
     finally:
         ser.close()
+
+
+def _versao_tupla(v):
+    achou = re.match(r"(\d+)\.(\d+)\.(\d+)", str(v or ""))
+    return tuple(int(x) for x in achou.groups()) if achou else (0, 0, 0)
+
+
+def preparar_coletivo_pela_usb(porta, ssid, senha, gravar=None, apagar=False, registro=None):
+    """2.1.0: grava (opcional) o firmware do Coletor Coletivo, acerta a
+    hora e grava a rede Wi-Fi (comando WIFI do 3.4.0). Devolve a situacao
+    ({"dispositivo", "firmware", "rede", ...}). A senha nunca vai para log."""
+    if not ssid or len(ssid.encode("utf-8")) > 32:
+        raise ErroProvisionamento("informe a rede Wi-Fi (até 32 caracteres)")
+    if senha and not 8 <= len(senha.encode("utf-8")) <= 63:
+        raise ErroProvisionamento("a senha do Wi-Fi precisa ter de 8 a 63 caracteres")
+    _esperar_porta_estavel(porta)
+    with _trava_usb:
+        try:
+            if gravar:
+                _gravar_firmware(porta, gravar, apagar)
+            _progresso("preparando", 95)
+            ser = _abrir_coletivo(porta)
+            try:
+                # depois de gravar, a 1a partida formata a memoria dos ciclos: espera mais
+                st = _status_coletivo(ser, 40.0 if gravar else 15.0)
+                if not st:
+                    raise ErroProvisionamento("a placa não respondeu como Coletor Coletivo. Grave o firmware do Coletor Coletivo "
+                                              "(marque a opção de gravar) e tente de novo.")
+                if _versao_tupla(st.get("firmware")) < (3, 4, 0):
+                    raise ErroProvisionamento(f"o Coletor Coletivo está no firmware {st.get('firmware')}, que não aceita a rede "
+                                              "pela USB: grave o firmware atual junto (marque a opção de gravar).")
+                ser.write(f"T{datetime.now():%Y-%m-%d %H:%M:%S}\n".encode("ascii"))
+                ser.flush()
+                time.sleep(0.4)
+                ser.reset_input_buffer()
+                senha_hex = senha.encode("utf-8").hex() if senha else "-"
+                ser.write(f"WIFI {ssid.encode('utf-8').hex()} {senha_hex}\n".encode("ascii"))
+                ser.flush()
+                fim = time.monotonic() + 6.0
+                resposta = ""
+                while time.monotonic() < fim:
+                    resposta = ser.readline().decode("utf-8", errors="replace").strip()
+                    if resposta.startswith("# WIFI"):
+                        break
+                if resposta != "# WIFI OK":
+                    raise ErroProvisionamento("o Coletor Coletivo não confirmou a rede Wi-Fi"
+                                              + (": formato recusado" if "ERRO" in resposta else " (sem resposta)"))
+            finally:
+                ser.close()
+        except ErroProvisionamento:
+            raise
+        except Exception as erro:  # noqa: BLE001 - a Serial caiu no meio
+            if _erro_serial(erro):
+                raise ErroProvisionamento(MSG_PORTA_CAIU) from None
+            raise
+        finally:
+            _progresso("", 0)
+    st = {k: v for k, v in st.items() if k != "senha"}
+    st.update(rede=ssid, tipo="coletivo")
+    if registro:
+        try:
+            registrar({"dispositivo": st["dispositivo"], "etiqueta": "coletivo", "firmware": st.get("firmware", "")},
+                      ssid, "", registro)
+        except (OSError, KeyError):
+            pass  # o registro e so conferencia
+    return st
 
 
 def reconhecer_placa(porta, reiniciar=True):
@@ -489,8 +604,9 @@ def _reconhecer(porta):
     provavelmente vai falhar (cabo, placa sem energia, BOOT, defeito)."""
     recebido = []
     with _trava_usb:
-        if _parece_coletivo(porta, recebido=recebido):
-            return {"tipo": "coletivo"}
+        coletivo = _parece_coletivo(porta, recebido=recebido)
+        if coletivo is not None:  # 2.1.0: com a situacao (dispositivo, firmware)
+            return {"tipo": "coletivo", "status": coletivo or None}
         with _abrir(porta, recebido=recebido) as ser:
             aparelho = Aparelho(ser, log=lambda *_: None)
             try:

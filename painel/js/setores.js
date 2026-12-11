@@ -403,7 +403,7 @@
   async function acao(tipo, slug, numero) {
     const s = estado && estado.setores.find((x) => x.setor === slug);
     if (tipo === "novo") {
-      if (editorSujo && !confirm("Há alterações nas máquinas que não foram salvas. Descartar?")) return;
+      if (editorSujo && !await Dialogo.confirmar("Há alterações nas máquinas que não foram salvas. Descartar?")) return;
       marcarSujo(false); editando = null; aberto = NOVO; erro(""); renderCartao();
       const c = $("st-nome"); if (c) c.focus();
       return;
@@ -424,7 +424,7 @@
     if (!s) return;
     if (tipo === "abrir") {
       if (aberto === slug) return;
-      if (editorSujo && !confirm("Há alterações nas máquinas que não foram salvas. Descartar?")) return;
+      if (editorSujo && !await Dialogo.confirmar("Há alterações nas máquinas que não foram salvas. Descartar?")) return;
       marcarSujo(false);
       editando = null;
       aberto = slug;
@@ -441,7 +441,7 @@
     if (tipo === "remover-maquina") {
       const n = Number(numero);
       const nome = (maquinasAbertas && maquinasAbertas[n] && maquinasAbertas[n].nome) || `Máquina ${n}`;
-      if (!confirm(`Remover “${nome}” (nº ${n}) de ${s.nome}?\n\nEla sai da tela e dos relatórios deste setor, mas o histórico de produção fica guardado. Adicionar de novo o nº ${n} traz tudo de volta.`)) return;
+      if (!await Dialogo.confirmar(`Remover “${nome}” (nº ${n}) de ${s.nome}?\n\nEla sai da tela e dos relatórios deste setor, mas o histórico de produção fica guardado. Adicionar de novo o nº ${n} traz tudo de volta.`)) return;
       let res, dados;
       try {
         res = await N.postControle("/config", { setor: slug, removerMaquinas: [n] });
@@ -465,7 +465,7 @@
     }
     if (tipo === "maquina-ed") {
       try {
-        if (editorSujo && !confirm("Há alterações nas máquinas que não foram salvas. Descartar e acrescentar uma máquina?")) return;
+        if (editorSujo && !await Dialogo.confirmar("Há alterações nas máquinas que não foram salvas. Descartar e acrescentar uma máquina?")) return;
         if (await acrescentarMaquinas(slug, 1)) { marcarSujo(false); maquinasAbertas = null; renderCartao(); await carregarMaquinasAbertas(); aplicarEstado(await buscarSetores()); }
       } catch (e) { erro("Servidor indisponível."); }
       return;
@@ -482,13 +482,13 @@
     }
     if (tipo === "subir" || tipo === "descer") { await mover(slug, tipo === "subir" ? -1 : 1); return; }
     if (tipo === "desativar" || tipo === "reativar") {
-      if (tipo === "desativar" && !confirm(`Desativar o setor “${s.nome}”?\n\nEle sai do seletor, mas o histórico continua nos relatórios. Dá para reativar depois.`)) return;
+      if (tipo === "desativar" && !await Dialogo.confirmar(`Desativar o setor “${s.nome}”?\n\nEle sai do seletor, mas o histórico continua nos relatórios. Dá para reativar depois.`)) return;
       const r = await enviar({ acao: "editar", setor: slug, ativo: tipo === "reativar" });
       if (r) aplicarEstado(r);
       return;
     }
     if (tipo === "apagar") {
-      if (!confirm(`Apagar o setor “${s.nome}”?\n\nEle não tem máquinas nem produção. Os turnos e o calendário dele também são apagados.`)) return;
+      if (!await Dialogo.confirmar(`Apagar o setor “${s.nome}”?\n\nEle não tem máquinas nem produção. Os turnos e o calendário dele também são apagados.`)) return;
       const r = await enviar({ acao: "apagar", setor: slug });
       if (r) aplicarEstado(r);
     }

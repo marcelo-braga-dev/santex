@@ -297,6 +297,24 @@ def gravar_linhas_ciclos(banco, setor, dispositivo, linhas, log=print):
     return novos
 
 
+def setor_para_ler(banco, dispositivo, padrao):
+    """2.1.0: o setor do Coletivo vem do cadastro (dispositivos.setor_para_ler);
+    None = nao ler esta placa. Erro no cadastro nunca para a leitura."""
+    try:
+        import dispositivos
+        return dispositivos.setor_para_ler(banco, dispositivo, padrao)
+    except Exception:  # noqa: BLE001
+        return padrao
+
+
+def _registrar_contato_seguro(banco, dispositivo, firmware=None, ip=None):
+    try:
+        import dispositivos
+        dispositivos.registrar_contato(banco, dispositivo, "multi", firmware=firmware, ip=ip)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def registrar_multi_seguro(banco, dispositivo, setor, firmware=None, ip=None, saude=None):
     """2.0 (fase 2): o ESP32 multi entra no cadastro de dispositivos (ativo,
     no setor dele) a cada contato. Nada aqui pode parar a leitura: ate um
@@ -401,8 +419,10 @@ class _Enderecos:
         else:
             self.lista.append(endereco)
 
-    def procurar(self, parar_evento=None):
-        """(cliente, info) do primeiro endereco que responder, ou None."""
+    def procurar(self, parar_evento=None, aceitar=None):
+        """(cliente, info) do primeiro endereco que responder, ou None.
+        2.1.0: aceitar(info) -> False pula a placa (reserva, bloqueada,
+        removida): uma placa antiga ainda ligada nao "rouba" a leitura."""
         try:
             anunciado = anuncio_coletivo() if anuncio_coletivo else None
         except Exception:  # noqa: BLE001 - o aviso so ajuda; nunca atrapalha a leitura
@@ -414,9 +434,12 @@ class _Enderecos:
                 return None
             cliente = ClienteEsp32(endereco)
             try:
-                return cliente, cliente.info(timeout=TIMEOUT_PROCURA_S)
+                info = cliente.info(timeout=TIMEOUT_PROCURA_S)
             except _ERROS_DE_REDE:
                 continue
+            if aceitar is not None and not aceitar(info):
+                continue
+            return cliente, info
         return None
 
     def aprender_ip_empresa(self, info):
@@ -454,14 +477,31 @@ def monitorar(enderecos=(), banco=None, setor=SETOR_PADRAO, parar_evento=None, l
     conectado = None
     base_atual = None
     limpeza = {"alvo": 0, "em": 0.0}  # ultima limpeza pedida ao ESP32
+    setor_padrao = setor
+    pulados = set()
+
+    def aceitar(info):
+        # 2.1.0: so o Coletivo em uso (ou um novo, sem outro ativo); os
+        # outros aparecem no cadastro (para instalar pelo painel), sem leitura
+        ident = str(info.get("dispositivo") or "")
+        if setor_para_ler(banco, ident, setor_padrao) is not None:
+            return True
+        _registrar_contato_seguro(banco, ident, versao_do_coletivo(info))
+        if ident not in pulados:
+            pulados.add(ident)
+            _log_seguro(log, f"[aviso] Coletor Coletivo {ident} encontrado, mas não está em uso no cadastro: não foi lido.")
+        return False
+
     while not parar_evento.is_set():
         try:
-            achado = candidatos.procurar(parar_evento)
+            achado = candidatos.procurar(parar_evento, aceitar)
             if parar_evento.is_set():
                 break
             if not achado:
                 raise OSError("nenhum endereco respondeu")
             cliente, info = achado
+            setor = setor_para_ler(banco, info["dispositivo"], setor_padrao) or setor_padrao  # 2.1.0
+            status["setor"] = setor
             endereco = cliente.base.replace("http://", "")
             candidatos.adicionar(endereco, na_frente=True)
             candidatos.aprender_ip_empresa(info)

@@ -2,7 +2,7 @@
 
 Você está numa **VPS de produção** que pode hospedar outros sites. Sua tarefa
 é instalar e manter o servidor do **acesso remoto do Painel de Produção**
-(app **2.0.0** em produção) em **https://santex.rexar.com.br**. Responda sempre em
+(app **2.1.0** em produção) em **https://santex.rexar.com.br**. Responda sempre em
 **português do Brasil**, com comandos e resultados claros.
 
 O código chega à VPS de dois jeitos: **clone do repositório**
@@ -11,7 +11,7 @@ o caminho usado hoje; este arquivo é `vps/CLAUDE_VPS.md`, e o `CLAUDE.md`
 da raiz aponta para cá) ou o pacote `painel-nuvem-<versão>.tar.gz` (este
 arquivo vira o `CLAUDE.md` dele). Guia humano equivalente: `docs/nuvem-vps.md`.
 
-> **Produção = 2.0.0** (tag **`v2.0.0`**, 11/12/2026). A VPS instala
+> **Produção = 2.1.0** (tag **`v2.1.0`**, 11/12/2026). A VPS instala
 > **só versões com tag** (`docs/versionamento.md`):
 > - se a `main` estiver na tag da versão pedida (`git describe --tags
 >   --exact-match` responde `v<versão>`), o deploy comum com `git pull` serve;
@@ -117,7 +117,30 @@ um arquivo em `/www/wwwroot/santex/painel/.well-known/acme-challenge/` precisa
 abrir por `http://` (200). Recarregar: `/usr/local/lsws/bin/lswsctrl restart`
 (suave, não derruba os outros sites).
 
-**2.0.0** (produção, tag `v2.0.0` — seguinte à 1.7.5; a VPS já esteve na
+**2.1.0** (produção, tag `v2.1.0` — seguinte à 2.0.0). Roteiro:
+`docs/lancamento-2.1.0.md`.
+- **Deploy comum, sem mudança no banco.** Ordem: VPS primeiro, depois o
+  `.exe` do notebook. A VPS 2.1.0 funciona com o notebook 2.0.0, e a VPS
+  2.0.0 com o notebook 2.1.0 (a lista `coletivos` do cadastro é ignorada).
+- Código: `git fetch --tags && git checkout v2.1.0` (ou `git pull --ff-only`
+  se a `main` estiver nessa tag), depois `sudo bash vps/instalar.sh`. Antes,
+  a cópia do banco de sempre:
+  `sudo -u painel sqlite3 /var/lib/painel-nuvem/painel.db ".backup /var/lib/painel-nuvem/backup-antes-2.1.db"`.
+- Arquivo novo: `painel/js/dialogo.js` (o `vps/instalar.sh` copia a pasta
+  `painel/js` inteira).
+- Novo: a VPS recebe do notebook o cadastro dos **Coletores Coletivos**
+  (lista `coletivos`, sem chaves) e grava os ciclos do envio direto de cada
+  Coletivo **no setor do cadastro** (antes: sempre as Enfestadeiras; sem
+  cadastro continua assim).
+- No passo 3, o `ping` responde `"versao": "2.1.0"`. Conferir também:
+  ```bash
+  curl -s -o /dev/null -w '%{http_code}\n' https://santex.rexar.com.br/js/dialogo.js  # 401 (atrás do login; 404 = arquivo faltando)
+  sudo python3 -c "import sqlite3; c=sqlite3.connect('file:/var/lib/painel-nuvem/painel.db?mode=ro', uri=True); print('coletores:', c.execute('select perfil, situacao, setor, count(*) from dispositivos group by 1,2,3').fetchall())"
+  ```
+  Em até 1 min com o notebook na 2.1.0, aparece a linha `multi`/`ativo`/`enfestadeiras`.
+- **Voltar para a 2.0.0**: `git checkout v2.0.0` e `sudo bash vps/instalar.sh`.
+
+**2.0.0** (tag `v2.0.0` — seguinte à 1.7.5; a VPS já esteve na
 `2.0.0-alfa.9` em teste desde 03/12/2026). Roteiro completo:
 `docs/lancamento-2.0.0.md`.
 - **Ordem: VPS primeiro**, depois o `.exe` do notebook, depois os coletores

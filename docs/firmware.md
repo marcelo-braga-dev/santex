@@ -259,6 +259,20 @@ não conhece, então o app antigo continua funcionando com o firmware novo.
 Gravação: Arduino IDE, placa **ESP32 Dev Module**, esquema de partição padrão (o firmware usa
 ~84% da área de programa). A versão anterior fica em `firmware/_backup/coletor_coletivo_v1.ino`.
 
+## Firmware 3.4.0 — Coletor Coletivo preparado pelo painel (app 2.1.0)
+
+- Comandos novos pela Serial (9600), usados pelo painel na gravação pela USB:
+  - `STATUS` → `# STATUS {"dispositivo","firmware","tipo":"coletivo","rede","modo","pendentes","hora_valida"}`;
+  - `WIFI <ssid em hex> <senha em hex ou ->` → grava a rede da empresa (modo
+    AMBAS, sem IP fixo), registra o evento e reinicia com segurança
+    (`# WIFI OK`, ou `# WIFI ERRO ...`).
+- Em hexadecimal para aceitar qualquer caractere. O 3.3.0 ignora esses
+  comandos.
+- O painel só manda `STATUS`, `S`, `WIFI` e `T` (hora); nunca `X` nem `W`.
+- O app leva os 4 arquivos (bootloader, partições, boot_app0, programa) para
+  gravar pela USB. Ocupa 95% da partição de programa.
+- Plano completo: `docs/plano-dois-firmwares.md`.
+
 ## Firmware 4.0 — Coletor Individual (versão 2.0 do sistema — alfa)
 
 > **4.0.0 (produção, 11/12/2026, tag `fw-individual-v4.0.0`)** = o código

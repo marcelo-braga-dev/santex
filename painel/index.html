@@ -1830,6 +1830,26 @@
   .dv-usb-fw strong { font-family: var(--font-mono); color: var(--ink-900); }
   .dv-usb-placa.aviso { color: var(--ink-900); font-weight: 600; }
   .dv-usb-placa.perigo { color: var(--critical); font-weight: 700; }
+  /* 2.1.0: escolha do firmware na gravação pela USB e Coletivo por coletor */
+  .dv-fw-escolha { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+  .dv-fw-op { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; row-gap: 2px; align-items: center; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; background: var(--surface-card); }
+  .dv-fw-op input { grid-row: span 2; margin: 0; }
+  .dv-fw-op.on { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent); }
+  .dv-fw-op-t { font-weight: 700; font-size: 13.5px; }
+  .dv-fw-op-t em { font-style: normal; font-weight: 600; font-size: 12px; color: var(--ink-600); margin-left: 4px; }
+  .dv-fw-op-t em.aviso { color: var(--critical); }
+  .dv-fw-op-s { font-size: 12px; color: var(--ink-600); }
+  .fw-tipo { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; }
+  .fw-tipo-cab { display: flex; gap: 10px; align-items: baseline; margin-bottom: 6px; }
+  .fw-tipo-cab span { font-size: 12px; color: var(--ink-600); }
+  .dv-sigla { display: inline-block; font-size: 9.5px; font-weight: 800; letter-spacing: .04em; padding: 1px 4px; margin-right: 4px; border-radius: 4px; vertical-align: 1px; color: var(--accent); background: var(--accent-wash); }
+  .dv-sigla.cc { color: var(--good); background: var(--good-wash); }
+  .col-coletivo-sel:empty { display: none; }
+  .col-coletivo-sel { display: grid; gap: 8px; margin-bottom: 10px; }
+  .col-coletivo-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .col-coletivo-chips .col-setor.on { border-color: var(--accent); font-weight: 700; }
+  .col-coletivo-faixa { font-size: 13px; padding: 8px 12px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 7%, transparent); }
+  .col-coletivo-faixa.aviso { background: color-mix(in srgb, var(--warning) 12%, transparent); }
   .dv-usb-barra { height: 8px; border-radius: 99px; background: var(--surface-sunken); overflow: hidden; }
   .dv-usb-barra i { display: block; height: 100%; background: var(--accent); transition: width .4s ease; }
   /* 2.0.0-alfa.14: cartao Firmware dos coletores (resumo + listas recolhidas) */
@@ -2060,6 +2080,31 @@
   .modal-close:hover { color: var(--ink-900); border-color: var(--accent); }
   .modal-body { padding: 18px 22px; display: flex; flex-direction: column; gap: 12px; }
   .modal-foot { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 22px 18px; border-top: 1px solid var(--border); }
+  /* 2.1.0: diálogos próprios (js/dialogo.js) no lugar de alert/confirm/prompt */
+  .dlg-overlay { z-index: 1000; }
+  .modal.dlg { max-width: 460px; }
+  .dlg-cab { display: flex; align-items: center; gap: 12px; padding: 20px 22px 6px; }
+  .dlg-icone { flex: none; width: 40px; height: 40px; border-radius: 12px; display: flex; align-items: center; justify-content: center; color: var(--accent); background: var(--accent-wash); }
+  .dlg-info .dlg-icone, .dlg-pergunta .dlg-icone { color: var(--accent); background: var(--accent-wash); }
+  .dlg-sucesso .dlg-icone { color: var(--good); background: var(--good-wash); }
+  .dlg-aviso .dlg-icone { color: var(--warning); background: var(--warning-wash); }
+  .dlg-erro .dlg-icone, .dlg-perigo .dlg-icone { color: var(--critical); background: var(--critical-wash); }
+  .dlg-perigo::before { background: var(--critical); }
+  .dlg-texto { padding: 8px 22px 16px 74px; font-size: 14px; line-height: 1.5; color: var(--ink-600); overflow-wrap: anywhere; }
+  .dlg-texto p { margin: 0 0 8px; }
+  .dlg-texto p:first-child { color: var(--ink-900); font-weight: 600; }
+  .dlg-texto p:last-child { margin-bottom: 0; }
+  .dlg-texto p.dlg-destaque { color: var(--critical); font-weight: 600; }
+  .dlg-campo { padding: 0 22px 16px 74px; }
+  .dlg-input { width: 100%; height: 38px; padding: 0 12px; font: inherit; font-size: 14px; color: var(--ink-900); background: var(--surface-sunken); border: 1px solid var(--border-strong); border-radius: 10px; }
+  .dlg-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-wash); }
+  .dlg-botoes { padding: 12px 22px 16px; }
+  .dlg-botoes .btn { min-width: 96px; justify-content: center; }
+  @media (max-width: 520px) {
+    .dlg-texto, .dlg-campo { padding-left: 22px; }
+    .dlg-botoes { flex-direction: column-reverse; }
+    .dlg-botoes .btn { width: 100%; }
+  }
 
   .config-field { display: flex; flex-direction: column; gap: 7px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-400); }
   .config-field .select { width: 100%; text-transform: none; letter-spacing: normal; }
@@ -3193,6 +3238,7 @@
         <div class="cfg-card-corpo" id="cfg-firmware-corpo"><div class="cfg-nota">Carregando…</div></div>
       </section>
   <section class="col-coletivo" id="col-coletivo" data-col="coletivo">
+    <div class="col-coletivo-sel" id="col-coletivo-sel"></div>
     <section class="panel">
       <div class="panel-head">
         <div class="panel-title-wrap">
@@ -3929,6 +3975,7 @@
   </div>
 </div>
 
+<script src="js/dialogo.js"></script>
 <script>
 (function () {
   "use strict";
@@ -7398,8 +7445,8 @@
       lista[k].desde = inp.value;
       aposMudarExtras(["historico"], chave === "turnos");
     });
-    $("#hist-unificar").addEventListener("click", () => {
-      if (!confirm("Aplicar a configuração atual (taxas, meta e turnos) a TODO o histórico? Os dias anteriores passam a ser calculados com os valores de hoje.")) return;
+    $("#hist-unificar").addEventListener("click", async () => {
+      if (!await Dialogo.confirmar("Aplicar a configuração atual (taxas, meta e turnos) a TODO o histórico? Os dias anteriores passam a ser calculados com os valores de hoje.")) return;
       const h = extras.historico;
       h.metaPct = [{ desde: DESDE_SEMPRE, valor: getMeta() }];
       h.turnos = [{ desde: DESDE_SEMPRE, valor: copiaTurnos(turnos) }];
@@ -7623,20 +7670,20 @@
   }
   $("#ro-note").addEventListener("click", async () => {
     if (modoNuvem) {
-      alert(podeEditar
+      Dialogo.aviso(podeEditar
         ? "Edição remota: você entrou com a senha de edição.\n\nO que você alterar aqui (máquinas, metas, turnos, calendário…) é salvo de forma permanente e chega ao computador da fábrica em alguns segundos. Leitura do controlador e conexão continuam só lá."
         : "Acesso remoto: com esta senha o painel só visualiza os dados.\n\nPara alterar, clique em Sair (no rodapé) e entre com a senha de edição.");
       return;
     }
     if (!pinConfigurado) {
-      alert("Este aparelho só visualiza o painel.\n\nAs alterações são feitas no computador onde o aplicativo está aberto. Para liberar outros aparelhos, crie o arquivo seguranca.json com um PIN na pasta de dados do aplicativo (ver docs/aplicativo-desktop.md).");
+      Dialogo.aviso("Este aparelho só visualiza o painel.\n\nAs alterações são feitas no computador onde o aplicativo está aberto. Para liberar outros aparelhos, crie o arquivo seguranca.json com um PIN na pasta de dados do aplicativo (ver docs/aplicativo-desktop.md).");
       return;
     }
-    const pin = prompt("PIN para alterar o painel neste aparelho:");
+    const pin = await Dialogo.pedir("PIN para alterar o painel neste aparelho:");
     if (pin === null) return;
     try { sessionStorage.setItem(PIN_KEY, pin.trim()); } catch (e) { /* sem sessionStorage */ }
     await consultarStatusLeitura();
-    if (!podeEditar) alert("PIN incorreto.");
+    if (!podeEditar) Dialogo.aviso("PIN incorreto.");
   });
 
   function enviarConfigParaServidor(extra) {
@@ -8181,7 +8228,7 @@
       } catch (e) {
         // "declined"/"rate_limited"/etc - nao tenta de novo sozinho, so avisa.
         if (e && e.code && e.code !== "declined") {
-          alert("Não foi possível salvar o arquivo (" + e.code + ").");
+          Dialogo.aviso("Não foi possível salvar o arquivo (" + e.code + ").");
         }
         return false;
       }
@@ -8217,7 +8264,7 @@
     if (!texto) texto = ultimoTextoCarregado;
 
     if (!texto) {
-      alert("Nenhum dado disponível para backup ainda.");
+      Dialogo.aviso("Nenhum dado disponível para backup ainda.");
       return;
     }
 
@@ -8457,7 +8504,7 @@
 
   function abrirAcessoRemoto() {
     if (!podeEditar) {
-      alert(modoNuvem
+      Dialogo.aviso(modoNuvem
         ? "Para gerenciar o acesso remoto, entre com a senha de edição."
         : "Somente o computador do painel (ou um aparelho com o PIN) pode gerenciar o acesso remoto.");
       return;
@@ -8899,7 +8946,7 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
       } else return;
       aposMudarExtras(["motivos"]);
     });
-    box.addEventListener("click", (ev) => {
+    box.addEventListener("click", async (ev) => {
       if (ev.target.id === "mot-add") {
         if (extras.motivos.catalogo.length >= 30) { avisoFlutuante("Limite de 30 motivos."); return; }
         let n = 1;
@@ -8914,7 +8961,7 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
       const i = Number(del.dataset.motDel), c = extras.motivos.catalogo[i];
       const usadas = Object.keys(extras.motivos.marcas).filter((k) => extras.motivos.marcas[k].m === c.id);
       if (extras.motivos.catalogo.length <= 1) { avisoFlutuante("Mantenha pelo menos um motivo."); return; }
-      if (usadas.length && !confirm(`"${c.nome}" está marcado em ${usadas.length} parada(s). Remover o motivo e essas marcações?`)) return;
+      if (usadas.length && !await Dialogo.confirmar(`"${c.nome}" está marcado em ${usadas.length} parada(s). Remover o motivo e essas marcações?`)) return;
       usadas.forEach((k) => delete extras.motivos.marcas[k]);
       extras.motivos.catalogo.splice(i, 1);
       aposMudarExtras(["motivos"]);
@@ -10641,7 +10688,7 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
     try {
       if (formato === "excel") await gerarExcel(lista, nome); else await gerarPdf(lista, nome);
     } catch (e) {
-      alert(`Não foi possível gerar o ${formato === "excel" ? "Excel" : "PDF"} (${e.message}).`);
+      Dialogo.aviso(`Não foi possível gerar o ${formato === "excel" ? "Excel" : "PDF"} (${e.message}).`);
     } finally {
       if (botao) { botao.disabled = false; botao.innerHTML = html; }
     }
@@ -10893,8 +10940,8 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
     el("icone-enviar").addEventListener("click", () => el("icone-arquivo").click());
     el("logo-arquivo").addEventListener("change", (ev) => { const f = ev.target.files[0]; ev.target.value = ""; if (f) enviarImagemLogo(f, "logo"); });
     el("icone-arquivo").addEventListener("change", (ev) => { const f = ev.target.files[0]; ev.target.value = ""; if (f) enviarImagemLogo(f, "icone"); });
-    el("logo-padrao").addEventListener("click", () => {
-      if (!confirm("Voltar ao logo padrão em todo o painel e nos relatórios?")) return;
+    el("logo-padrao").addEventListener("click", async () => {
+      if (!await Dialogo.confirmar("Voltar ao logo padrão em todo o painel e nos relatórios?")) return;
       const novo = logoInfo && logoInfo.icone ? { icone: logoInfo.icone, atualizadoEm: new Date().toISOString() } : {};
       salvarLogo(novo, "Logo padrão restaurado.");
     });
@@ -11165,10 +11212,10 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
       extras.semProducao.regra = { minutos: min, pausaMax: pausa };
       aposMudarExtras(["semProducao"]);
     });
-    box.addEventListener("click", (ev) => {
+    box.addEventListener("click", async (ev) => {
       const del = ev.target.closest("[data-sp-del]");
       if (!del) return;
-      if (!confirm("Apagar este período sem produção? O tempo dele volta a contar normalmente (disponível, parado, rendimento).")) return;
+      if (!await Dialogo.confirmar("Apagar este período sem produção? O tempo dele volta a contar normalmente (disponível, parado, rendimento).")) return;
       extras.semProducao.periodos = extras.semProducao.periodos.filter((x) => x.id !== del.dataset.spDel);
       aposMudarExtras(["semProducao"]);
     });
@@ -11350,7 +11397,7 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
     const b = ev.target.closest("[data-hist-paradas]");
     if (b) { ev.preventDefault(); abrirHistParadas(Number(b.dataset.histParadas)); }
   });
-  $("#hp-lista").addEventListener("click", (ev) => {
+  $("#hp-lista").addEventListener("click", async (ev) => {
     const m = ev.target.closest("[data-hp-motivo]");
     if (m) {
       const pz = dadosHistParadas().longas.find((x) => x.inicio === Number(m.dataset.hpMotivo));
@@ -11361,7 +11408,7 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
     if (rg) { const [a, f] = rg.dataset.hpRegistrar.split("|").map(Number); abrirFormParada(a, f); $("#hp-form").scrollIntoView({ block: "nearest" }); return; }
     const ap = ev.target.closest("[data-hp-apagar]");
     if (ap) {
-      if (!confirm("Apagar esta parada registrada? O tempo dela volta a contar normalmente (disponível, parado, rendimento).")) return;
+      if (!await Dialogo.confirmar("Apagar esta parada registrada? O tempo dela volta a contar normalmente (disponível, parado, rendimento).")) return;
       extras.semProducao.periodos = extras.semProducao.periodos.filter((x) => x.id !== ap.dataset.hpApagar);
       aposMudarExtras(["semProducao"]);
       renderHistParadas();
@@ -12279,7 +12326,7 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
     const v2 = !!i.versao;
     add("ok", "Comunicação com o Coletor Coletivo", `Respondendo em ${d.endereco}`, "");
     if (!v2) add("alerta", "Firmware", `Firmware antigo (compilado em ${i.firmware || "?"}), sem autodiagnóstico.`, "Grave o firmware 2.0 para ter redetecção do RTC, varredura I2C, registro de eventos e autocorreção do Wi-Fi.");
-    else add("ok", "Firmware", `Versão ${i.versao} · compilado em ${i.firmware}`, "");
+    else add("ok", "Firmware", `Versão CC ${i.versao} · compilado em ${i.firmware}`, "");
 
     // RTC
     const i2c = (i.i2c || "").split(",").filter(Boolean);
@@ -12389,7 +12436,7 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
     const uso = i.capacidade ? Math.round((i.pendentes / i.capacidade) * 100) : 0;
     const sisCard = espCard("Sistema e armazenamento", espLinhas([
       ["Dispositivo", escaparHtml(i.dispositivo || "—")],
-      ["Firmware", escaparHtml(i.versao ? `${i.versao} · ${i.firmware}` : `${i.firmware || "—"} (antigo)`)],
+      ["Firmware", escaparHtml(i.versao ? `CC ${i.versao} · ${i.firmware}` : `${i.firmware || "—"} (antigo)`)],
       ["Ligado há", fmtSeg(i.ligado_ha_s)],
       ["Motivo do último reinício", i.reset_preocupante ? espTag("ruim", i.motivo_reset) : escaparHtml(i.motivo_reset || "—")],
       ["Reinícios (total)", String(i.boots || "—")],
@@ -12432,7 +12479,7 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
       reiniciar: "Reiniciar o Coletor Coletivo agora? Ele fica cerca de 10 s fora do ar (os contadores das máquinas são salvos antes).",
       reconectar_wifi: "Reconectar o Wi-Fi do Coletor Coletivo? Ele fica alguns segundos sem responder."
     }[acao];
-    if (confirmar && !confirm(confirmar)) return;
+    if (confirmar && !await Dialogo.confirmar(confirmar)) return;
     const msg = $("#esp-msg");
     msg.className = "esp-msg"; msg.textContent = "Enviando…";
     document.querySelectorAll("[data-esp-acao]").forEach((b) => { b.disabled = true; });
@@ -12458,7 +12505,7 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
     painel.hidden = modoNuvem;
     const i = espDados && espDados.ok ? espDados.info : null;
     $("#fw-atual").textContent = i
-      ? `Firmware: ${i.versao || "?"}${i.firmware ? ` · compilado em ${i.firmware}` : ""}`
+      ? `Firmware: CC ${i.versao || "?"}${i.firmware ? ` · compilado em ${i.firmware}` : ""}`
       : "Firmware: — (sem resposta)";
   }
 
@@ -12467,7 +12514,7 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
     msg.className = "esp-msg erro";
     if (!arquivo) { msg.textContent = "Escolha o arquivo .bin do firmware."; return; }
     if (/merged|bootloader|partitions/i.test(arquivo.name)) { msg.textContent = "Use o coletor_coletivo.ino.bin (não o .merged.bin, .bootloader.bin ou .partitions.bin)."; return; }
-    if (!confirm(`Gravar "${arquivo.name}" no Coletor Coletivo agora?\n\nEle reinicia sozinho no fim (cerca de 30 s a 1 min). Os ciclos guardados são mantidos.`)) return;
+    if (!await Dialogo.confirmar(`Gravar "${arquivo.name}" no Coletor Coletivo agora?\n\nEle reinicia sozinho no fim (cerca de 30 s a 1 min). Os ciclos guardados são mantidos.`)) return;
     btn.disabled = true; prog.hidden = false; prog.value = 0;
     msg.className = "esp-msg"; msg.textContent = "Enviando o arquivo…";
     const r = await new Promise((resolve) => {
@@ -12754,8 +12801,8 @@ No ritmo atual, o período fecha com cerca de ${Math.round(projecao)}% da meta c
   $("#nt-filtro").addEventListener("click", (ev) => { const b = ev.target.closest("[data-nt]"); if (b) { ntFiltro = b.dataset.nt; renderNotificacoes(); } });
   $("#nt-atualizar").addEventListener("click", (ev) => { ev.stopPropagation(); carregarNotificacoes(); });
   setTimeout(() => { carregarNotificacoes(); setInterval(carregarNotificacoes, 5 * 60000); }, 8000);
-  $("#nt-limpar").addEventListener("click", () => {
-    if (!confirm("Apagar o registro de avisos do painel deste aparelho? (Eventos do controlador e alterações não são apagados.)")) return;
+  $("#nt-limpar").addEventListener("click", async () => {
+    if (!await Dialogo.confirmar("Apagar o registro de avisos do painel deste aparelho? (Eventos do controlador e alterações não são apagados.)")) return;
     const lista = lerLocal(NT_KEY, []);
     const aberta = Array.isArray(lista) ? lista.filter((n) => !n.fim).slice(-1) : [];
     gravarLocal(NT_KEY, aberta);

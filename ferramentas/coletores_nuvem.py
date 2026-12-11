@@ -71,12 +71,18 @@ def cadastro_para_vps(banco, mestra, agora=None):
             propria = (banco.chaves_do_aparelho(ident) or {}).get("chave")
             item["chaves"] = [c for c in (propria, chave_do_aparelho(mestra, ident) if mestra else None) if c]
         lista.append(item)
-    return {"versao": VERSAO, "coletores": lista}
+    # 2.1.0: os Coletores Coletivos (setor e situacao; sem chave - eles usam
+    # a chave da VPS de sempre). Lista separada: a VPS 2.0.0 ignora a chave nova.
+    coletivos = [{"dispositivo": d["dispositivo"], "situacao": d["situacao"], "setor": d.get("setor"),
+                  "apelido": d.get("apelido") or ""}
+                 for d in banco.listar_dispositivos() if d["perfil"] == "multi" and d["situacao"] in SITUACOES_ENVIADAS]
+    return {"versao": VERSAO, "coletores": lista, "coletivos": coletivos}
 
 
 def resumo_cadastro(corpo):
     """Hash do que importa (sem o "ha N segundos", que muda sempre)."""
     estavel = [{k: v for k, v in c.items() if k not in ("contato_ha_s", "saude", "rssi", "ip")} for c in corpo["coletores"]]
+    estavel.append(corpo.get("coletivos") or [])
     return hashlib.sha256(json.dumps(estavel, sort_keys=True, default=str).encode("utf-8")).hexdigest()
 
 
@@ -122,6 +128,18 @@ def receber_cadastro(banco, corpo, agora=None):
             if not cadastro_setores.slug_valido(str(setor or "")) or not isinstance(maquina, int) or not 1 <= maquina <= 64:
                 raise ValueError("setor/maquina invalidos")
         validos.append((ident, c))
+    coletivos = []  # 2.1.0
+    for c in corpo.get("coletivos") or []:
+        if not isinstance(c, dict):
+            raise ValueError("coletivo invalido")
+        ident = dispositivos.normalizar_id(c.get("dispositivo"))
+        if ident is None or ident.startswith("esp-") or c.get("situacao") not in SITUACOES_ENVIADAS:
+            raise ValueError("coletivo invalido")
+        if c["situacao"] == "ativo" and not cadastro_setores.slug_valido(str(c.get("setor") or "")):
+            raise ValueError("setor invalido")
+        coletivos.append((ident, c))
+    if len(coletivos) > MAX_COLETORES:
+        raise ValueError("coletivos: lista invalida")
     chaves = {}
     recebidos = set()
     with dispositivos._trava_cadastro:
@@ -155,10 +173,17 @@ def receber_cadastro(banco, corpo, agora=None):
                 lista = [k for k in (c.get("chaves") or []) if isinstance(k, str) and 16 <= len(k) <= 128]
                 if lista:
                     chaves[ident] = lista[:2]
+        # 2.1.0: Coletivos - so situacao, setor e nome (nunca arquivados por
+        # aqui: o envio direto do Coletivo nao pode parar por um cadastro atrasado)
+        for ident, c in coletivos:
+            d = banco.obter_dispositivo(ident) or {"dispositivo": ident, "perfil": "multi", "config_rev": 0, "saude": {}}
+            d.update(perfil="multi", situacao=c["situacao"], setor=c.get("setor") if c["situacao"] == "ativo" else None,
+                     maquina=None, apelido=str(c.get("apelido") or "")[:40])
+            banco.salvar_dispositivo(d)
         # coletores individuais que sairam do cadastro do notebook: saem da lista aqui tambem
         for d in banco.listar_dispositivos():
             if d["perfil"] == "unitario" and d["dispositivo"] not in recebidos and d["situacao"] != dispositivos.ARQUIVADO:
                 d.update(situacao=dispositivos.ARQUIVADO, setor=None, maquina=None)
                 banco.salvar_dispositivo(d)
     banco.salvar_segredo(SEGREDO_CHAVES, json.dumps(chaves))
-    return {"ok": True, "coletores": len(validos), "comChave": len(chaves)}
+    return {"ok": True, "coletores": len(validos), "coletivos": len(coletivos), "comChave": len(chaves)}

@@ -7,14 +7,16 @@ data/hora do RTC) e o **aplicativo desktop** busca tudo pelo Wi-Fi, grava
 num banco SQLite e mostra o **painel de produção** — no próprio notebook e
 em qualquer computador/celular da rede (`http://painel.local`).
 
-**Em produção: versão 2.0.0** (tag `v2.0.0`, 11/12/2026):
+**Em produção: versão 2.1.0** (tag `v2.1.0`, 11/12/2026):
 - **vários setores**, cadastrados pelo painel;
-- **Coletor Coletivo** (firmware 3.3.0): um ESP32 lendo as 4 Enfestadeiras;
-- **Coletores Individuais** (firmware 4.0.0): um ESP32 por máquina, que
-  envia ao servidor local e direto à VPS.
+- **Coletor Coletivo** (firmware CC 3.4.0): um ESP32 lendo até 4 máquinas;
+- **Coletores Individuais** (firmware CI 4.0.0): um ESP32 por máquina, que
+  envia ao servidor local e direto à VPS;
+- os dois firmwares gravados, instalados, substituídos e atualizados pelo
+  painel (página Coletores).
 
 O que mudou e o roteiro de implantação estão em
-[`docs/lancamento-2.0.0.md`](docs/lancamento-2.0.0.md); a numeração, as tags
+[`docs/lancamento-2.1.0.md`](docs/lancamento-2.1.0.md) (e o da 2.0.0); a numeração, as tags
 e a lista de conferência de cada lançamento, em
 [`docs/versionamento.md`](docs/versionamento.md). Versão anterior: 1.7.5
 (tag `v1.7.5`).

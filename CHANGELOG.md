@@ -1,5 +1,59 @@
 # Histórico de versões
 
+## 2.1.0 — os dois firmwares (Individual e Coletivo) com as mesmas funções no painel (11/12/2026 · app 2.1.0 · Coletor Coletivo 3.4.0 · Coletor Individual 4.0.0 sem mudança)
+
+Versão de produção (tags `v2.1.0` e `fw-coletivo-v3.4.0`). Notas e roteiro
+de implantação: `docs/lancamento-2.1.0.md`.
+
+Plano em `docs/plano-dois-firmwares.md` (etapa 1; as etapas 2 e 3 vão para
+a 2.2.0). Antes, o painel
+recusava gravar uma placa Coletiva, e trocar um Coletivo danificado exigia o
+Arduino IDE.
+
+- **Gravar pela USB escolhendo o firmware**:
+  - novo passo **Firmware** no formulário: Coletor Individual ou Coletor
+    Coletivo; o painel sugere pelo que leu da placa;
+  - placa nova é apagada; a mesma placa com o mesmo tipo é atualizada sem
+    perder ciclos;
+  - trocar o tipo apaga a placa, só com confirmação.
+- **Coletor Coletivo preparado e instalado pelo painel**:
+  - firmware 3.4.0 com `STATUS` e `WIFI` pela Serial;
+  - o painel grava o firmware, a hora e a rede Wi-Fi (do cadastro de
+    redes) e instala no setor;
+  - substituir: o Coletivo em uso vira **reserva** e o histórico fica.
+- **O setor do Coletivo vem do cadastro** (antes: sempre as Enfestadeiras),
+  na leitura do notebook e no envio direto à VPS. O cadastro dos Coletivos
+  vai à VPS numa lista separada, sem chave; a VPS 2.0.0 ignora a lista.
+- **Placa antiga não "rouba" a leitura**: o notebook só lê o Coletivo em
+  uso. Um Coletivo reserva, bloqueado ou novo (com outro em uso) aparece no
+  cadastro, mas não é lido. Por enquanto o painel lê **um** Coletivo por vez
+  (vários: etapa 2).
+- **Coletivo com o mesmo ciclo de vida na lista**: "Instalar num setor",
+  "Retirar do setor (reserva)", "Remover da lista".
+- **Aba do Coletor Coletivo ligada a um coletor**:
+  - com vários, escolhe-se qual;
+  - a aba mostra o nome dele;
+  - "Diagnóstico completo" na linha do coletor abre a aba já nele.
+- **Cartão Firmware**: um bloco por tipo, cada um com versão, quantos em dia,
+  atualizar e "Enviar .bin". O `.bin` do Coletivo agora também é enviado ali.
+- **Sigla do firmware junto da versão**: **CI** (Coletor Individual) ou **CC**
+  (Coletor Coletivo) em todas as tabelas e cartões (lista de coletores,
+  firmware, gravação pela USB, diagnóstico do Coletivo). Só o número
+  confundia (4.0.0 e 3.4.0 são de firmwares diferentes).
+- **Janelas próprias do painel no lugar das do navegador**: os 40
+  `alert`/`confirm`/`prompt` viraram a janela do painel (`painel/js/dialogo.js`):
+  - mesmo visual nos temas claro e escuro;
+  - ações perigosas (apagar, remover, bloquear, trocar o tipo) em vermelho, com
+    o foco começando em "Cancelar";
+  - o botão diz a ação ("Apagar", "Gravar", "Reiniciar");
+  - Esc cancela e Enter confirma;
+  - o PIN é pedido num campo de senha.
+- **Aviso "coletor em outra rede"**: um coletor sem sinal com IP numa faixa
+  que este computador não alcança diz o que fazer. É o caso de um roteador
+  separado, como o repetidor TP-LINK em 192.168.0.x.
+
+Testes: 259 (novo `test_dois_firmwares.py`).
+
 ## 2.0.0 — vários setores e um coletor por máquina (11/12/2026 · app 2.0.0 · Coletor Individual 4.0.0 · Coletor Coletivo 3.3.0 · programa remoto 1.2.1)
 
 **Versão de produção.** Junta as pré-versões 2.0.0-alfa.1 a alfa.30

@@ -113,7 +113,8 @@ def compilar_coletivo(forcar=False, log=print):
     if versao_do_ino_coletivo() != firmware_coletor.VERSAO_COLETIVO:
         raise SystemExit(f"ERRO: VERSAO_COLETIVO ({firmware_coletor.VERSAO_COLETIVO}) em ferramentas/firmware_coletor.py "
                          f"não é a do coletor_coletivo.ino ({versao_do_ino_coletivo()})")
-    if not forcar and firmware_coletor.coletivo_embutido():
+    meta_atual = firmware_coletor.coletivo_embutido()
+    if not forcar and meta_atual and meta_atual["usb"]:  # 2.1.0: com os 4 arquivos (USB)
         log(f"Firmware do Coletor Coletivo {firmware_coletor.VERSAO_COLETIVO} já compilado")
         return firmware_coletor.coletivo_embutido()
     cli = achar_arduino_cli()

@@ -14,6 +14,13 @@
 //     Recupera em degraus: reconecta o Wi-Fi -> reinicia o radio -> reinicia
 //     o ESP32 com seguranca (o mesmo que o EN, sem perder ciclo). Painel
 //     fechado ou desligado (sem aviso) nao dispara nada.
+// 3.4.0 (app 2.1.0): preparado pelo painel pela USB, como o Coletor
+// Individual (docs/plano-dois-firmwares.md). Comandos novos pela Serial:
+//   STATUS                      -> "# STATUS {json}" (dispositivo, firmware, rede, modo)
+//   WIFI <ssid hex> <senha hex> -> grava a rede da empresa (modo AMBAS) e
+//                                  reinicia com seguranca ("# WIFI OK")
+// Em hexadecimal para aceitar qualquer caractere (espaco, acento). O painel
+// nunca manda X (apaga ciclos) nem W. O 3.3.0 ignorava esses comandos.
 // Placa: ESP32 DevKit V1 / NodeMCU-32S (modulo WROOM-32), alimentado por
 // fonte (5V no pino VIN ou USB). SEM display/LCD/botoes - so os 4 contatos
 // secos, o RTC, o Wi-Fi e a Serial.
@@ -341,7 +348,7 @@ uint32_t contagemBoots = 0;
 //  - reinicio seguro se a memoria livre ficar perigosamente baixa
 //  - registro dos ultimos eventos na flash (sobrevive a reinicios)
 // ---------------------------------------------------------------------
-const char *FIRMWARE_VERSAO = "3.3.0";
+const char *FIRMWARE_VERSAO = "3.4.0";
 const unsigned long INTERVALO_REDETECTAR_RTC_MS = 30000UL;   // testa o RTC a cada 30 s
 const uint8_t FALHAS_PARA_RTC_AUSENTE = 3;                   // 3 falhas seguidas = RTC sumiu
 const unsigned long SEM_PC_PARA_RECONECTAR_MS = 15UL * 60UL * 1000UL; // 15 min sem o PC alcancar
@@ -2446,11 +2453,70 @@ void imprimirDiagnostico() {
   Serial.println(F("# ======================================"));
 }
 
+// 3.4.0: "414243" -> "ABC". Falso se o texto nao for hexadecimal valido.
+bool deHex(const String &hex, String &saida) {
+  saida = "";
+  if (hex.length() % 2) return false;
+  for (unsigned int i = 0; i < hex.length(); i += 2) {
+    char par[3] = {hex[i], hex[i + 1], 0};
+    char *fim = nullptr;
+    long v = strtol(par, &fim, 16);
+    if (*fim || v <= 0) return false;
+    saida += (char)v;
+  }
+  return true;
+}
+
+void responderStatusSerial() {
+  String j = F("# STATUS {\"dispositivo\":\"");
+  j += idDispositivo;
+  j += F("\",\"firmware\":\"");
+  j += FIRMWARE_VERSAO;
+  j += F("\",\"tipo\":\"coletivo\",\"rede\":\"");
+  j += escaparJson(cfgWifi.ssid);
+  j += F("\",\"modo\":");
+  j += cfgWifi.modo;
+  j += F(",\"pendentes\":");
+  j += (unsigned long)(ultimoIdCiclo - apagadoAte);
+  j += F(",\"hora_valida\":");
+  j += horaValida ? F("true") : F("false");
+  j += '}';
+  Serial.println(j);
+}
+
 void tratarComandosSerial() {
   if (!Serial.available()) return;
   String linha = Serial.readStringUntil('\n');
   linha.trim();
   if (linha.length() == 0) return;
+
+  // 3.4.0: comandos do painel (preparo pela USB)
+  if (linha == "STATUS") {
+    responderStatusSerial();
+    return;
+  }
+  if (linha.startsWith("WIFI ")) {
+    int espaco = linha.indexOf(' ', 5);
+    String ssid, senha;
+    bool ok = espaco > 5 && deHex(linha.substring(5, espaco), ssid) && deHex(linha.substring(espaco + 1), senha);
+    if (linha.substring(espaco + 1) == "-") { senha = ""; ok = espaco > 5 && deHex(linha.substring(5, espaco), ssid); }
+    if (!ok || ssid.length() == 0 || ssid.length() > 32 || senha.length() > 63 || (senha.length() > 0 && senha.length() < 8)) {
+      Serial.println(F("# WIFI ERRO formato: WIFI <ssid hex> <senha hex | ->"));
+      return;
+    }
+    cfgWifi.modo = MODO_AMBAS;
+    cfgWifi.ssid = ssid;
+    cfgWifi.senha = senha;
+    cfgWifi.ip = "";
+    cfgWifi.gateway = "";
+    salvarConfigWifi();
+    registrarEvento(String(F("Rede Wi-Fi gravada pela USB: ")) + ssid);
+    Serial.println(F("# WIFI OK"));
+    Serial.flush();
+    delay(200);
+    reiniciarComSeguranca();
+    return;
+  }
 
   char comando = toupper(linha[0]);
   if (comando == 'I') {

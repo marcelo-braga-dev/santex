@@ -6,6 +6,7 @@ Pastas temporarias; nenhum hardware.
     python -m unittest testes.test_firmware_coletor -v
 """
 
+import json
 import os
 import shutil
 import sys
@@ -150,11 +151,15 @@ class TesteGravacao(unittest.TestCase):
 class PortaFalsa:
     """Placa simulada: devolve linhas prontas (e responde ao ID/STATUS se for um Coletor Individual)."""
 
-    def __init__(self, linhas_9600=(), individual=False, partida=b""):
+    def __init__(self, linhas_9600=(), individual=False, partida=b"", coletivo_status=None):
         self.linhas = [l.encode() + b"\n" for l in linhas_9600]
         self.partida = partida  # o que a placa escreve ao reiniciar (abrir a porta a 115200)
         self.individual = individual
+        self.coletivo_status = coletivo_status  # 2.1.0: Coletivo 3.4.0 responde ao STATUS
         self.enviado = []
+
+    def flush(self):
+        pass
 
     def readline(self):
         return self.linhas.pop(0) if self.linhas else b""
@@ -165,6 +170,8 @@ class PortaFalsa:
             self.linhas.append(b"ID esp-0000000000AB\n")
         if self.individual and dados.startswith(b"STATUS"):
             self.linhas.append(b'STATUS {"dispositivo": "esp-0000000000AB", "firmware": "4.0.0-alfa.5"}\n')
+        if self.coletivo_status and dados.startswith(b"STATUS"):
+            self.linhas.append(b"# STATUS " + json.dumps(self.coletivo_status).encode() + b"\n")
 
     def reset_input_buffer(self):
         pass
@@ -234,11 +241,21 @@ class TesteReconhecer(unittest.TestCase):
             pc._abrir, pc.time.monotonic = antigos[1], antigos[2]
             pc.PAUSA_MUDA_S = pausa
 
-    def test_coletor_coletivo_so_e_escutado(self):
+    def test_coletor_coletivo_so_recebe_comandos_seguros(self):
+        # 2.1.0: o Coletivo antigo (3.3.0) nao responde ao STATUS - so STATUS e S
+        # (diagnostico) sao mandados; nunca X (apaga ciclos) nem W (Wi-Fi de fabrica)
         p9600 = PortaFalsa(["Controle de producao - horimetro (controlador, 4 maquinas, RTC + flash + Wi-Fi)"])
         p115 = PortaFalsa(individual=True)
-        self.assertEqual(self.rodar(p9600, p115), {"tipo": "coletivo"})
-        self.assertEqual((p9600.enviado, p115.enviado), ([], []))  # nenhum comando mandado a ele
+        self.assertEqual(self.rodar(p9600, p115), {"tipo": "coletivo", "status": None})
+        self.assertTrue(p9600.enviado)
+        self.assertTrue(all(c in (b"STATUS\n", b"S\n") for c in p9600.enviado), p9600.enviado)
+        self.assertEqual(p115.enviado, [])
+
+    def test_coletor_coletivo_3_4_com_situacao(self):
+        st = {"dispositivo": "704BCA02D640-01FCB9D1", "firmware": "3.4.0", "tipo": "coletivo", "rede": "REDE"}
+        p9600 = PortaFalsa(["Controle de producao - horimetro (controlador)"], coletivo_status=st)
+        r = self.rodar(p9600, PortaFalsa())
+        self.assertEqual((r["tipo"], r["status"]["dispositivo"], r["status"]["firmware"]), ("coletivo", st["dispositivo"], "3.4.0"))
 
     def test_coletor_individual(self):
         r = self.rodar(PortaFalsa(), PortaFalsa(individual=True))

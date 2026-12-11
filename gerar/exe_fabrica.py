@@ -79,8 +79,9 @@ ARQUIVOS_FIRMWARE = [caminho for _endereco, caminho in firmware_coletor.arquivos
 if compilar_firmware.achar_arduino_cli():
     compilar_firmware.compilar_coletivo()
 _FW_COLETIVO = firmware_coletor.coletivo_embutido()
-if not _FW_COLETIVO:
-    raise SystemExit("ERRO: falta o firmware do Coletor Coletivo compilado: rode python ferramentas/compilar_firmware.py --coletivo")
+if not _FW_COLETIVO or not _FW_COLETIVO["usb"]:
+    raise SystemExit("ERRO: falta o firmware do Coletor Coletivo compilado (os 4 arquivos): "
+                     "rode python ferramentas/compilar_firmware.py --coletivo")
 print(f"Firmware do Coletor Coletivo embutido: {_FW_COLETIVO['versao']}")
 # Chave das acoes no ESP32 (gerada por ferramentas/gerar_segredos.py a partir
 # do .env) - o firmware gravado precisa ter a mesma.
@@ -133,7 +134,8 @@ ARGS = [
     f"--add-data={DESCOBERTA_SRC}{SEP}ferramentas",
     f"--add-data={COLETORES_NUVEM_SRC}{SEP}ferramentas",
     *[f"--add-data={arq}{SEP}firmware_coletor" for arq in ARQUIVOS_FIRMWARE],
-    f"--add-data={_FW_COLETIVO['caminho']}{SEP}firmware_coletivo",
+    # 2.1.0: os 4 arquivos do Coletivo (gravar pela USB e atualizar pelo Wi-Fi)
+    *[f"--add-data={_c}{SEP}firmware_coletivo" for _e, _c in firmware_coletor.arquivos_usb_coletivo()],
     # 2.0.0-alfa.13: gravador de firmware pela USB (provisionar_coletor.py, carregado como arquivo solto)
     "--hidden-import=esptool",
     "--collect-submodules=esptool",

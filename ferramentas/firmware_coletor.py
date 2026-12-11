@@ -1,5 +1,6 @@
 """
-Biblioteca do firmware do Coletor Individual (2.0.0-alfa.13).
+Biblioteca do firmware dos coletores: Individual (2.0.0-alfa.13) e Coletivo
+(2.0.0-alfa.27; gravado pela USB desde a 2.1.0).
 
 Os ~50 coletores sao replicas: todos rodam o MESMO firmware (rede, servidor
 e chave ficam na memoria de cada placa, gravados no preparo). Por isso o
@@ -47,7 +48,7 @@ _ETAPAS = {"alfa": 0, "alpha": 0, "beta": 1, "rc": 2}
 # (firmware/coletor_coletivo/coletor_coletivo.ino, FIRMWARE_VERSAO - o teste
 # confere que as duas andam juntas). O painel marca o Coletivo "em dia" ou
 # "desatualizado" como faz com os Coletores Individuais.
-VERSAO_COLETIVO = "3.3.0"
+VERSAO_COLETIVO = "3.4.0"
 ARQ_COLETIVO = "coletor_coletivo.ino.bin"  # so o programa: o Coletivo atualiza pelo Wi-Fi (POST /atualizar)
 
 
@@ -59,11 +60,27 @@ def pasta_coletivo_embutida():
     return os.path.join(RAIZ, "firmware", "coletor_coletivo", "build", "esp32.esp32.esp32")
 
 
+# 2.1.0: o Coletivo tambem e gravado pela USB (docs/plano-dois-firmwares.md)
+# - os mesmos 4 arquivos do Individual, com os nomes do arduino-cli --export-binaries
+NOMES_COLETIVO_USB = (("0x1000", "coletor_coletivo.ino.bootloader.bin"), ("0x8000", "coletor_coletivo.ino.partitions.bin"),
+                      ("0xe000", "boot_app0.bin"), ("0x10000", ARQ_COLETIVO))
+TIPOS = ("individual", "coletivo")
+
+
+def arquivos_usb_coletivo(pasta=None):
+    """[(endereco, caminho)] do Coletivo para gravar pela USB, ou None se faltar algum."""
+    pasta = pasta or pasta_coletivo_embutida()
+    saida = [(endereco, os.path.join(pasta, nome)) for endereco, nome in NOMES_COLETIVO_USB]
+    return saida if all(os.path.isfile(c) for _e, c in saida) else None
+
+
 def coletivo_embutido(pasta=None):
-    """{"caminho", "versao", "tamanho"} do firmware do Coletor Coletivo que veio
-    com o app (2.0.0-alfa.27), ou None. Vale so se o .bin tiver a versao
-    VERSAO_COLETIVO dentro (um .bin velho no build/ nunca e oferecido)."""
-    caminho = os.path.join(pasta or pasta_coletivo_embutida(), ARQ_COLETIVO)
+    """{"caminho", "versao", "tamanho", "usb"} do firmware do Coletor Coletivo
+    que veio com o app (2.0.0-alfa.27), ou None. Vale so se o .bin tiver a
+    versao VERSAO_COLETIVO dentro (um .bin velho no build/ nunca e oferecido).
+    usb (2.1.0): os 4 arquivos estao la (da para gravar pela USB)."""
+    pasta = pasta or pasta_coletivo_embutida()
+    caminho = os.path.join(pasta, ARQ_COLETIVO)
     try:
         with open(caminho, "rb") as arquivo:
             dados = arquivo.read()
@@ -71,7 +88,8 @@ def coletivo_embutido(pasta=None):
         return None
     if b"\x00" + VERSAO_COLETIVO.encode() + b"\x00" not in dados:
         return None
-    return {"caminho": caminho, "versao": VERSAO_COLETIVO, "tamanho": len(dados)}
+    return {"caminho": caminho, "versao": VERSAO_COLETIVO, "tamanho": len(dados),
+            "usb": arquivos_usb_coletivo(pasta) is not None}
 
 
 def chave_versao(versao):

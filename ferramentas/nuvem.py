@@ -475,6 +475,16 @@ def _atualizar_status(dir_dados, **campos):
         _gravar_json(os.path.join(dir_dados, ARQUIVO_STATUS_NUVEM), status)
 
 
+def _setor_do_coletivo(banco, dispositivo, padrao):
+    """2.1.0: o setor do Coletor Coletivo vem do cadastro (o notebook o
+    manda a VPS em /api/nuvem/coletores); sem cadastro, o setor legado."""
+    try:
+        d = banco.obter_dispositivo(dispositivo.upper())
+    except Exception:  # noqa: BLE001 - nunca impede gravar
+        return padrao
+    return d["setor"] if d and d.get("perfil") == "multi" and d.get("situacao") == "ativo" and d.get("setor") else padrao
+
+
 def receber_do_esp(banco, dir_dados, setor, corpo, ip=""):
     """Grava o lote enviado pelo ESP32 (ciclos + estado ao vivo). Levanta
     ValueError se o corpo nao tiver o minimo (o ESP32 tenta de novo)."""
@@ -484,6 +494,7 @@ def receber_do_esp(banco, dir_dados, setor, corpo, ip=""):
     linhas = [l for l in str(corpo.get("ciclos", "")).splitlines() if l.strip() and not l.startswith("id,")]
     if len(linhas) > MAX_CICLOS_POR_ENVIO:
         raise ValueError("lote grande demais")
+    setor = _setor_do_coletivo(banco, dispositivo, setor)  # 2.1.0: o do cadastro (antes: sempre o legado)
     novos = gravar_linhas_ciclos(banco, setor, dispositivo, linhas, log=lambda *_: None)
     registrar_multi_seguro(banco, dispositivo, setor, corpo.get("firmware"), ip)  # 2.0: cadastro de dispositivos
 

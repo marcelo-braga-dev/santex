@@ -188,12 +188,78 @@ def registrar_multi(banco, dispositivo, setor, firmware=None, ip=None, saude=Non
         if d and d["situacao"] == "novo":
             with _trava_cadastro:
                 d = banco.obter_dispositivo(d["dispositivo"]) or d
-                if d["situacao"] == "novo":
+                # 2.1.0: com outro Coletivo ativo, o novo fica "novo" (instalar pelo painel)
+                if d["situacao"] == "novo" and not coletivos_ativos(banco, exceto=d["dispositivo"]):
                     d.update(situacao="ativo", setor=setor, maquina=None, adotado_em=_agora())
                     banco.salvar_dispositivo(d)
         return d
     except Exception:  # noqa: BLE001 - cadastro nunca derruba a leitura
         return None
+
+
+# ---------------------------------------------------------------------------
+# 2.1.0: Coletor Coletivo com o mesmo ciclo de vida do Individual
+# (docs/plano-dois-firmwares.md). O setor do Coletivo vem do cadastro (antes:
+# sempre as Enfestadeiras). O notebook ainda le UM Coletivo por vez (etapa 2
+# do plano): instalar um Coletivo deixa os outros como reserva.
+# ---------------------------------------------------------------------------
+MAQUINA_COLETIVO = 0  # na atribuicao (coluna NOT NULL): o Coletivo inteiro, nao uma maquina
+
+
+def coletivos_ativos(banco, exceto=None):
+    return [d for d in banco.listar_dispositivos()
+            if d["perfil"] == "multi" and d["situacao"] == "ativo" and d["dispositivo"] != exceto]
+
+
+def setor_para_ler(banco, dispositivo, padrao):
+    """Em que setor gravar o que este Coletivo mandou, ou None = nao ler esta
+    placa (reserva, bloqueada, removida, ou nova com outro Coletivo ativo -
+    uma placa antiga ainda ligada nunca "rouba" a leitura da nova)."""
+    try:
+        d = banco.obter_dispositivo(normalizar_id(dispositivo) or dispositivo)
+    except Exception:  # noqa: BLE001 - cadastro nunca derruba a leitura
+        return padrao
+    if d and d.get("perfil") == "multi":
+        if d["situacao"] == "ativo":
+            return d.get("setor") or padrao
+        if d["situacao"] != "novo":
+            return None
+    return None if coletivos_ativos(banco, exceto=dispositivo) else padrao
+
+
+@_em_fila
+def instalar_coletivo(banco, dispositivo, setor, autor=""):
+    """Poe um Coletor Coletivo (multi) num setor de tipo "multi". Os outros
+    Coletivos ativos viram reserva (o historico deles fica). Devolve
+    (registro, [ids que viraram reserva])."""
+    d = banco.obter_dispositivo(normalizar_id(dispositivo) or str(dispositivo or ""))
+    if d is None:
+        d = registrar_contato(banco, dispositivo, "multi")
+    if d is None or d["perfil"] != "multi":
+        raise ErroDispositivo("Esse aparelho não é um Coletor Coletivo.")
+    if d["situacao"] == "bloqueado":
+        raise ErroDispositivo("Coletor bloqueado: desbloqueie antes.")
+    s = banco.obter_setor(str(setor or ""))
+    if s is None:
+        raise ErroDispositivo("Setor não encontrado.")
+    if s.get("tipoColeta") != "multi":
+        raise ErroDispositivo(f"O setor {s['nome']} é de Coletores Individuais: escolha um setor de Coletor Coletivo "
+                              "ou mude o tipo de coleta dele em Setores e máquinas.")
+    quando = _agora()
+    antigos = []
+    for o in coletivos_ativos(banco, exceto=d["dispositivo"]):
+        banco.fechar_atribuicao(o["dispositivo"], quando)
+        o.update(situacao="reserva", setor=None, maquina=None)
+        banco.salvar_dispositivo(o)
+        antigos.append(o["dispositivo"])
+    if d["situacao"] == "ativo":
+        if d.get("setor") == s["setor"]:
+            return banco.obter_dispositivo(d["dispositivo"]), antigos
+        banco.fechar_atribuicao(d["dispositivo"], quando)
+    d.update(situacao="ativo", setor=s["setor"], maquina=None, adotado_em=quando)
+    banco.salvar_dispositivo(d)
+    banco.abrir_atribuicao(d["dispositivo"], s["setor"], MAQUINA_COLETIVO, quando, autor)
+    return banco.obter_dispositivo(d["dispositivo"]), antigos
 
 
 def aguardando_aprovacao(banco, dispositivo):
@@ -251,8 +317,8 @@ def adotar(banco, dispositivo, setor, maquina, autor=""):
 def liberar(banco, dispositivo, autor=""):
     """Tira o aparelho da maquina (vira reserva). O historico fica."""
     d = _exigir(banco, dispositivo)
-    if d["situacao"] != "ativo" or d["perfil"] != "unitario":
-        raise ErroDispositivo("Só um aparelho adotado (unitário) pode ser liberado.")
+    if d["situacao"] != "ativo":  # 2.1.0: Coletivo tambem (sai do setor)
+        raise ErroDispositivo("Só um coletor em uso pode ser liberado.")
     banco.fechar_atribuicao(d["dispositivo"], _agora())
     d.update(situacao="reserva", setor=None, maquina=None)
     banco.salvar_dispositivo(d)
@@ -269,8 +335,8 @@ def arquivar(banco, dispositivo, autor=""):
     ciclos ficam); se ela der sinal de novo, volta sozinha como "novo".
     So novo ou reserva, e sem sinal (quem esta enviando nao some)."""
     d = _exigir(banco, dispositivo)
-    if d["perfil"] != "unitario" or d["situacao"] not in ("novo", "reserva"):
-        raise ErroDispositivo("Só um Coletor Individual novo ou reserva sai da lista (adotado: libere da máquina antes).")
+    if d["situacao"] not in ("novo", "reserva"):  # 2.1.0: Coletivo tambem
+        raise ErroDispositivo("Só um coletor novo ou reserva sai da lista (em uso: libere antes).")
     if not sem_sinal(d, datetime.now()):
         raise ErroDispositivo("Esse coletor está enviando agora: desligue-o antes de tirar da lista.")
     d.update(situacao=ARQUIVADO, setor=None, maquina=None)
@@ -450,6 +516,9 @@ def executar(banco, acao, dados, autor=""):
     if acao == "atualizar":  # firmware pelo Wi-Fi (o servidor confere antes se ha um .bin enviado)
         return pedir_comando(banco, dados.get("dispositivo"), "ota")
     if acao == "adotar":
+        d = banco.obter_dispositivo(normalizar_id(dados.get("dispositivo")) or str(dados.get("dispositivo") or ""))
+        if d and d["perfil"] == "multi":  # 2.1.0: Coletivo = setor inteiro
+            return instalar_coletivo(banco, d["dispositivo"], dados.get("setor"), autor)[0]
         return adotar(banco, dados.get("dispositivo"), dados.get("setor"), dados.get("maquina"), autor)
     if acao == "trocar":
         return trocar(banco, dados.get("antigo"), dados.get("novo"), autor)
